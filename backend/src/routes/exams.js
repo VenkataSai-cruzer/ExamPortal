@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../db/db');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { sanitizeText } = require('../utils/sanitize');
 
@@ -141,7 +141,7 @@ router.post('/', (req, res) => {
         shuffle_questions === false ? 0 : 1,
         shuffle_options === false ? 0 : 1,
         sanitizeText(instructions) || null,
-        results_visibility === 'manual' ? 'manual' : 'immediate',
+        results_visibility === 'immediate' ? 'immediate' : 'manual',
         sanitizeText(description) || null,
         negative_marking ? 1 : 0
       );
@@ -186,9 +186,13 @@ router.put('/:id', (req, res) => {
   if (existing.is_published) {
     return res.status(400).json({ error: 'Unpublish the exam before editing it.' });
   }
+  const attemptCount = db.prepare('SELECT COUNT(*) as c FROM exam_attempts WHERE exam_id = ?').get(req.params.id).c;
+  if (attemptCount > 0) {
+    return res.status(409).json({ error: 'This exam already has student attempts and can no longer be edited. Duplicate it to make changes.' });
+  }
 
   const merged = { ...existing, ...req.body };
-  const resultsVisibility = (req.body.results_visibility === 'manual') ? 'manual' : (merged.results_visibility || 'immediate');
+  const resultsVisibility = ['manual','immediate'].includes(req.body.results_visibility) ? req.body.results_visibility : (merged.results_visibility || 'manual');
   db.prepare(
     `UPDATE exams SET title=?, subject_id=?, class_id=?, session_id=?, scheduled_date=?, scheduled_time=?,
      duration_minutes=?, num_questions=?, pass_mark_percent=?, shuffle_questions=?, shuffle_options=?, instructions=?,
@@ -352,7 +356,7 @@ router.post('/:id/unpublish-results', (req, res) => {
 // work and remain backward compatible.
 
 // Reset a specific student's attempt for an exam (admin override)
-router.post('/:id/reset-attempt/:studentId', (req, res) => {
+router.post('/:id/reset-attempt/:studentId', requireFacultyScope, (req, res) => {
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?').get(req.params.id, req.params.studentId);
   if (!attempt) return res.status(404).json({ error: 'No attempt found for this student on this exam.' });
   db.prepare('DELETE FROM exam_attempts WHERE id = ?').run(attempt.id);

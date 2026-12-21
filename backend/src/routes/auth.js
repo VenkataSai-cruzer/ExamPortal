@@ -1,7 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../db/db');
-const { signToken, requireAdmin, requireStudent } = require('../middleware/auth');
+const { signToken, hashToken, requireAdmin, requireStudent } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { createRateLimiter } = require('../middleware/rateLimit');
 
@@ -145,7 +145,7 @@ router.post('/student/login', studentLoginLimiter, (req, res) => {
 
   // Enforce single active session: overwrite the previous token
   db.prepare(`UPDATE students SET active_token = ?, active_login_at = datetime('now') WHERE id = ?`).run(
-    token,
+    hashToken(token),
     student.id
   );
 
@@ -175,8 +175,9 @@ router.post('/student/change-password', requireStudent, (req, res) => {
   const student = db.prepare('SELECT * FROM students WHERE id = ?').get(req.student.id);
   if (!student) return res.status(404).json({ error: 'Student not found.' });
 
-  // If currentPassword is provided, verify it
-  if (currentPassword && !bcrypt.compareSync(currentPassword, student.password_hash)) {
+  // Current password is always required (including the forced first-login
+  // change, where it is the temporary password the student just used).
+  if (!currentPassword || !bcrypt.compareSync(currentPassword, student.password_hash)) {
     return res.status(401).json({ error: 'Current password is incorrect.' });
   }
 
@@ -188,9 +189,14 @@ router.post('/student/change-password', requireStudent, (req, res) => {
   logActivity(student.admission_number, 'STUDENT_PASSWORD_CHANGED', '', req.ip);
 
   // Re-issue token so the student stays logged in
-  const newToken = signToken({ id: student.id, role: 'student', admissionNumber: student.admission_number }, '6h');
+  const newPayload = { id: student.id, role: 'student', admissionNumber: student.admission_number };
+  // Preserve device/exam binding so a mid-exam password change keeps the session valid.
+  for (const claim of ['deviceId', 'examId', 'deviceSessionId']) {
+    if (req.student[claim] !== undefined) newPayload[claim] = req.student[claim];
+  }
+  const newToken = signToken(newPayload, '6h');
   db.prepare(`UPDATE students SET active_token = ?, active_login_at = datetime('now') WHERE id = ?`).run(
-    newToken,
+    hashToken(newToken),
     student.id
   );
 

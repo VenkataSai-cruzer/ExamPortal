@@ -2,7 +2,7 @@ const express = require('express');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
 const db = require('../db/db');
-const { requireAdmin, requireSuperAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 
 const router = express.Router();
@@ -67,7 +67,7 @@ router.get('/exam/:examId', (req, res) => {
 });
 
 // Reset (delete) a result so student can be re-marked / retake
-router.delete('/attempt/:attemptId', (req, res) => {
+router.delete('/attempt/:attemptId', requireFacultyScope, (req, res) => {
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
   if (!attempt) return res.status(404).json({ error: 'Result not found.' });
   db.prepare('DELETE FROM exam_attempts WHERE id = ?').run(req.params.attemptId);

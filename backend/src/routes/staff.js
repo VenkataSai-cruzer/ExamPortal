@@ -1,5 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const db = require('../db/db');
 const { requireSuperAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
@@ -13,7 +14,7 @@ function generateTempPassword() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
   let out = '';
   for (let i = 0; i < 12; i++) {
-    out += chars.charAt(Math.floor(Math.random() * chars.length));
+    out += chars.charAt(crypto.randomInt(chars.length));
   }
   return out;
 }

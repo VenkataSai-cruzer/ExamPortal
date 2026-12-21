@@ -2,7 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const archiver = require('archiver');
 const db = require('../db/db');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { buildCertificatePdf } = require('../utils/certificatePdf');
 const { getPrimaryLocalIP } = require('../utils/network');
@@ -20,7 +20,7 @@ function getBaseUrl() {
 function generateCertNumber() {
   let num;
   do {
-    const rand = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const rand = crypto.randomBytes(10).toString('hex').toUpperCase();
     const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     num = `CERT-${date}-${rand}`;
   } while (db.prepare('SELECT 1 FROM certificates WHERE certificate_number = ?').get(num));
@@ -211,7 +211,7 @@ router.post('/:id/reissue', async (req, res) => {
 });
 
 // Revoke a certificate
-router.post('/:id/revoke', (req, res) => {
+router.post('/:id/revoke', requireFacultyScope, (req, res) => {
   const cert = db.prepare('SELECT * FROM certificates WHERE id = ?').get(req.params.id);
   if (!cert) return res.status(404).json({ error: 'Certificate not found.' });
   if (cert.status === 'revoked') return res.status(400).json({ error: 'Certificate is already revoked.' });

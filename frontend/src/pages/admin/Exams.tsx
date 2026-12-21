@@ -11,7 +11,7 @@ const emptyForm = {
   title: '', subject_id: '', class_id: '', scheduled_date: '', scheduled_time: '',
   duration_minutes: 60, num_questions: 20, pass_mark_percent: 50,
   shuffle_questions: true, shuffle_options: true, instructions: '',
-  results_visibility: 'immediate',
+  results_visibility: 'manual',
 };
 
 export default function Exams() {
@@ -67,7 +67,7 @@ export default function Exams() {
       shuffle_questions: exam.shuffle_questions,
       shuffle_options: exam.shuffle_options,
       instructions: exam.instructions || '',
-      results_visibility: exam.results_visibility || 'immediate',
+      results_visibility: exam.results_visibility || 'manual',
     });
     setError('');
     setModalOpen(true);

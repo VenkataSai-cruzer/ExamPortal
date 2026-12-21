@@ -89,6 +89,16 @@ router.put('/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM questions WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Question not found.' });
 
+  const inUse = db.prepare(
+    `SELECT COUNT(*) as c FROM exam_questions eq
+     JOIN exams e ON e.id = eq.exam_id
+     WHERE eq.question_id = ? AND (e.is_published = 1 OR EXISTS (
+       SELECT 1 FROM exam_attempts a WHERE a.exam_id = e.id))`
+  ).get(req.params.id).c;
+  if (inUse > 0) {
+    return res.status(409).json({ error: 'This question is part of a published exam or an exam with attempts and can no longer be edited. Duplicate it to make changes.' });
+  }
+
   const merged = { ...existing, ...req.body };
   const err = validateQuestionBody(merged);
   if (err) return res.status(400).json({ error: err });

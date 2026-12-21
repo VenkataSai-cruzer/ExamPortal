@@ -2,7 +2,7 @@ const express = require('express');
 const http = require('http');
 const https = require('https');
 const db = require('../db/db');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { encrypt, decrypt } = require('../utils/cctvCrypto');
 
@@ -99,7 +99,7 @@ router.get('/', (req, res) => {
 });
 
 // Create
-router.post('/', (req, res) => {
+router.post('/', requireFacultyScope, (req, res) => {
   const errors = validateCamera(req.body);
   if (errors.length) return res.status(400).json({ error: errors.join(' ') });
 
@@ -127,7 +127,7 @@ router.post('/', (req, res) => {
 });
 
 // Update
-router.put('/:id', (req, res) => {
+router.put('/:id', requireFacultyScope, (req, res) => {
   const existing = db.prepare('SELECT * FROM cctv_cameras WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Camera not found.' });
 
@@ -161,7 +161,7 @@ router.put('/:id', (req, res) => {
 });
 
 // Delete
-router.delete('/:id', (req, res) => {
+router.delete('/:id', requireFacultyScope, (req, res) => {
   const existing = db.prepare('SELECT * FROM cctv_cameras WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Camera not found.' });
   db.prepare('DELETE FROM cctv_cameras WHERE id = ?').run(req.params.id);
@@ -170,7 +170,7 @@ router.delete('/:id', (req, res) => {
 });
 
 // Test connection (server-side, no creds in response)
-router.post('/:id/test', async (req, res) => {
+router.post('/:id/test', requireFacultyScope, async (req, res) => {
   const cam = db.prepare('SELECT * FROM cctv_cameras WHERE id = ?').get(req.params.id);
   if (!cam) return res.status(404).json({ error: 'Camera not found.' });
   if (!cam.enabled) return res.status(400).json({ error: 'Camera is disabled.' });

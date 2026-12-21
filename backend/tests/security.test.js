@@ -16,6 +16,17 @@ let student, tempPassword;
 let student2, tempPassword2;
 let authStudentToken, authAttemptId, oldAssignmentToken;
 
+// Students must change their temporary password before exam APIs unlock
+// (enforced server-side); do that once during setup.
+async function completeForcedPasswordChange(admissionNumber, tempPassword) {
+  const login = await axios.post(`${BASE}/api/auth/student/login`, { admissionNumber, password: tempPassword });
+  const newPassword = 'student-pass-123';
+  await axios.post(`${BASE}/api/auth/student/change-password`,
+    { currentPassword: tempPassword, newPassword },
+    { headers: { Authorization: `Bearer ${login.data.token}` } });
+  return newPassword;
+}
+
 before(async () => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true });
   serverProc = spawn('node', ['src/server.js'], {
@@ -43,12 +54,12 @@ before(async () => {
   const sr = await axios.post(`${BASE}/api/students`, { admission_number: 'T001', surname: 'Test', first_name: 'Student', class_id: classId }, { headers: adminHeaders });
   const students = (await axios.get(`${BASE}/api/students`, { headers: adminHeaders })).data.students;
   student = students.find((s) => s.admission_number === 'T001');
-  tempPassword = sr.data.temporaryPassword;
+  tempPassword = await completeForcedPasswordChange(student.admission_number, sr.data.temporaryPassword);
 
   const sr2 = await axios.post(`${BASE}/api/students`, { admission_number: 'T002', surname: 'Test2', first_name: 'Student2', class_id: classId }, { headers: adminHeaders });
   const students2 = (await axios.get(`${BASE}/api/students`, { headers: adminHeaders })).data.students;
   student2 = students2.find((s) => s.admission_number === 'T002');
-  tempPassword2 = sr2.data.temporaryPassword;
+  tempPassword2 = await completeForcedPasswordChange(student2.admission_number, sr2.data.temporaryPassword);
 
   const er = await axios.post(`${BASE}/api/exams`, {
     title: 'Exam', subject_id: subjectId, class_id: classId,

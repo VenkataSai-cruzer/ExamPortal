@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS exams (
   published_at        TEXT,
   is_released         INTEGER NOT NULL DEFAULT 0,
   released_at         TEXT,
-  results_visibility  TEXT NOT NULL DEFAULT 'immediate'
+  results_visibility  TEXT NOT NULL DEFAULT 'manual'
                       CHECK (results_visibility IN ('immediate','manual')),
   results_published   INTEGER NOT NULL DEFAULT 0,
   results_published_at TEXT,

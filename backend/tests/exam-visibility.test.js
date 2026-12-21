@@ -19,6 +19,17 @@ let deviceB, deviceTokenB;
 let planId;
 let assignmentToken;
 
+// Students must change their temporary password before exam APIs unlock
+// (enforced server-side); do that once during setup.
+async function completeForcedPasswordChange(admissionNumber, tempPassword) {
+  const login = await axios.post(`${BASE}/api/auth/student/login`, { admissionNumber, password: tempPassword });
+  const newPassword = 'student-pass-123';
+  await axios.post(`${BASE}/api/auth/student/change-password`,
+    { currentPassword: tempPassword, newPassword },
+    { headers: { Authorization: `Bearer ${login.data.token}` } });
+  return newPassword;
+}
+
 before(async () => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true });
   serverProc = spawn('node', ['src/server.js'], {
@@ -49,7 +60,7 @@ before(async () => {
   const students = (await axios.get(`${BASE}/api/students`, { headers: H })).data.students;
   const student = students.find((s) => s.admission_number === 'VIS001');
   studentId = student.id;
-  studentPassword = sr.data.temporaryPassword;
+  studentPassword = await completeForcedPasswordChange('VIS001', sr.data.temporaryPassword);
 
   const sr2 = await axios.post(`${BASE}/api/students`, {
     admission_number: 'VIS002', surname: 'Other', first_name: 'Student', class_id: otherClassId,
@@ -57,7 +68,7 @@ before(async () => {
   const students2 = (await axios.get(`${BASE}/api/students`, { headers: H })).data.students;
   const other = students2.find((s) => s.admission_number === 'VIS002');
   otherStudentId = other.id;
-  otherStudentPassword = sr2.data.temporaryPassword;
+  otherStudentPassword = await completeForcedPasswordChange('VIS002', sr2.data.temporaryPassword);
 
   const er = await axios.post(`${BASE}/api/exams`, {
     title: 'Visibility Exam', subject_id: subjectId, class_id: classId,

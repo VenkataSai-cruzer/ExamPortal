@@ -257,8 +257,20 @@ router.post('/attempt/:attemptId/answer', (req, res) => {
   const existingAnswer = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ? AND question_id = ?').get(req.params.attemptId, questionId);
   if (!existingAnswer) return res.status(404).json({ error: 'Question not found in attempt.' });
 
+  const normalizedOption = selectedOption === '' || selectedOption === undefined ? null : selectedOption;
+  if (normalizedOption !== null && !['A', 'B', 'C', 'D'].includes(normalizedOption)) {
+    return res.status(400).json({ error: 'Invalid selected option.' });
+  }
+  // Clamp the client clock: a far-future timestamp must not poison the
+  // stale-write guard and silently drop every later autosave.
+  const nowMs = Date.now();
+  const clientMs = Number(clientUpdatedAt);
+  const effectiveClientMs = Number.isFinite(clientMs) && clientMs > 0
+    ? Math.min(clientMs, nowMs + 5 * 60 * 1000)
+    : nowMs;
+
   // Prevent older delayed requests from overwriting newer answers.
-  if (existingAnswer.client_updated_at && clientUpdatedAt && Number(clientUpdatedAt) < Number(existingAnswer.client_updated_at)) {
+  if (existingAnswer.client_updated_at && effectiveClientMs < Number(existingAnswer.client_updated_at)) {
     return res.json({ saved: false, stale: true });
   }
 
@@ -268,11 +280,11 @@ router.post('/attempt/:attemptId/answer', (req, res) => {
      client_updated_at = ?
      WHERE attempt_id = ? AND question_id = ?`
   ).run(
-    selectedOption || null,
+    normalizedOption,
     isFlagged ? 1 : 0,
-    isSkipped ? 1 : 0,
-    selectedOption || null,
-    clientUpdatedAt ? String(clientUpdatedAt) : String(Date.now()),
+    isSkipped || normalizedOption === null ? 1 : 0,
+    normalizedOption,
+    String(effectiveClientMs),
     req.params.attemptId,
     questionId
   );

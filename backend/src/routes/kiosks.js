@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
 const db = require('../db/db');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('../middleware/auth');
@@ -45,7 +45,7 @@ router.get('/devices/:id', (req, res) => {
   res.json({ device: d, updates });
 });
 
-router.patch('/devices/:id', (req, res) => {
+router.patch('/devices/:id', requireFacultyScope, (req, res) => {
   const d = db.prepare('SELECT * FROM kiosk_devices WHERE id = ?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Device not found.' });
   const { device_label, is_active, registration_status, approved } = req.body || {};
@@ -60,7 +60,7 @@ router.patch('/devices/:id', (req, res) => {
   res.json({ message: 'Device updated.' });
 });
 
-router.delete('/devices/:id', (req, res) => {
+router.delete('/devices/:id', requireFacultyScope, (req, res) => {
   const d = db.prepare('SELECT * FROM kiosk_devices WHERE id = ?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Device not found.' });
   db.prepare('DELETE FROM kiosk_devices WHERE id = ?').run(req.params.id);
@@ -74,10 +74,12 @@ router.get('/releases', (req, res) => {
   res.json({ releases: rows });
 });
 
-router.post('/releases', upload.single('installer'), (req, res) => {
+router.post('/releases', requireFacultyScope, upload.single('installer'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Installer file is required.' });
   const version = (req.body.version || '').trim();
-  if (!version) return res.status(400).json({ error: 'Version is required.' });
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(version) || version.includes('..')) {
+    return res.status(400).json({ error: 'Version must be 1-32 characters: letters, digits, dot, dash, underscore.' });
+  }
   const notes = req.body.notes || null;
   const checksum = sha256Buffer(req.file.buffer);
   const filename = `CBT-Kiosk-${version}.exe`;
@@ -99,17 +101,20 @@ router.post('/releases', upload.single('installer'), (req, res) => {
   }
 });
 
-router.patch('/releases/:id', (req, res) => {
+router.patch('/releases/:id', requireFacultyScope, (req, res) => {
   const r = db.prepare('SELECT * FROM kiosk_releases WHERE id = ?').get(req.params.id);
   if (!r) return res.status(404).json({ error: 'Release not found.' });
   const { is_approved, notes } = req.body || {};
+  if (is_approved && r.uploaded_by === req.admin.id) {
+    return res.status(403).json({ error: 'The uploader cannot approve their own kiosk release. Another administrator must approve it.' });
+  }
   db.prepare(`UPDATE kiosk_releases SET is_approved = COALESCE(?, is_approved), notes = COALESCE(?, notes) WHERE id = ?`)
     .run(is_approved === undefined ? null : (is_approved ? 1 : 0), notes ?? null, req.params.id);
   logActivity('admin', 'KIOSK_RELEASE_UPDATED', `id=${req.params.id} approved=${is_approved}`, req.ip);
   res.json({ message: 'Release updated.' });
 });
 
-router.delete('/releases/:id', (req, res) => {
+router.delete('/releases/:id', requireFacultyScope, (req, res) => {
   const r = db.prepare('SELECT * FROM kiosk_releases WHERE id = ?').get(req.params.id);
   if (!r) return res.status(404).json({ error: 'Release not found.' });
   try { if (fs.existsSync(r.filepath)) fs.unlinkSync(r.filepath); } catch (_) {}
@@ -124,12 +129,14 @@ router.get('/deployments', (req, res) => {
   res.json({ deployments: rows });
 });
 
-router.post('/deployments', upload.single('package'), (req, res) => {
+router.post('/deployments', requireFacultyScope, upload.single('package'), (req, res) => {
   if (hasActiveExam()) {
     return res.status(409).json({ error: 'Cannot deploy while an examination is running.' });
   }
   const version = (req.body.version || '').trim();
-  if (!version) return res.status(400).json({ error: 'Version is required.' });
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(version) || version.includes('..')) {
+    return res.status(400).json({ error: 'Version must be 1-32 characters: letters, digits, dot, dash, underscore.' });
+  }
   const notes = req.body.release_notes || null;
 
   // Create verified DB backup (keep inside CBT_DATA_DIR so it survives updates)
@@ -165,7 +172,7 @@ router.post('/deployments', upload.single('package'), (req, res) => {
   });
 });
 
-router.patch('/deployments/:id', (req, res) => {
+router.patch('/deployments/:id', requireFacultyScope, (req, res) => {
   const d = db.prepare('SELECT * FROM deployments WHERE id = ?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Deployment not found.' });
   const { status, migration_status, health_result, rollback_status, error_message } = req.body || {};
@@ -174,7 +181,7 @@ router.patch('/deployments/:id', (req, res) => {
   res.json({ message: 'Deployment updated.' });
 });
 
-router.post('/deployments/:id/rollback', (req, res) => {
+router.post('/deployments/:id/rollback', requireFacultyScope, (req, res) => {
   const d = db.prepare('SELECT * FROM deployments WHERE id = ?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Deployment not found.' });
   if (!d.backup_ref) return res.status(400).json({ error: 'No backup reference for this deployment.' });

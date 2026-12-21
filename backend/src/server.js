@@ -238,7 +238,7 @@ io.on('connection', (socket) => {
         let newStatus;
         if (payload && payload.status === 'failed') newStatus = 'failed';
         else newStatus = 'acked';
-        db.prepare(`UPDATE device_commands SET status = ?, acked_at = datetime('now') WHERE id = ?`).run(newStatus, cmdId);
+        db.prepare(`UPDATE device_commands SET status = ?, acked_at = datetime('now') WHERE id = ? AND device_id = ?`).run(newStatus, cmdId, socket.deviceId);
       }
       io.to('admins').emit('kiosk:ack', { deviceId: socket.deviceId, commandId: cmdId, status: payload && payload.status });
     } catch (err) {}

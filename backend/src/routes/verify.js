@@ -1,9 +1,12 @@
 const express = require('express');
 const db = require('../db/db');
+const { createRateLimiter } = require('../middleware/rateLimit');
 
 const router = express.Router();
 
-router.get('/:certNumber', (req, res) => {
+const verifyLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 60, keyFn: (req) => `verify:${req.ip}` });
+
+router.get('/:certNumber', verifyLimiter, (req, res) => {
   const cert = db.prepare(
     `SELECT c.*, st.surname, st.first_name, st.other_name, st.admission_number,
             e.title as exam_title, e.scheduled_date, s.name as subject_name

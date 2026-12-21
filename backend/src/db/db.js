@@ -58,7 +58,7 @@ function addColumnIfMissing(table, column, definition) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
 }
-addColumnIfMissing('exams', 'results_visibility', "TEXT NOT NULL DEFAULT 'immediate'");
+addColumnIfMissing('exams', 'results_visibility', "TEXT NOT NULL DEFAULT 'manual'");
 addColumnIfMissing('exams', 'results_published', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('exams', 'results_published_at', 'TEXT');
 addColumnIfMissing('exams', 'is_released', 'INTEGER NOT NULL DEFAULT 0');
@@ -150,4 +150,3 @@ function currentDbHandle() {
 module.exports.__dbHandle = dbHandle;
 module.exports.currentDbHandle = currentDbHandle;
 module.exports.setDbHandle = setDbHandle;
-

@@ -1,9 +1,10 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const multer = require('multer');
 const ExcelJS = require('exceljs');
 const db = require('../db/db');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { sanitizeText } = require('../utils/sanitize');
 
@@ -14,7 +15,7 @@ function generateTempPassword() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
   let out = '';
   for (let i = 0; i < 10; i++) {
-    out += chars.charAt(Math.floor(Math.random() * chars.length));
+    out += chars.charAt(crypto.randomInt(chars.length));
   }
   return out;
 }
@@ -126,7 +127,7 @@ router.put('/:id', (req, res) => {
 });
 
 // Delete student
-router.delete('/:id', (req, res) => {
+router.delete('/:id', requireFacultyScope, (req, res) => {
   const existing = db.prepare('SELECT * FROM students WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Student not found.' });
   const attemptCount = db.prepare('SELECT COUNT(*) as c FROM exam_attempts WHERE student_id = ?').get(req.params.id).c;
@@ -139,7 +140,7 @@ router.delete('/:id', (req, res) => {
 });
 
 // Reset a student's password back to their surname
-router.post('/:id/reset-password', (req, res) => {
+router.post('/:id/reset-password', requireFacultyScope, (req, res) => {
   const student = db.prepare('SELECT * FROM students WHERE id = ?').get(req.params.id);
   if (!student) return res.status(404).json({ error: 'Student not found.' });
 

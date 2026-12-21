@@ -180,7 +180,7 @@ export default function CCTV() {
             {aiEvents.map((ev) => (
               <li key={ev.id} className="py-2 flex items-center justify-between text-sm">
                 <span className={ev.label === 'cell phone' ? 'text-red-600 font-medium' : 'text-slate-700'}>
-                  {ev.label === 'cell phone' ? '📱 Cell phone' : ev.label} · {ev.camera || 'camera'}
+                  {ev.label === 'cell phone' ? 'Cell phone' : ev.label} · {ev.camera || 'camera'}
                   {ev.score != null ? ` · ${Math.round(ev.score * 100)}%` : ''}
                 </span>
                 <span className="text-xs text-slate-400">{new Date(ev.created_at.replace(' ', 'T') + 'Z').toLocaleTimeString()}</span>

@@ -63,7 +63,7 @@ export default function Dashboard() {
       {/* Page header */}
       <div className="page-header">
         <h1 className="page-title">Dashboard</h1>
-        <p className="page-subtitle">Overview of your CBT examination system.</p>
+        <p className="page-subtitle">Overview of your examination system.</p>
       </div>
 
       {/* Network card */}
@@ -73,7 +73,7 @@ export default function Dashboard() {
           <div>
             <div className="text-brand-200 text-xs font-semibold uppercase tracking-wider mb-2">Server Address (share with students)</div>
             <div className="text-3xl font-bold font-mono tracking-tight">{status ? `${status.primaryIP}:${status.port}` : '—'}</div>
-            <p className="text-brand-200 text-sm mt-2 max-w-md">Students on the same Wi-Fi or Ethernet network can open this address in any browser to access the exam portal.</p>
+            <p className="text-brand-200 text-sm mt-2 max-w-md">Student kiosks on this network find the server automatically. This address is the fallback if auto-discovery is blocked.</p>
           </div>
           <div className="flex items-center gap-3 bg-white/10 backdrop-blur-sm px-5 py-3 rounded-xl border border-white/10">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -83,6 +83,43 @@ export default function Dashboard() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* First-run checklist: guide a new school to its first exam */}
+      {summary && (summary.totalStudents === 0 || summary.totalQuestions === 0 || summary.totalExams === 0) && (
+        <div className="card p-6">
+          <h2 className="font-semibold text-slate-900">Get started</h2>
+          <p className="text-sm text-slate-500 mt-1">Three steps to your first exam.</p>
+          <ol className="mt-4 space-y-3">
+            {[
+              { done: summary.totalStudents > 0, label: 'Add students', detail: 'Import a class list or add students one by one.', to: '/admin/students/import' },
+              { done: summary.totalQuestions > 0, label: 'Build the question bank', detail: 'Add questions with difficulty tags for adaptive exams.', to: '/admin/questions' },
+              { done: summary.totalExams > 0, label: 'Create and release an exam', detail: 'Publish, assign seats, and push it to the lab PCs.', to: '/admin/exams' },
+            ].map((stepItem, i) => (
+              <li key={stepItem.label} className="flex items-start gap-3">
+                <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                  stepItem.done ? 'bg-emerald-100 text-emerald-700' : 'bg-brand-100 text-brand-700'
+                }`}>
+                  {stepItem.done ? '✓' : i + 1}
+                </span>
+                <div className="flex-1">
+                  <Link to={stepItem.to} className={`text-sm font-medium hover:text-brand-700 ${stepItem.done ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
+                    {stepItem.label}
+                  </Link>
+                  <p className="text-xs text-slate-400">{stepItem.detail}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {/* Quick actions */}
+      <div className="flex flex-wrap gap-2">
+        <Link to="/admin/exams" className="btn-primary">New exam</Link>
+        <Link to="/admin/live" className="btn-secondary">Live monitoring</Link>
+        <Link to="/admin/students/import" className="btn-secondary">Import students</Link>
+        <Link to="/admin/results" className="btn-secondary">View results</Link>
       </div>
 
       {/* Stat cards */}

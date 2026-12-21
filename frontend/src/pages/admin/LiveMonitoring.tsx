@@ -54,7 +54,7 @@ const EVENT_LABELS: Record<string, string> = {
   exam_submitted: 'Submitted',
   exam_auto_submitted: 'Auto-submitted (time up)',
   tab_switch: 'Left the exam window',
-  cctv_phone: '📱 Phone detected on CCTV',
+  cctv_phone: 'Phone detected on CCTV',
   cctv_person: 'Person detected on CCTV',
   cctv_object: 'CCTV detection',
   teacher_warning: 'Teacher warning sent',

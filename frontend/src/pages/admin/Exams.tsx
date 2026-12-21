@@ -1,3 +1,4 @@
+import { EmptyState, SkeletonRows } from '../../components/ui';
 import { useEffect, useState, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
@@ -168,9 +169,9 @@ export default function Exams() {
 
       <div className="grid gap-4">
         {loading ? (
-          <div className="card p-8 text-center text-slate-400">Loading…</div>
+          <SkeletonRows rows={3} />
         ) : exams.length === 0 ? (
-          <div className="card p-8 text-center text-slate-400">No exams yet. Create your first one.</div>
+          <EmptyState title="No exams yet" description="Create your first exam, publish it, then release it to the lab PCs." />
         ) : (
           exams.map((exam) => (
             <div key={exam.id} className="card p-5 flex flex-wrap items-center gap-4 justify-between">

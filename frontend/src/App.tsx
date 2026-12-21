@@ -1,4 +1,5 @@
-import { BrowserRouter, HashRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
 
 const STUDENT_ONLY = import.meta.env.VITE_STUDENT_ONLY === 'true';
 const Router = STUDENT_ONLY ? HashRouter : BrowserRouter;
@@ -35,6 +36,27 @@ import ExamTaking from './pages/student/ExamTaking';
 import ResultReview from './pages/student/ResultReview';
 import ChangePassword from './pages/student/ChangePassword';
 
+// Titles are derived from the path so the student bundle never ships
+// admin section names.
+function titleForPath(pathname: string): string {
+  if (pathname === '/') return 'ExamPortal';
+  if (pathname.startsWith('/student/exam')) return 'Exam in Progress · ExamPortal';
+  if (pathname === '/student/login') return 'Student Sign In · ExamPortal';
+  if (pathname === '/student/dashboard') return 'My Exams · ExamPortal';
+  if (pathname === '/admin/login') return 'Faculty Sign In · ExamPortal';
+  const segment = pathname.split('/').filter(Boolean).pop() || '';
+  const label = segment.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return label ? `${label} · ExamPortal` : 'ExamPortal';
+}
+
+function DocumentTitle() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    document.title = titleForPath(pathname);
+  }, [pathname]);
+  return null;
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
@@ -42,6 +64,7 @@ export default function App() {
       <AdminAuthProvider>
         <StudentAuthProvider>
           <Router>
+            <DocumentTitle />
             <Routes>
               {STUDENT_ONLY ? (
                 <>

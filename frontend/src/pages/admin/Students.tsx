@@ -164,7 +164,7 @@ export default function Students() {
               {loading ? (
                 <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>
               ) : students.length === 0 ? (
-                <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">No students found. Add one to get started.</td></tr>
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">No students found. Add one above or import a class list.</td></tr>
               ) : (
                 students.map((s) => (
                   <tr key={s.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">

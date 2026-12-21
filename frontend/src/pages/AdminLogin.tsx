@@ -47,7 +47,7 @@ export default function AdminLogin() {
             </svg>
           </div>
           <h1 className="text-xl font-bold text-slate-900">Faculty Login</h1>
-          <p className="text-sm text-slate-500 mt-1 mb-6">Sign in to manage the CBT system.</p>
+          <p className="text-sm text-slate-500 mt-1 mb-6">Sign in to ExamPortal to manage exams, students and results.</p>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>

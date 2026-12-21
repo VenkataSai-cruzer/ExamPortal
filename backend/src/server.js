@@ -288,6 +288,9 @@ try {
   setTimeout(() => { releasesRoutes.checkGitHubReleases().catch(() => {}); }, 5000);
 } catch (e) { console.error('Release scheduler start failed:', e.message); }
 
+const { startDiscoveryResponder } = require('./utils/discovery');
+startDiscoveryResponder({ protocol: PROTOCOL, port: PORT });
+
 server.listen(PORT, '0.0.0.0', () => {
   const ips = getLocalIPs();
   console.log('');

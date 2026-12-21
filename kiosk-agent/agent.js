@@ -86,10 +86,33 @@ function saveDeviceToken(token) {
 }
 
 const cfg = loadConfig();
-const serverUrl = (process.env.CBT_AGENT_SERVER_URL || (cfg && cfg.serverUrl) || '').replace(/\/+$/, '');
-if (!serverUrl) {
-  console.error('Agent not configured. Set serverUrl in the config file or via CBT_AGENT_SERVER_URL.');
-  process.exit(1);
+let serverUrl = (process.env.CBT_AGENT_SERVER_URL || (cfg && cfg.serverUrl) || '').replace(/\/+$/, '');
+
+function saveDiscoveredConfig(url) {
+  try {
+    fs.mkdirSync(CFG_DIR, { recursive: true });
+    const existing = loadConfig() || {};
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify({ ...existing, serverUrl: url }, null, 2), 'utf8');
+  } catch (e) { log('Could not save discovered server config: ' + e.message); }
+}
+
+// No configured server? Find it on the LAN automatically and remember it.
+// Keeps retrying so a PC switched on before the server still joins.
+async function ensureServerUrl() {
+  if (serverUrl) return serverUrl;
+  const { discoverServers } = require('./discover');
+  for (;;) {
+    const found = await discoverServers();
+    if (found.length) {
+      serverUrl = found[0].url;
+      log(`Discovered ExamPortal server at ${serverUrl} (${found[0].name})`);
+      saveDiscoveredConfig(serverUrl);
+      return serverUrl;
+    }
+    log('No ExamPortal server found on the LAN yet; retrying discovery in 10s. ' +
+        'Check the server is running, or set serverUrl in the config file.');
+    await new Promise((r) => setTimeout(r, 10000));
+  }
 }
 // Kiosk executable path: env var > config > default.
 const KIOSK_EXE = ENV_KIOSK_EXE ||
@@ -269,6 +292,7 @@ setInterval(async () => {
 }, 15000);
 
 (async function bootstrap() {
+  await ensureServerUrl();
   // Retry registration in the background until a token is obtained, then connect.
   const tryRegister = async () => {
     if (deviceToken) return true;

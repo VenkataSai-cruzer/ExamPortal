@@ -447,6 +447,12 @@ ipcMain.handle('get-config', async () => {
   return cfg ? { serverUrl: cfg } : null;
 });
 
+ipcMain.handle('discover-server', async () => {
+  const { discoverServers } = require('./discover');
+  const found = await discoverServers();
+  return found;
+});
+
 ipcMain.handle('save-config', async (_event, serverUrlInput) => {
   try {
     const normalized = saveConfig(serverUrlInput);

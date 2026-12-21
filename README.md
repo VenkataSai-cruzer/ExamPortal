@@ -94,7 +94,7 @@ This builds the React frontend into static files and starts the backend, which s
 
 1. On the **administrator's computer**, open `http://localhost:3000` and log in as admin.
 2. Connect all student computers to the **same Wi-Fi router or switch** (router does not need internet — just a working local network).
-3. On each **student computer**, the installed kiosk client connects to the server (configure the server address once in the kiosk setup screen).
+3. On each **student computer**, the installed kiosk client finds the server automatically on the LAN (UDP auto-discovery) — no IP address to type. Manual address entry remains as a fallback in the kiosk setup screen.
 4. Students log in with their **Admission Number** and **Surname** (their password).
 
 The Admin Dashboard shows the live count of connected devices in real time.

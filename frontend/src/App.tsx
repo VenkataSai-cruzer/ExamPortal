@@ -26,6 +26,7 @@ import CCTV from './pages/admin/CCTV';
 import Kiosks from './pages/admin/Kiosks';
 import Seating from './pages/admin/Seating';
 import SystemUpdates from './pages/admin/SystemUpdates';
+import LiveMonitoring from './pages/admin/LiveMonitoring';
 
 import StudentDashboard from './pages/student/StudentDashboard';
 import ExamTaking from './pages/student/ExamTaking';
@@ -66,6 +67,7 @@ export default function App() {
                       <Route path="students/import" element={<StudentImport />} />
                       <Route path="questions" element={<Questions />} />
                       <Route path="exams" element={<Exams />} />
+                      <Route path="live" element={<LiveMonitoring />} />
                       <Route path="results" element={<Results />} />
                       <Route path="retention" element={<Retention />} />
                       <Route path="certificates" element={<Certificates />} />

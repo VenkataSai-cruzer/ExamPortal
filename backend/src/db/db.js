@@ -86,6 +86,18 @@ addColumnIfMissing('admin', 'active', 'INTEGER NOT NULL DEFAULT 1');
 // Backward compat: exams published before the release workflow existed are treated as released.
 db.prepare(`UPDATE exams SET is_released = 1, released_at = COALESCE(released_at, published_at, datetime('now')) WHERE is_published = 1 AND is_released = 0`).run();
 addColumnIfMissing('students', 'active', 'INTEGER NOT NULL DEFAULT 1');
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS exam_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    attempt_id INTEGER REFERENCES exam_attempts(id) ON DELETE CASCADE,
+    student_id INTEGER REFERENCES students(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    detail TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_exam_events_exam ON exam_events(exam_id, id)');
+} catch (e) {}
 
 // Certificate storage + templates
 addColumnIfMissing('certificates', 'template_id', 'INTEGER');

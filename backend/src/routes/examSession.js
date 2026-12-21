@@ -3,6 +3,7 @@ const db = require('../db/db');
 const { requireStudent } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { finalizeAttempt } = require('../utils/finalizeAttempt');
+const { recordExamEvent } = require('../utils/examEvents');
 const { isImportRunning } = require('../services/importActivity');
 
 const router = express.Router();
@@ -186,6 +187,7 @@ router.post('/:examId/start', (req, res) => {
   attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(attemptId);
 
   logActivity(req.student.admissionNumber, 'EXAM_STARTED', `exam=${exam.id}`, req.ip);
+  recordExamEvent(req, { examId: exam.id, attemptId, studentId: req.student.id, type: 'exam_started' });
   res.json(buildAttemptPayload(attempt, exam));
 });
 
@@ -307,6 +309,10 @@ router.post('/attempt/:attemptId/heartbeat', (req, res) => {
 
   if (tabSwitch) {
     db.prepare('UPDATE exam_attempts SET tab_switch_count = tab_switch_count + 1 WHERE id = ?').run(req.params.attemptId);
+    recordExamEvent(req, {
+      examId: attempt.exam_id, attemptId: attempt.id, studentId: req.student.id,
+      type: 'tab_switch', detail: 'Student left the exam window',
+    });
   }
   db.prepare(`UPDATE exam_attempts SET last_seen_at = datetime('now') WHERE id = ?`).run(req.params.attemptId);
 
@@ -331,6 +337,10 @@ router.post('/attempt/:attemptId/submit', (req, res) => {
 
   if (wasInProgress) {
     logActivity(req.student.admissionNumber, auto ? 'EXAM_AUTO_SUBMITTED' : 'EXAM_SUBMITTED', `exam=${attempt.exam_id} score=${updatedAttempt.correct_count}/${updatedAttempt.total_questions}`, req.ip);
+    recordExamEvent(req, {
+      examId: attempt.exam_id, attemptId: attempt.id, studentId: req.student.id,
+      type: auto ? 'exam_auto_submitted' : 'exam_submitted',
+    });
   }
 
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(updatedAttempt.exam_id);

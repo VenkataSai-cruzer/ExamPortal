@@ -9,6 +9,7 @@ const navItems = [
   { to: '/admin/students/import', label: 'Student Import', icon: 'upload', group: 'main' },
   { to: '/admin/questions', label: 'Questions', icon: 'file-text', group: 'main' },
   { to: '/admin/exams', label: 'Exams', icon: 'calendar', group: 'main' },
+  { to: '/admin/live', label: 'Live Monitoring', icon: 'camera', group: 'main' },
   { to: '/admin/results', label: 'Results', icon: 'award', group: 'main' },
   { to: '/admin/certificates', label: 'Certificates', icon: 'award', group: 'main' },
   { to: '/admin/reports', label: 'Reports', icon: 'bar-chart', group: 'main' },

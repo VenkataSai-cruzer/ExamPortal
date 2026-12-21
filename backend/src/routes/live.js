@@ -27,7 +27,7 @@ router.get('/exams', (req, res) => {
 router.get('/exams/:examId', (req, res) => {
   const exam = db.prepare(
     `SELECT id, title, scheduled_date, scheduled_time, duration_minutes,
-            is_published, is_released, num_questions
+            is_published, is_released, num_questions, adaptive
      FROM exams WHERE id = ?`
   ).get(req.params.examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
@@ -35,6 +35,7 @@ router.get('/exams/:examId', (req, res) => {
   const attempts = db.prepare(
     `SELECT a.id AS attempt_id, a.status, a.started_at, a.expires_at, a.submitted_at,
             a.tab_switch_count, a.device_id, a.last_seen_at, a.total_questions,
+            a.current_difficulty, a.difficulty_reached,
             s.id AS student_id, s.admission_number, s.surname, s.first_name,
             (SELECT COUNT(*) FROM attempt_answers aa
               WHERE aa.attempt_id = a.id AND aa.selected_option IS NOT NULL) AS answered_count,

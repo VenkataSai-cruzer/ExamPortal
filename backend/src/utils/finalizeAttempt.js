@@ -1,4 +1,5 @@
 const db = require('../db/db');
+const { pointsFor } = require('./adaptive');
 
 function finalizeAttempt(attemptId, auto) {
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(attemptId);
@@ -17,7 +18,13 @@ function finalizeAttempt(attemptId, auto) {
   let score = 0;
   let totalMarks = 0;
   for (const ans of answers) {
-    const qMarks = marksByQuestion[ans.question_id] || 1;
+    // Adaptive exams weight by difficulty reached (easy 1, medium 2, hard 3)
+    // instead of fixed per-question marks.
+    let qMarks = marksByQuestion[ans.question_id] || 1;
+    if (exam.adaptive) {
+      const dq = db.prepare('SELECT difficulty FROM questions WHERE id = ?').get(ans.question_id);
+      qMarks = pointsFor(dq ? dq.difficulty : 'medium');
+    }
     totalMarks += qMarks;
     if (!ans.selected_option) {
       skipped++;

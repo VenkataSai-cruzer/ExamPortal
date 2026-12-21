@@ -41,6 +41,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const [scheduled_time, setScheduled_time] = useState('');
   const [shuffle_questions, setShuffle_questions] = useState(true);
   const [shuffle_options, setShuffle_options] = useState(true);
+  const [adaptive, setAdaptive] = useState(false);
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -176,6 +177,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         pass_mark_percent: Number(pass_mark_percent),
         shuffle_questions,
         shuffle_options,
+        adaptive,
         instructions,
         description,
         negative_marking: negative_marking ? 1 : 0,
@@ -295,6 +297,10 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" checked={shuffle_options} onChange={(e) => setShuffle_options(e.target.checked)} className="rounded border-slate-300" />
               Shuffle answer options
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={adaptive} onChange={(e) => setAdaptive(e.target.checked)} className="rounded border-slate-300" />
+              Adaptive difficulty (starts easy, steps up/down; hard = 3 pts)
             </label>
           </div>
           <div className="flex justify-between gap-3">

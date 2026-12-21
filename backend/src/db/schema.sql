@@ -109,6 +109,7 @@ CREATE TABLE IF NOT EXISTS exams (
   instructions        TEXT,
   description         TEXT,
   negative_marking    INTEGER NOT NULL DEFAULT 0,
+  adaptive            INTEGER NOT NULL DEFAULT 0,  -- 1 = adaptive difficulty (easy start, step up/down)
   is_published        INTEGER NOT NULL DEFAULT 0,
   published_at        TEXT,
   is_released         INTEGER NOT NULL DEFAULT 0,
@@ -155,6 +156,8 @@ CREATE TABLE IF NOT EXISTS exam_attempts (
   percentage        REAL,
   passed            INTEGER,
   tab_switch_count  INTEGER NOT NULL DEFAULT 0,
+  current_difficulty TEXT NOT NULL DEFAULT 'easy',
+  difficulty_reached TEXT NOT NULL DEFAULT 'easy',
   device_id         TEXT,
   device_session_id INTEGER,
   last_seen_at      TEXT,
@@ -190,6 +193,7 @@ CREATE TABLE IF NOT EXISTS attempt_answers (
   is_flagged      INTEGER NOT NULL DEFAULT 0,
   answered_at     TEXT,
   client_updated_at TEXT,
+  locked            INTEGER NOT NULL DEFAULT 0,  -- adaptive mode: answer finalised
   UNIQUE(attempt_id, question_id)
 );
 

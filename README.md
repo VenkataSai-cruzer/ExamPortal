@@ -178,6 +178,17 @@ Both Excel (`.xlsx`) and CSV files are accepted from the Import buttons in the S
 See the `docs/` directory: `docs/README.md`, `docs/PROJECT_STATUS.md`, `docs/ARCHITECTURE.md`, `docs/INSTALLATION_GUIDE.md`.
 
 
+## Adaptive difficulty
+
+Tick **Adaptive difficulty** when creating an exam and questions are served
+one at a time: the exam starts easy, a correct answer steps the level up
+(easy → medium → hard), a wrong or skipped answer steps it down. Answers
+lock once the student moves on. Scoring is weighted by level (easy 1,
+medium 2, hard 3 points), the student's current level shows on their
+screen and in Live Monitoring, and the highest level reached is recorded
+on the attempt. Tag questions with easy/medium/hard difficulty and include
+a pool larger than the question count so each level has spares.
+
 ## HTTPS on the LAN (recommended)
 
 By default the server runs over plain HTTP, which means passwords and login

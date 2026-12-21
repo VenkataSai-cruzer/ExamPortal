@@ -29,6 +29,7 @@ export default function ExamTaking() {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [pendingCount, setPendingCount] = useState(0);
+  const [adaptiveBusy, setAdaptiveBusy] = useState(false);
   const wasOfflineRef = useRef(false);
 
   const socketRef = useRef<Socket | null>(null);
@@ -117,6 +118,10 @@ export default function ExamTaking() {
           });
         } catch {}
         setAnswers(initial);
+        if (res.data.adaptive) {
+          const firstUnlocked = res.data.questions.findIndex((q: any) => !q.locked);
+          setCurrent(firstUnlocked === -1 ? res.data.questions.length - 1 : firstUnlocked);
+        }
         const secondsLeft = Math.max(0, Math.floor((new Date(res.data.expiresAt).getTime() - Date.now()) / 1000));
         setRemainingSeconds(secondsLeft);
       })
@@ -329,6 +334,43 @@ export default function ExamTaking() {
     });
   };
 
+  // Adaptive mode: lock the current answer, step difficulty, load next question.
+  const finalizeAdaptive = async (skip = false) => {
+    if (!session || adaptiveBusy) return;
+    const q = session.questions[current];
+    const selected = skip ? null : answers[q.id]?.selected || null;
+    setAdaptiveBusy(true);
+    try {
+      const res = await api.post(`/exam-session/attempt/${session.attemptId}/answer`, {
+        questionId: q.id,
+        selectedOption: selected,
+        isFlagged: false,
+        isSkipped: selected === null,
+        clientUpdatedAt: Date.now(),
+        finalize: true,
+      });
+      const data = res.data;
+      setSession((prev) => {
+        if (!prev) return prev;
+        const questions = prev.questions.map((qq) => (qq.id === q.id ? { ...qq, locked: true } : qq));
+        if (data.nextQuestion && !questions.some((qq) => qq.id === data.nextQuestion.id)) {
+          questions.push(data.nextQuestion);
+        }
+        return { ...prev, questions, currentDifficulty: data.currentDifficulty, difficultyReached: data.difficultyReached, answeredCount: data.answeredCount };
+      });
+      if (data.complete) {
+        setSubmitConfirmOpen(true);
+      } else if (data.nextQuestion) {
+        setAnswers((prev) => ({ ...prev, [data.nextQuestion.id]: { selected: null, flagged: false } }));
+        setCurrent(session.questions.length);
+      }
+    } catch (err: any) {
+      showToast(apiErrorMessage(err) || 'Could not save this answer. Check the connection and try again.');
+    } finally {
+      setAdaptiveBusy(false);
+    }
+  };
+
   const handleSubmit = async (auto = false) => {
     if (!session || submittedRef.current) return;
     submittedRef.current = true;
@@ -479,7 +521,14 @@ export default function ExamTaking() {
       <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-20">
         <div className="min-w-0">
           <div className="font-semibold text-slate-900 truncate">{session.examTitle}</div>
-          <div className="text-xs text-slate-400">Question {current + 1} of {questions.length}</div>
+          <div className="text-xs text-slate-400">
+            Question {session.adaptive ? (session.answeredCount || 0) + 1 : current + 1} of {session.adaptive ? session.totalQuestions : questions.length}
+            {session.adaptive && (
+              <span className="ml-2 px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 font-semibold capitalize">
+                {q.difficulty || session.currentDifficulty} level
+              </span>
+            )}
+          </div>
         </div>
         <div className="flex items-center gap-3">
           <span className="text-xs text-slate-400 hidden sm:inline">
@@ -529,20 +578,26 @@ export default function ExamTaking() {
           </div>
 
           <div className="flex items-center justify-between mt-6 pt-5 border-t border-slate-100">
-            <button className="btn-secondary" disabled={current === 0} onClick={() => setCurrent((c) => c - 1)}>
+            <button className="btn-secondary" disabled={current === 0 || !!session.adaptive} onClick={() => setCurrent((c) => c - 1)}>
               Previous
             </button>
             <div className="flex gap-2">
               <button
                 className="btn-ghost"
+                disabled={adaptiveBusy}
                 onClick={() => {
+                  if (session.adaptive) { finalizeAdaptive(true); return; }
                   if (ans.selected) selectOption(q.id, '');
                   if (current < questions.length - 1) setCurrent((c) => c + 1);
                 }}
               >
                 Skip
               </button>
-              {current < questions.length - 1 ? (
+              {session.adaptive ? (
+                <button className="btn-primary" disabled={adaptiveBusy || !ans.selected} onClick={() => finalizeAdaptive(false)}>
+                  {adaptiveBusy ? 'Saving…' : 'Lock Answer & Next'}
+                </button>
+              ) : current < questions.length - 1 ? (
                 <button className="btn-primary" onClick={() => setCurrent((c) => c + 1)}>Next</button>
               ) : (
                 <button className="btn-primary" onClick={() => setSubmitConfirmOpen(true)}>Finish Exam</button>
@@ -557,11 +612,19 @@ export default function ExamTaking() {
             <span>{answeredCount} answered</span>
             <span>{flaggedCount} flagged</span>
           </div>
+          {session.adaptive && (
+            <div className="text-sm text-slate-600 mb-5">
+              Adaptive exam: questions get harder as you answer correctly.
+              Current level: <span className="font-semibold capitalize">{session.currentDifficulty}</span>
+              {' '}· Highest reached: <span className="font-semibold capitalize">{session.difficultyReached}</span>.
+              Answers lock once you move on.
+            </div>
+          )}
           <div className="grid grid-cols-5 gap-2 mb-5">
             {questions.map((qq, idx) => (
               <button
                 key={qq.id}
-                onClick={() => setCurrent(idx)}
+                onClick={() => { if (!session.adaptive) setCurrent(idx); }}
                 className={`w-9 h-9 rounded-lg text-xs font-semibold transition-colors ${statusStyles[questionStatus(idx)]}`}
               >
                 {idx + 1}

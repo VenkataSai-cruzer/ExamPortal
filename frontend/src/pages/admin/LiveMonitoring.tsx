@@ -28,6 +28,8 @@ interface LiveStudent {
   remaining_seconds: number;
   stale: boolean;
   device_id: string | null;
+  current_difficulty?: string;
+  difficulty_reached?: string;
 }
 
 interface LiveEvent {
@@ -41,7 +43,7 @@ interface LiveEvent {
 }
 
 interface Snapshot {
-  exam: { id: number; title: string; duration_minutes: number };
+  exam: { id: number; title: string; duration_minutes: number; adaptive?: number };
   summary: { total: number; in_progress: number; submitted: number; flagged: number; stale: number };
   students: LiveStudent[];
   events: LiveEvent[];
@@ -249,6 +251,7 @@ export default function LiveMonitoring() {
                   <td className="p-3">
                     {s.answered_count}/{s.total_questions ?? '—'} answered
                     {s.flagged_count > 0 && <span className="text-slate-400"> · {s.flagged_count} marked</span>}
+                    {snapshot?.exam?.adaptive ? <span className="text-brand-700 capitalize"> · {s.current_difficulty} level</span> : null}
                   </td>
                   <td className="p-3 font-mono">{s.status === 'in_progress' ? formatTime(s.remaining_seconds) : '—'}</td>
                   <td className="p-3">

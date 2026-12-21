@@ -40,6 +40,7 @@ function examRow(e) {
     is_released: !!e.is_released,
     released_at: e.released_at || null,
     results_published: !!e.results_published,
+    adaptive: !!e.adaptive,
   };
 }
 
@@ -85,6 +86,7 @@ router.post('/', (req, res) => {
     question_marks, // optional map: question_id -> marks
     description,
     negative_marking,
+    adaptive,
   } = req.body;
 
   if (!title || !subject_id || !scheduled_date || !scheduled_time || !duration_minutes || !num_questions) {
@@ -125,8 +127,8 @@ router.post('/', (req, res) => {
       .prepare(
         `INSERT INTO exams (title, subject_id, class_id, session_id, scheduled_date, scheduled_time, duration_minutes,
           num_questions, pass_mark_percent, shuffle_questions, shuffle_options, instructions, results_visibility,
-          description, negative_marking)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          description, negative_marking, adaptive)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         sanitizeText(title),
@@ -143,7 +145,8 @@ router.post('/', (req, res) => {
         sanitizeText(instructions) || null,
         results_visibility === 'immediate' ? 'immediate' : 'manual',
         sanitizeText(description) || null,
-        negative_marking ? 1 : 0
+        negative_marking ? 1 : 0,
+        adaptive ? 1 : 0
       );
 
     const examId = result.lastInsertRowid;
@@ -196,7 +199,7 @@ router.put('/:id', (req, res) => {
   db.prepare(
     `UPDATE exams SET title=?, subject_id=?, class_id=?, session_id=?, scheduled_date=?, scheduled_time=?,
      duration_minutes=?, num_questions=?, pass_mark_percent=?, shuffle_questions=?, shuffle_options=?, instructions=?,
-     results_visibility=?, description=?, negative_marking=?, updated_at=datetime('now') WHERE id=?`
+     results_visibility=?, description=?, negative_marking=?, adaptive=?, updated_at=datetime('now') WHERE id=?`
   ).run(
     sanitizeText(merged.title),
     merged.subject_id,
@@ -213,6 +216,7 @@ router.put('/:id', (req, res) => {
     resultsVisibility,
     sanitizeText(merged.description) || null,
     merged.negative_marking ? 1 : 0,
+    merged.adaptive ? 1 : 0,
     req.params.id
   );
 

@@ -1,0 +1,94 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment files (keep safe examples)
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Build output
+dist/
+dist-student/
+dist-electron/
+dist-electron-student/
+release-output/
+*.exe
+*.msi
+*.dmg
+*.AppImage
+
+# Backend runtime data
+backend/data/
+backend/backups/
+uploads/
+logs/
+*.log
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Temporary/test output
+coverage/
+.tmp/
+tmp/
+test-results/
+*.json.bak
+
+# Local development artifacts
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.local
+
+# Keep package lockfiles
+!package-lock.json
+!**/package-lock.json
+EOF
+# Secrets and release keys
+*.pem
+*.key
+*.p12
+*.pfx
+backend/config/release-keys/
+backend/.env
+backend/.env.*
+
+# Service/agent state and logs
+cbt-server-service.json
+agent.log
+%APPDATA%/
+
+# Backups
+*.bak
+*.backup
+*.old
+/tmp/
+
+# Generated packages / installers
+*.zip
+*.tar.gz
+*.tgz
+*.deb
+*.rpm
+
+# Frontend build info
+frontend/tsconfig.tsbuildinfo
+*.tsbuildinfo
+
+# OS/editor
+*.swp
+*.swo
+
+# Electron build output
+
+# Local scratch and temp files
+scratchpad/
+temp/
+
+# Local test result/output JSON files
+tests/manual/*.json

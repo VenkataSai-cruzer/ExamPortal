@@ -1,0 +1,153 @@
+const Database = require('better-sqlite3');
+const path = require('path');
+const fs = require('fs');
+const bcrypt = require('bcryptjs');
+
+// Database lives in backend/data so it's easy to find/back up.
+// When packaged with Electron, DATA_DIR is overridden to the app's userData folder.
+const DATA_DIR = process.env.CBT_DATA_DIR || path.join(__dirname, '..', '..', 'data');
+if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const DB_PATH = path.join(DATA_DIR, 'cbt.db');
+
+// If a restore was staged via the admin "Restore backup" feature, swap it in now
+// (done at startup, before the db is opened, to avoid corrupting a live connection).
+const restorePendingPath = DB_PATH + '.restore-pending';
+if (fs.existsSync(restorePendingPath)) {
+  console.log('Pending database restore detected — applying it now...');
+  fs.copyFileSync(restorePendingPath, DB_PATH);
+  fs.unlinkSync(restorePendingPath);
+  // Clean up any stale WAL/SHM files from the previous database so the restored file loads cleanly
+  ['-wal', '-shm'].forEach((suffix) => {
+    const p = DB_PATH + suffix;
+    if (fs.existsSync(p)) fs.unlinkSync(p);
+  });
+  console.log('Database restore applied successfully.');
+}
+
+// Expose setters so test runners can rebind the database handle used by every
+// module that has already cached require('./src/db/db'). This is intentionally
+// not part of the production surface; it is only used by disposable-copy
+// verification scripts and API test runners.
+let dbHandle;
+function setDbHandle(h) {
+  if (!h || typeof h.prepare !== 'function') throw new Error('setDbHandle requires a valid database handle');
+  dbHandle = h;
+}
+
+const isNewDb = !fs.existsSync(DB_PATH);
+
+const db = new Database(DB_PATH);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+db.pragma('busy_timeout = 5000');
+
+// After the real database handle exists, point the rebinding helpers at it so
+// they shadow the cached module's prepare/exec/pragma/transaction accessors.
+dbHandle = db;
+
+// Run schema (idempotent - uses IF NOT EXISTS everywhere)
+const schemaPath = path.join(__dirname, 'schema.sql');
+const schema = fs.readFileSync(schemaPath, 'utf8');
+db.exec(schema);
+
+// ---- Lightweight migrations for existing databases ----
+function addColumnIfMissing(table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+addColumnIfMissing('exams', 'results_visibility', "TEXT NOT NULL DEFAULT 'immediate'");
+addColumnIfMissing('exams', 'results_published', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('exams', 'results_published_at', 'TEXT');
+addColumnIfMissing('exams', 'is_released', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('exams', 'released_at', 'TEXT');
+// Rollback: remove adaptive columns added by Milestone 12 (safe, preserves data)
+function dropColumnIfPresent(table, column) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (cols.includes(column)) {
+    db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+  }
+}
+dropColumnIfPresent('exams', 'adaptive_difficulty');
+dropColumnIfPresent('exams', 'initial_difficulty');
+dropColumnIfPresent('exams', 'step_up_threshold');
+dropColumnIfPresent('exams', 'step_down_threshold');
+dropColumnIfPresent('exam_attempts', 'adaptive_state');
+dropColumnIfPresent('exam_attempts', 'adaptive_enabled');
+addColumnIfMissing('exams', 'description', 'TEXT');
+addColumnIfMissing('exams', 'negative_marking', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('exam_questions', 'marks', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('attempt_answers', 'client_updated_at', 'TEXT');
+addColumnIfMissing('admin', 'role', "TEXT NOT NULL DEFAULT 'admin'");
+addColumnIfMissing('admin', 'active', 'INTEGER NOT NULL DEFAULT 1');
+
+// Backward compat: exams published before the release workflow existed are treated as released.
+db.prepare(`UPDATE exams SET is_released = 1, released_at = COALESCE(released_at, published_at, datetime('now')) WHERE is_published = 1 AND is_released = 0`).run();
+addColumnIfMissing('students', 'active', 'INTEGER NOT NULL DEFAULT 1');
+
+// Certificate storage + templates
+addColumnIfMissing('certificates', 'template_id', 'INTEGER');
+
+// Retention policies table seed (idempotent)
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS retention_policies (id INTEGER PRIMARY KEY AUTOINCREMENT, entity TEXT NOT NULL UNIQUE, retention_days INTEGER NOT NULL DEFAULT 365, enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT (datetime('now')))`.trim());
+  const seed = db.prepare('INSERT OR IGNORE INTO retention_policies (entity, retention_days) VALUES (?, ?)');
+  [['exam_attempts', 365], ['activity_log', 180], ['kiosk_update_results', 90], ['client_sessions', 90]].forEach(([e, d]) => seed.run(e, d));
+} catch (e) {}
+addColumnIfMissing('certificates', 'file_path', 'TEXT');
+addColumnIfMissing('certificates', 'reissued_from', 'INTEGER');
+
+// Milestone 15 on-demand: agent/kiosk version tracking on devices
+try {
+  addColumnIfMissing('kiosk_devices', 'agent_version', 'TEXT');
+  addColumnIfMissing('kiosk_devices', 'kiosk_version', 'TEXT');
+  addColumnIfMissing('kiosk_devices', 'approved', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('exam_attempts', 'device_id', 'TEXT');
+  addColumnIfMissing('exam_attempts', 'device_session_id', 'INTEGER');
+} catch (e) {}
+
+// Seed admin account on first run only. Password must be provided securely via env.
+if (isNewDb) {
+  const adminUsername = (process.env.CBT_ADMIN_USERNAME || 'admin').trim();
+  const adminPassword = process.env.CBT_ADMIN_PASSWORD;
+  if (!adminPassword || adminPassword.length < 8) {
+    throw new Error('CBT_ADMIN_PASSWORD must be set to a strong password (at least 8 characters) before first run.');
+  }
+  const hash = bcrypt.hashSync(adminPassword, 10);
+  db.prepare(
+    `INSERT INTO admin (username, password_hash, full_name, school_name) VALUES (?, ?, ?, ?)`
+  ).run(adminUsername, hash, 'Administrator', 'My School');
+
+  const insertClass = db.prepare(`INSERT OR IGNORE INTO classes (name) VALUES (?)`);
+  ['JSS1', 'JSS2', 'JSS3', 'SS1', 'SS2', 'SS3'].forEach((c) => insertClass.run(c));
+
+  const insertSubject = db.prepare(`INSERT OR IGNORE INTO subjects (name) VALUES (?)`);
+  ['Mathematics', 'English Language', 'Basic Science', 'Computer Studies'].forEach((s) =>
+    insertSubject.run(s)
+  );
+
+  console.log('==============================================');
+  console.log(' First-time setup complete.');
+  console.log(` Admin login -> username: ${adminUsername}`);
+  console.log(' IMPORTANT: Keep this password secure and change it if needed.');
+  console.log('==============================================');
+}
+
+module.exports = db;
+
+module.exports.DATA_DIR = DATA_DIR;
+module.exports.DB_PATH = DB_PATH;
+
+// Test-only surface: rebind the active database handle used by every module that
+// has already cached require('./src/db/db'). Production code should use
+// setDbHandle() only at startup.
+function currentDbHandle() {
+  return dbHandle || db;
+}
+
+module.exports.__dbHandle = dbHandle;
+module.exports.currentDbHandle = currentDbHandle;
+module.exports.setDbHandle = setDbHandle;
+

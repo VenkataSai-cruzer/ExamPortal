@@ -1,0 +1,325 @@
+const express = require('express');
+const crypto = require('crypto');
+const archiver = require('archiver');
+const db = require('../db/db');
+const { requireAdmin } = require('../middleware/auth');
+const { logActivity } = require('../utils/activityLog');
+const { buildCertificatePdf } = require('../utils/certificatePdf');
+const { getPrimaryLocalIP } = require('../utils/network');
+
+const router = express.Router();
+router.use(requireAdmin);
+
+function getBaseUrl() {
+  if (process.env.CBT_PUBLIC_URL) return String(process.env.CBT_PUBLIC_URL).replace(/\/+$/, '');
+  const ip = getPrimaryLocalIP();
+  const port = process.env.PORT || 3000;
+  return `http://${ip}:${port}`;
+}
+
+function generateCertNumber() {
+  let num;
+  do {
+    const rand = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    num = `CERT-${date}-${rand}`;
+  } while (db.prepare('SELECT 1 FROM certificates WHERE certificate_number = ?').get(num));
+  return num;
+}
+
+function getAdmin(adminId) {
+  return db.prepare('SELECT * FROM admin WHERE id = ?').get(adminId) ||
+    db.prepare('SELECT * FROM admin ORDER BY id ASC LIMIT 1').get();
+}
+
+function getAttempt(attemptId) {
+  return db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(attemptId);
+}
+
+function getActiveTemplate(exam) {
+  // Prefer active template matching exam type; fall back to any active template.
+  let t = db.prepare("SELECT * FROM certificate_templates WHERE is_active = 1 AND exam_type IS NOT NULL AND exam_type = ? LIMIT 1").get(exam && exam.subject_name);
+  if (!t) t = db.prepare("SELECT * FROM certificate_templates WHERE is_active = 1 AND (exam_type IS NULL OR exam_type = '') LIMIT 1").get();
+  if (!t) t = db.prepare("SELECT * FROM certificate_templates WHERE is_active = 1 LIMIT 1").get();
+  return t || null;
+}
+
+async function issueForAttempt(attempt, exam, admin, opts) {
+  const student = db.prepare('SELECT * FROM students WHERE id = ?').get(attempt.student_id);
+  if (!student) return { ok: false, reason: 'Student not found' };
+  if (attempt.status !== 'submitted' && attempt.status !== 'auto_submitted') {
+    return { ok: false, reason: 'Attempt not submitted' };
+  }
+  if (!attempt.passed) return { ok: false, reason: 'Student did not pass' };
+
+  const existing = db.prepare("SELECT * FROM certificates WHERE attempt_id = ? AND status = 'issued'").get(attempt.id);
+  if (existing && !opts.regenerate) {
+    return { ok: true, skipped: true, certId: existing.id, certNumber: existing.certificate_number, reason: 'Already issued' };
+  }
+  if (existing && opts.regenerate) {
+    db.prepare("UPDATE certificates SET status = 'revoked', revoked_at = datetime('now'), revoke_reason = 'reissued' WHERE id = ?").run(existing.id);
+  }
+
+  const template = opts.template || getActiveTemplate(exam);
+  const templateId = template ? template.id : null;
+  const certNumber = generateCertNumber();
+  const verifyUrl = `${getBaseUrl()}/verify/${certNumber}`;
+  const issuerName = opts.issuerName || admin.full_name;
+  const issuerDesignation = opts.issuerDesignation || admin.role || 'Administrator';
+
+  const insert = db.prepare(
+    `INSERT INTO certificates (certificate_number, attempt_id, exam_id, student_id, score, total_questions, percentage, passed, issued_by, issuer_name, issuer_designation, qr_payload, status, reissued_from, template_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued', ?, ?)`
+  ).run(
+    certNumber,
+    attempt.id,
+    exam.id,
+    student.id,
+    attempt.score,
+    attempt.total_questions,
+    attempt.percentage,
+    attempt.passed ? 1 : 0,
+    admin.id,
+    issuerName,
+    issuerDesignation,
+    verifyUrl,
+    opts.reissuedFrom || null,
+    templateId
+  );
+
+  return { ok: true, certId: insert.lastInsertRowid, certNumber, templateId };
+}
+
+// List certificates
+router.get('/', (req, res) => {
+  const { examId, studentId, status } = req.query;
+  let query = `
+    SELECT c.*, st.admission_number, st.surname, st.first_name, st.other_name, e.title as exam_title, e.scheduled_date
+    FROM certificates c
+    JOIN students st ON st.id = c.student_id
+    JOIN exams e ON e.id = c.exam_id
+    WHERE 1=1`;
+  const params = [];
+  if (examId) { query += ' AND c.exam_id = ?'; params.push(examId); }
+  if (studentId) { query += ' AND c.student_id = ?'; params.push(studentId); }
+  if (status) { query += ' AND c.status = ?'; params.push(status); }
+  query += ' ORDER BY c.issued_at DESC';
+  const rows = db.prepare(query).all(...params);
+  res.json({ certificates: rows });
+});
+
+// Generate (single bulk) certificates for an exam
+router.post('/generate', async (req, res) => {
+  const { examId, studentIds, regenerate, issuerName, issuerDesignation } = req.body;
+  const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(examId);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+
+  const admin = getAdmin(req.admin.id);
+
+  let attempts = [];
+  if (Array.isArray(studentIds) && studentIds.length > 0) {
+    const placeholders = studentIds.map(() => '?').join(',');
+    attempts = db.prepare(
+      `SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id IN (${placeholders})`
+    ).all(examId, ...studentIds);
+  } else {
+    attempts = db.prepare(
+      `SELECT * FROM exam_attempts WHERE exam_id = ? AND status IN ('submitted','auto_submitted')`
+    ).all(examId);
+  }
+
+  const generated = [];
+  const skipped = [];
+  const failed = [];
+
+  for (const attempt of attempts) {
+    const student = db.prepare('SELECT admission_number, surname, first_name FROM students WHERE id = ?').get(attempt.student_id);
+    const label = student ? `${student.surname} ${student.first_name} (${student.admission_number})` : `student ${attempt.student_id}`;
+    try {
+      const result = await issueForAttempt(attempt, exam, admin, {
+        regenerate: !!regenerate,
+        issuerName,
+        issuerDesignation,
+      });
+      if (!result.ok) {
+        failed.push({ student: label, reason: result.reason });
+      } else if (result.skipped) {
+        skipped.push({ student: label, certificate_number: result.certNumber, reason: result.reason });
+      } else {
+        // Generate and store PDF on disk
+        try {
+          const certRow = db.prepare('SELECT * FROM certificates WHERE id = ?').get(result.certId);
+          const tpl = result.templateId ? db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(result.templateId) : null;
+          const studentRow = db.prepare('SELECT * FROM students WHERE id = ?').get(attempt.student_id);
+          const examRow = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(exam.id);
+          const adminRow = getAdmin(certRow.issued_by);
+          const { buildCertificatePdf } = require('../utils/certificatePdf');
+          const { save } = require('../utils/certStorage');
+          const buf = await buildCertificatePdf({ cert: certRow, student: studentRow, exam: examRow, admin: adminRow, verifyUrl: certRow.qr_payload, template: tpl });
+          const fp = save(certRow.certificate_number, buf);
+          db.prepare('UPDATE certificates SET file_path = ? WHERE id = ?').run(fp, certRow.id);
+        } catch (e) {
+          console.error('PDF store failed:', e.message);
+        }
+        generated.push({ student: label, certificate_number: result.certNumber, certificate_id: result.certId });
+      }
+    } catch (err) {
+      failed.push({ student: label, reason: err.message });
+    }
+  }
+
+  logActivity(req.admin.username || 'admin', 'CERTIFICATES_GENERATED', `exam=${examId} generated=${generated.length} skipped=${skipped.length} failed=${failed.length}`, req.ip);
+  res.json({ generated, skipped, failed });
+});
+
+// Reissue a certificate
+router.post('/:id/reissue', async (req, res) => {
+  const old = db.prepare('SELECT * FROM certificates WHERE id = ?').get(req.params.id);
+  if (!old) return res.status(404).json({ error: 'Certificate not found.' });
+
+  const attempt = getAttempt(old.attempt_id);
+  if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
+  const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(old.exam_id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+
+  const admin = getAdmin(req.admin.id);
+  db.prepare("UPDATE certificates SET status = 'revoked', revoked_at = datetime('now'), revoke_reason = 'reissued' WHERE id = ?").run(old.id);
+
+  const result = await issueForAttempt(attempt, exam, admin, {
+    regenerate: true,
+    reissuedFrom: old.id,
+    issuerName: req.body.issuerName || old.issuer_name,
+    issuerDesignation: req.body.issuerDesignation || old.issuer_designation,
+  });
+
+  if (!result.ok) return res.status(400).json({ error: result.reason });
+  // Store PDF
+  try {
+    const certRow = db.prepare('SELECT * FROM certificates WHERE id = ?').get(result.certId);
+    const tpl = result.templateId ? db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(result.templateId) : null;
+    const studentRow = db.prepare('SELECT * FROM students WHERE id = ?').get(certRow.student_id);
+    const examRow = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(certRow.exam_id);
+    const adminRow = getAdmin(certRow.issued_by);
+    const { buildCertificatePdf } = require('../utils/certificatePdf');
+    const { save } = require('../utils/certStorage');
+    const buf = await buildCertificatePdf({ cert: certRow, student: studentRow, exam: examRow, admin: adminRow, verifyUrl: certRow.qr_payload, template: tpl });
+    const fp = save(certRow.certificate_number, buf);
+    db.prepare('UPDATE certificates SET file_path = ? WHERE id = ?').run(fp, certRow.id);
+  } catch (e) { console.error('Reissue PDF store failed:', e.message); }
+  logActivity(req.admin.username || 'admin', 'CERTIFICATE_REISSUED', `old=${old.certificate_number} new=${result.certNumber}`, req.ip);
+  res.json({ message: 'Certificate reissued.', certificate_id: result.certId, certificate_number: result.certNumber });
+});
+
+// Revoke a certificate
+router.post('/:id/revoke', (req, res) => {
+  const cert = db.prepare('SELECT * FROM certificates WHERE id = ?').get(req.params.id);
+  if (!cert) return res.status(404).json({ error: 'Certificate not found.' });
+  if (cert.status === 'revoked') return res.status(400).json({ error: 'Certificate is already revoked.' });
+  db.prepare("UPDATE certificates SET status = 'revoked', revoked_at = datetime('now'), revoke_reason = ? WHERE id = ?").run(req.body.reason || 'Revoked by staff', req.params.id);
+  logActivity(req.admin.username || 'admin', 'CERTIFICATE_REVOKED', cert.certificate_number, req.ip);
+  res.json({ message: 'Certificate revoked.' });
+});
+
+// Download single certificate PDF
+router.get('/:id/download', async (req, res) => {
+  const cert = db.prepare(
+    `SELECT c.*, st.surname, st.first_name, st.other_name, st.admission_number,
+            e.title as exam_title, e.scheduled_date, s.name as subject_name
+     FROM certificates c
+     JOIN students st ON st.id = c.student_id
+     JOIN exams e ON e.id = c.exam_id
+     LEFT JOIN subjects s ON s.id = e.subject_id
+     WHERE c.id = ?`
+  ).get(req.params.id);
+  if (!cert) return res.status(404).json({ error: 'Certificate not found.' });
+  if (cert.status === 'revoked') return res.status(400).json({ error: 'Certificate is revoked and cannot be downloaded.' });
+
+  // Serve stored file if available
+  const { read } = require('../utils/certStorage');
+  let pdfBuffer = read(cert.certificate_number);
+  if (!pdfBuffer) {
+    const admin = getAdmin(cert.issued_by);
+    const student = db.prepare('SELECT * FROM students WHERE id = ?').get(cert.student_id);
+    const exam = { title: cert.exam_title, scheduled_date: cert.scheduled_date, subject_name: cert.subject_name };
+    const tpl = cert.template_id ? db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(cert.template_id) : null;
+    try {
+      const { buildCertificatePdf } = require('../utils/certificatePdf');
+      const { save } = require('../utils/certStorage');
+      pdfBuffer = await buildCertificatePdf({
+        cert,
+        student,
+        exam,
+        admin,
+        verifyUrl: cert.qr_payload || `${getBaseUrl()}/verify/${cert.certificate_number}`,
+        template: tpl,
+      });
+      const fp = save(cert.certificate_number, pdfBuffer);
+      db.prepare('UPDATE certificates SET file_path = ? WHERE id = ?').run(fp, cert.id);
+    } catch (err) {
+      console.error('Certificate PDF generation failed:', err);
+      return res.status(500).json({ error: 'Failed to generate certificate PDF.' });
+    }
+  }
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="certificate_${cert.certificate_number}.pdf"`);
+  res.send(pdfBuffer);
+});
+
+// Bulk download all issued certificates for an exam as ZIP
+router.get('/exam/:examId/download-all', async (req, res) => {
+  const certs = db.prepare(
+    `SELECT c.*, st.surname, st.first_name, st.other_name, st.admission_number,
+            e.title as exam_title, e.scheduled_date, s.name as subject_name
+     FROM certificates c
+     JOIN students st ON st.id = c.student_id
+     JOIN exams e ON e.id = c.exam_id
+     LEFT JOIN subjects s ON s.id = e.subject_id
+     WHERE c.exam_id = ? AND c.status = 'issued'
+     ORDER BY st.surname, st.first_name`
+  ).all(req.params.examId);
+
+  if (certs.length === 0) return res.status(404).json({ error: 'No issued certificates for this exam.' });
+
+  const archiver = require('archiver');
+  const archive = new archiver.ZipArchive({ zlib: { level: 9 } });
+  archive.on('error', (e) => { console.error('ARCHIVE ERROR:', e); });
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="certificates_exam_${req.params.examId}.zip"`);
+  archive.pipe(res);
+
+  const failures = [];
+  const { read } = require('../utils/certStorage');
+  for (const cert of certs) {
+    try {
+      let pdfBuffer = read(cert.certificate_number);
+      if (!pdfBuffer) {
+        const admin = getAdmin(cert.issued_by);
+        const student = db.prepare('SELECT * FROM students WHERE id = ?').get(cert.student_id);
+        const exam = { title: cert.exam_title, scheduled_date: cert.scheduled_date, subject_name: cert.subject_name };
+        const tpl = cert.template_id ? db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(cert.template_id) : null;
+        const { buildCertificatePdf } = require('../utils/certificatePdf');
+        const { save } = require('../utils/certStorage');
+        pdfBuffer = await buildCertificatePdf({
+          cert,
+          student,
+          exam,
+          admin,
+          verifyUrl: cert.qr_payload || `${getBaseUrl()}/verify/${cert.certificate_number}`,
+          template: tpl,
+        });
+        const fp = save(cert.certificate_number, pdfBuffer);
+        db.prepare('UPDATE certificates SET file_path = ? WHERE id = ?').run(fp, cert.id);
+      }
+      archive.append(pdfBuffer, { name: `${cert.certificate_number}.pdf` });
+    } catch (err) {
+      failures.push(`${cert.certificate_number}: ${err.message}`);
+    }
+  }
+
+  if (failures.length > 0) {
+    archive.append(failures.join('\n'), { name: 'failures.txt' });
+  }
+  await archive.finalize();
+});
+
+module.exports = router;

@@ -1,0 +1,13 @@
+{
+  "name": "cbt-kiosk-agent",
+  "version": "1.0.0",
+  "description": "Background Kiosk Agent for on-demand CBT kiosk launch",
+  "main": "agent.js",
+  "private": true,
+  "scripts": {
+    "start": "node agent.js"
+  },
+  "dependencies": {
+    "socket.io-client": "^4.7.5"
+  }
+}

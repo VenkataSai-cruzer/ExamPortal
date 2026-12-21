@@ -1,0 +1,135 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import api from '../../api/client';
+
+interface Summary {
+  totalStudents: number;
+  totalQuestions: number;
+  totalExams: number;
+  publishedExams: number;
+  totalAttempts: number;
+  inProgress: number;
+  averageScore: number;
+}
+
+interface ServerStatus {
+  primaryIP: string;
+  localIPs: string[];
+  port: number;
+  connectedClients: number;
+  clients: { name: string; admissionNumber: string; examTitle?: string }[];
+}
+
+const iconMap: Record<string, JSX.Element> = {
+  users: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><circle cx="9" cy="7" r="4" /><path d="M2 21v-1a7 7 0 0 1 7-7h0a7 7 0 0 1 7 7v1" /><circle cx="17" cy="8" r="3" strokeOpacity="0.6" /><path d="M23 21v-1a5 5 0 0 0-3.5-4.77" strokeOpacity="0.6" /></svg>,
+  'file-text': <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6" /><path d="M9 13h6M9 17h6M9 9h1" /></svg>,
+  calendar: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>,
+  award: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><circle cx="12" cy="8" r="6" /><path d="M8.5 13.5 7 22l5-3 5 3-1.5-8.5" /></svg>,
+  clock: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>,
+  'bar-chart': <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><path d="M12 20V10M18 20V4M6 20v-4" /></svg>,
+};
+
+export default function Dashboard() {
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [status, setStatus] = useState<ServerStatus | null>(null);
+
+  useEffect(() => {
+    const load = () => {
+      api.get('/reports/summary').then((res) => setSummary(res.data));
+      api.get('/admin/server-status').then((res) => setStatus(res.data));
+    };
+    load();
+    const interval = setInterval(load, 6000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const cards = [
+    { label: 'Students', value: summary?.totalStudents, icon: 'users', to: '/admin/students', color: 'brand' },
+    { label: 'Questions', value: summary?.totalQuestions, icon: 'file-text', to: '/admin/questions', color: 'brand' },
+    { label: 'Published Exams', value: summary?.publishedExams, sub: `of ${summary?.totalExams ?? 0} total`, icon: 'calendar', to: '/admin/exams', color: 'brand' },
+    { label: 'Completed Attempts', value: summary?.totalAttempts, icon: 'award', to: '/admin/results', color: 'success' },
+    { label: 'In Progress Now', value: summary?.inProgress, icon: 'clock', to: '/admin/results', color: 'warning', accent: true },
+    { label: 'Average Score', value: summary ? `${summary.averageScore}%` : undefined, icon: 'bar-chart', to: '/admin/reports', color: 'brand' },
+  ];
+
+  const colorMap: Record<string, string> = {
+    brand: 'bg-brand-50 text-brand-600',
+    success: 'bg-emerald-50 text-emerald-600',
+    warning: 'bg-amber-50 text-amber-600',
+  };
+
+  return (
+    <div className="space-y-6 animate-fade-in">
+      {/* Page header */}
+      <div className="page-header">
+        <h1 className="page-title">Dashboard</h1>
+        <p className="page-subtitle">Overview of your CBT examination system.</p>
+      </div>
+
+      {/* Network card */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 via-brand-800 to-navy-900 text-white shadow-card-xl p-6">
+        <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -translate-y-1/2 translate-x-1/3" />
+        <div className="relative flex flex-wrap items-center justify-between gap-6">
+          <div>
+            <div className="text-brand-200 text-xs font-semibold uppercase tracking-wider mb-2">Server Address (share with students)</div>
+            <div className="text-3xl font-bold font-mono tracking-tight">{status ? `${status.primaryIP}:${status.port}` : '—'}</div>
+            <p className="text-brand-200 text-sm mt-2 max-w-md">Students on the same Wi-Fi or Ethernet network can open this address in any browser to access the exam portal.</p>
+          </div>
+          <div className="flex items-center gap-3 bg-white/10 backdrop-blur-sm px-5 py-3 rounded-xl border border-white/10">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+            <div>
+              <div className="text-2xl font-bold leading-none">{status?.connectedClients ?? 0}</div>
+              <div className="text-brand-200 text-xs mt-0.5">connected now</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Stat cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {cards.map((c) => (
+          <Link key={c.label} to={c.to} className="card p-5 hover:shadow-card-lg hover:-translate-y-0.5 transition-all duration-200 group">
+            <div className="flex items-start justify-between">
+              <div>
+                <div className="text-slate-500 text-sm font-medium">{c.label}</div>
+                <div className={`text-3xl font-bold mt-2 ${c.accent ? 'text-amber-600' : 'text-slate-900'}`}>
+                  {c.value ?? <span className="inline-block w-12 h-7 bg-slate-100 rounded animate-pulse" />}
+                </div>
+                {c.sub && <div className="text-xs text-slate-400 mt-1">{c.sub}</div>}
+              </div>
+              <div className={`stat-icon ${colorMap[c.color]}`}>
+                {iconMap[c.icon]}
+              </div>
+            </div>
+          </Link>
+        ))}
+      </div>
+
+      {/* Live connections */}
+      {status && status.clients.length > 0 && (
+        <div className="card">
+          <div className="card-header flex items-center justify-between">
+            <h2 className="section-title">Live Connections</h2>
+            <span className="badge-success">{status.clients.length} active</span>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {status.clients.map((c, i) => (
+              <div key={i} className="flex items-center justify-between px-5 py-3 hover:bg-slate-50/50 transition-colors">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center text-xs font-bold">
+                    {c.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div>
+                    <span className="font-medium text-slate-800 text-sm">{c.name}</span>
+                    <span className="text-slate-400 ml-2 font-mono text-xs">{c.admissionNumber}</span>
+                  </div>
+                </div>
+                <span className="text-slate-500 text-xs bg-slate-100 px-2.5 py-1 rounded-full">{c.examTitle || 'Browsing'}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CBT Student Kiosk - Server Setup</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:#f8fafc; color:#0f172a; margin:0; display:flex; align-items:center; justify-content:center; min-height:100vh; }
+    .card { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:28px; width:min(420px,92vw); box-shadow:0 4px 24px rgba(0,0,0,.06); }
+    h1 { font-size:20px; margin:0 0 6px; }
+    p { color:#475569; font-size:14px; margin:0 0 16px; }
+    label { display:block; font-size:13px; font-weight:600; margin-bottom:6px; }
+    input { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; }
+    .row { display:grid; grid-template-columns: 1fr 110px; gap:12px; }
+    button { margin-top:14px; width:100%; padding:11px; background:#2563eb; color:#fff; border:none; border-radius:8px; font-size:15px; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.6; cursor:not-allowed; }
+    .err { color:#dc2626; font-size:13px; margin-top:10px; min-height:18px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>CBT Student Kiosk</h1>
+    <p>Enter the examination server LAN address provided by your administrator.</p>
+    <div class="row">
+      <div>
+        <label for="ip">Server IP Address</label>
+        <input id="ip" type="text" placeholder="192.168.1.100" />
+      </div>
+      <div>
+        <label for="port">Port</label>
+        <input id="port" type="number" placeholder="3000" min="1" max="65535" />
+      </div>
+    </div>
+    <button id="save">Save and Continue</button>
+    <div class="err" id="err"></div>
+  </div>
+  <script>
+    const ipInput = document.getElementById('ip');
+    const portInput = document.getElementById('port');
+    const btn = document.getElementById('save');
+    const err = document.getElementById('err');
+
+    (async () => {
+      try {
+        const cfg = await window.kiosk.getConfig();
+        if (cfg && cfg.serverUrl) {
+          try {
+            const u = new URL(cfg.serverUrl);
+            ipInput.value = u.hostname;
+            portInput.value = u.port || (u.protocol === 'https:' ? '443' : '80');
+          } catch (e) {
+            ipInput.value = cfg.serverUrl;
+          }
+        }
+      } catch (e) {}
+    })();
+
+    btn.addEventListener('click', async () => {
+      err.textContent = '';
+      const ip = ipInput.value.trim();
+      const port = portInput.value.trim();
+      if (!ip) { err.textContent = 'Server IP address is required.'; return; }
+      if (!port || isNaN(port) || Number(port) < 1 || Number(port) > 65535) { err.textContent = 'A valid port number is required.'; return; }
+      btn.disabled = true;
+      try {
+        await window.kiosk.saveConfig(`http://${ip}:${port}`);
+        window.close();
+      } catch (e) {
+        err.textContent = (e && e.message) || 'Failed to save configuration.';
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

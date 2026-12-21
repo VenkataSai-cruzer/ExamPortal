@@ -1,0 +1,225 @@
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const db = require('../db/db');
+const { signToken, requireAdmin, requireStudent } = require('../middleware/auth');
+const { logActivity } = require('../utils/activityLog');
+const { createRateLimiter } = require('../middleware/rateLimit');
+
+const adminLoginLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyFn: (req) => `admin:${req.ip}` });
+const studentLoginLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  keyFn: (req) => `student:${req.ip}:${(req.body && req.body.admissionNumber) || ''}`,
+});
+
+const router = express.Router();
+
+// -------------------- ADMIN LOGIN --------------------
+router.post('/admin/login', adminLoginLimiter, (req, res) => {
+  const { username, password } = req.body;
+  if (!username || !password) {
+    return res.status(400).json({ error: 'Username and password are required.' });
+  }
+
+  const admin = db.prepare('SELECT * FROM admin WHERE username = ?').get(username.trim());
+  if (!admin || !bcrypt.compareSync(password, admin.password_hash)) {
+    logActivity(username || 'unknown', 'ADMIN_LOGIN_FAILED', '', req.ip);
+    return res.status(401).json({ error: 'Invalid username or password.' });
+  }
+  if (!admin.active) {
+    logActivity(username || 'unknown', 'ADMIN_LOGIN_FAILED_INACTIVE', '', req.ip);
+    return res.status(403).json({ error: 'Account is deactivated.' });
+  }
+
+  const token = signToken({ id: admin.id, role: admin.role, username: admin.username });
+  logActivity(admin.username, 'ADMIN_LOGIN_SUCCESS', '', req.ip);
+
+  res.json({
+    token,
+    admin: {
+      id: admin.id,
+      username: admin.username,
+      role: admin.role,
+      full_name: admin.full_name,
+      school_name: admin.school_name,
+      school_logo: admin.school_logo,
+    },
+  });
+});
+
+// Change admin password
+router.post('/admin/change-password', requireAdmin, (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({ error: 'Current and new password are required.' });
+  }
+  if (newPassword.length < 8) {
+    return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+  }
+
+  const admin = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.admin.id);
+  if (!bcrypt.compareSync(currentPassword, admin.password_hash)) {
+    return res.status(401).json({ error: 'Current password is incorrect.' });
+  }
+
+  const newHash = bcrypt.hashSync(newPassword, 10);
+  db.prepare(`UPDATE admin SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(
+    newHash,
+    req.admin.id
+  );
+  logActivity(admin.username, 'ADMIN_PASSWORD_CHANGED', '', req.ip);
+  res.json({ message: 'Password updated successfully.' });
+});
+
+// -------------------- STUDENT LOGIN --------------------
+router.post('/student/login', studentLoginLimiter, (req, res) => {
+  const { admissionNumber, password, assignmentToken } = req.body;
+  if (!admissionNumber || !password) {
+    return res.status(400).json({ error: 'Admission number and password are required.' });
+  }
+
+  const student = db
+    .prepare('SELECT * FROM students WHERE admission_number = ?')
+    .get(admissionNumber.trim());
+
+  if (!student || !bcrypt.compareSync(password, student.password_hash)) {
+    logActivity(admissionNumber, 'STUDENT_LOGIN_FAILED', '', req.ip);
+    return res.status(401).json({ error: 'Invalid admission number or password.' });
+  }
+  if (!student.active) {
+    logActivity(admissionNumber, 'STUDENT_LOGIN_FAILED_INACTIVE', '', req.ip);
+    return res.status(403).json({ error: 'Account is deactivated.' });
+  }
+
+  // Device binding (kiosk mode). Assignment token is optional at login for
+  // non-exam portal access, but examination APIs require a valid binding.
+  let deviceBinding = null;
+  if (assignmentToken) {
+    try {
+      const { JWT_SECRET } = require('../middleware/auth');
+      const jwt = require('jsonwebtoken');
+      const crypto = require('crypto');
+      const decoded = jwt.verify(assignmentToken, JWT_SECRET);
+      if (decoded.studentId !== student.id) {
+        logActivity(student.admission_number, 'DEVICE_ASSIGNMENT_REJECTED', 'student mismatch', req.ip);
+        return res.status(403).json({ error: 'This computer is not assigned to you.' });
+      }
+      if (!decoded.deviceId || !decoded.examId) {
+        return res.status(403).json({ error: 'Invalid assignment token.' });
+      }
+      const hash = crypto.createHash('sha256').update(assignmentToken).digest('hex');
+      const session = db.prepare('SELECT * FROM device_sessions WHERE assignment_token = ?').get(hash);
+      if (!session || session.student_id !== student.id || session.device_id !== decoded.deviceId || session.exam_id !== Number(decoded.examId)) {
+        logActivity(student.admission_number, 'DEVICE_ASSIGNMENT_REJECTED', 'session mismatch', req.ip);
+        return res.status(403).json({ error: 'Invalid or expired device assignment.' });
+      }
+      if (!['pending', 'active'].includes(session.status)) {
+        logActivity(student.admission_number, 'DEVICE_ASSIGNMENT_REJECTED', `session status ${session.status}`, req.ip);
+        return res.status(403).json({ error: 'Device assignment is no longer valid.' });
+      }
+      if (new Date(session.expires_at) < new Date()) {
+        db.prepare(`UPDATE device_sessions SET status='expired' WHERE id = ?`).run(session.id);
+        return res.status(403).json({ error: 'Device assignment has expired.' });
+      }
+      const device = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(session.device_id);
+      if (!device || !device.is_active || !device.approved) {
+        logActivity(student.admission_number, 'DEVICE_ASSIGNMENT_REJECTED', 'device not approved/active', req.ip);
+        return res.status(403).json({ error: 'Device is not approved or active.' });
+      }
+      // mark session active
+      db.prepare(`UPDATE device_sessions SET status='active' WHERE id = ?`).run(session.id);
+      deviceBinding = { deviceId: device.device_id, examId: session.exam_id, sessionId: session.id };
+    } catch (err) {
+      logActivity(student.admission_number, 'DEVICE_ASSIGNMENT_REJECTED', 'token error', req.ip);
+      return res.status(403).json({ error: 'Invalid or expired assignment token.' });
+    }
+  }
+
+  const tokenPayload = { id: student.id, role: 'student', admissionNumber: student.admission_number };
+  if (deviceBinding) {
+    tokenPayload.deviceId = deviceBinding.deviceId;
+    tokenPayload.examId = deviceBinding.examId;
+    tokenPayload.deviceSessionId = deviceBinding.sessionId;
+  }
+  const token = signToken(tokenPayload, '6h');
+
+  // Enforce single active session: overwrite the previous token
+  db.prepare(`UPDATE students SET active_token = ?, active_login_at = datetime('now') WHERE id = ?`).run(
+    token,
+    student.id
+  );
+
+  logActivity(admissionNumber, 'STUDENT_LOGIN_SUCCESS', '', req.ip);
+
+  res.json({
+    token,
+    password_reset: !!student.password_reset,
+    student: {
+      id: student.id,
+      admission_number: student.admission_number,
+      surname: student.surname,
+      first_name: student.first_name,
+      other_name: student.other_name,
+      class_id: student.class_id,
+    },
+  });
+});
+
+// Student change password (used for forced first-login password change and voluntary change)
+router.post('/student/change-password', requireStudent, (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+  if (!newPassword || newPassword.length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+  }
+
+  const student = db.prepare('SELECT * FROM students WHERE id = ?').get(req.student.id);
+  if (!student) return res.status(404).json({ error: 'Student not found.' });
+
+  // If currentPassword is provided, verify it
+  if (currentPassword && !bcrypt.compareSync(currentPassword, student.password_hash)) {
+    return res.status(401).json({ error: 'Current password is incorrect.' });
+  }
+
+  const newHash = bcrypt.hashSync(newPassword, 10);
+  db.prepare(
+    `UPDATE students SET password_hash = ?, password_reset = 0, active_token = NULL, updated_at = datetime('now') WHERE id = ?`
+  ).run(newHash, req.student.id);
+
+  logActivity(student.admission_number, 'STUDENT_PASSWORD_CHANGED', '', req.ip);
+
+  // Re-issue token so the student stays logged in
+  const newToken = signToken({ id: student.id, role: 'student', admissionNumber: student.admission_number }, '6h');
+  db.prepare(`UPDATE students SET active_token = ?, active_login_at = datetime('now') WHERE id = ?`).run(
+    newToken,
+    student.id
+  );
+
+  res.json({ message: 'Password changed successfully.', token: newToken });
+});
+
+// Student logout - clears active token so they can log in elsewhere
+router.post('/student/logout', requireStudent, (req, res) => {
+  db.prepare('UPDATE students SET active_token = NULL WHERE id = ?').run(req.student.id);
+  logActivity(req.student.admissionNumber, 'STUDENT_LOGOUT', '', req.ip);
+  res.json({ message: 'Logged out.' });
+});
+
+router.get('/student/me', requireStudent, (req, res) => {
+  const student = db
+    .prepare(
+      `SELECT s.id, s.admission_number, s.surname, s.first_name, s.other_name, c.name as class_name
+       FROM students s LEFT JOIN classes c ON c.id = s.class_id WHERE s.id = ?`
+    )
+    .get(req.student.id);
+  if (!student) return res.status(404).json({ error: 'Student not found.' });
+  res.json({ student });
+});
+
+router.get('/admin/me', requireAdmin, (req, res) => {
+  const admin = db
+    .prepare('SELECT id, username, full_name, school_name, school_logo FROM admin WHERE id = ?')
+    .get(req.admin.id);
+  res.json({ admin });
+});
+
+module.exports = router;

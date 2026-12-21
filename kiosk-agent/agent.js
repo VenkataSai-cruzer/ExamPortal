@@ -1,0 +1,254 @@
+// CBT Kiosk Agent - background Node process for student lab PCs.
+// Responsibilities:
+//  - load/create configuration (serverUrl, kiosk executable path)
+//  - create or load a unique device identity and its device token
+//  - register with the server (device must then be approved by staff)
+//  - connect a Socket.IO socket and identify with the device token
+//  - heartbeat (authenticated with the device token)
+//  - launch/kill the Electron kiosk on authorized kiosk:start / kiosk:stop commands
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const { spawn, exec } = require('child_process');
+
+const APPDATA = process.env.APPDATA || os.homedir();
+const CFG_DIR = path.join(APPDATA, 'cbt-agent');
+const CONFIG_FILE = path.join(CFG_DIR, 'config.json');
+const DEVICE_ID_FILE = path.join(CFG_DIR, 'device-id.txt');
+const DEVICE_TOKEN_FILE = path.join(CFG_DIR, 'device-token.txt');
+const AGENT_LOCK_FILE = path.join(CFG_DIR, 'agent.lock');
+const LOG_FILE = path.join(CFG_DIR, 'agent.log');
+const DEFAULT_KIOSK_EXE = 'C:\Program Files\CBT Student Kiosk\CBT Student Kiosk.exe';
+
+const ENV_KIOSK_EXE = process.env.CBT_KIOSK_EXE || null;
+
+function log() {
+  try {
+    const line = `[${new Date().toISOString()}] ${[...arguments].join(' ')}`;
+    fs.appendFileSync(LOG_FILE, line + '\n');
+  } catch (e) { /* never fail because logging failed */ }
+}
+
+function loadConfig() {
+  try { return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch (e) { return null; }
+}
+
+// Single-instance lock: refuse to run a second agent on the same PC.
+function acquireLock() {
+  try {
+    if (fs.existsSync(AGENT_LOCK_FILE)) {
+      const old = parseInt(fs.readFileSync(AGENT_LOCK_FILE, 'utf8').trim(), 10);
+      let alive = false;
+      if (!isNaN(old) && old !== process.pid) {
+        try { process.kill(old, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; }
+      }
+      if (alive) {
+        log(`Another agent instance is running (pid ${old}). Exiting.`);
+        process.exit(0);
+      }
+    }
+    fs.mkdirSync(CFG_DIR, { recursive: true });
+    fs.writeFileSync(AGENT_LOCK_FILE, String(process.pid), 'utf8');
+  } catch (e) { log('lock acquisition failed:', e.message); }
+}
+acquireLock();
+process.on('exit', () => { try { fs.unlinkSync(AGENT_LOCK_FILE); } catch (e) {} });
+process.on('SIGINT', () => process.exit(0));
+process.on('SIGTERM', () => process.exit(0));
+
+function loadOrCreateDeviceId() {
+  try {
+    const v = fs.readFileSync(DEVICE_ID_FILE, 'utf8').trim();
+    if (v && v.length >= 8) return v;
+  } catch (e) {}
+  const id = (crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex'));
+  try {
+    fs.mkdirSync(CFG_DIR, { recursive: true });
+    fs.writeFileSync(DEVICE_ID_FILE, id, 'utf8');
+  } catch (e) {}
+  return id;
+}
+
+function loadDeviceToken() {
+  try {
+    const t = fs.readFileSync(DEVICE_TOKEN_FILE, 'utf8').trim();
+    if (t) return t;
+  } catch (e) {}
+  return null;
+}
+
+function saveDeviceToken(token) {
+  try {
+    fs.mkdirSync(CFG_DIR, { recursive: true });
+    fs.writeFileSync(DEVICE_TOKEN_FILE, token, 'utf8');
+  } catch (e) {}
+}
+
+const cfg = loadConfig();
+const serverUrl = (process.env.CBT_AGENT_SERVER_URL || (cfg && cfg.serverUrl) || '').replace(/\/+$/, '');
+if (!serverUrl) {
+  console.error('Agent not configured. Set serverUrl in the config file or via CBT_AGENT_SERVER_URL.');
+  process.exit(1);
+}
+// Kiosk executable path: env var > config > default.
+const KIOSK_EXE = ENV_KIOSK_EXE ||
+  (cfg && cfg.kioskExe) ||
+  DEFAULT_KIOSK_EXE;
+
+const deviceId = loadOrCreateDeviceId();
+let deviceToken = loadDeviceToken();
+
+// ---------------- registration ----------------
+
+async function registerDevice() {
+  if (deviceToken) return true;
+  const res = await fetch(`${serverUrl}/api/kiosk/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      device_id: deviceId,
+      hostname: os.hostname(),
+      device_label: os.hostname(),
+      app_version: (cfg && cfg.agentVersion) || 'agent-1.0.0',
+      os_info: `${process.platform} ${os.release()}`,
+    }),
+  });
+  if (res.status === 403) {
+    // Already registered: load the persisted token instead of creating a new one.
+    const t = loadDeviceToken();
+    if (!t) throw new Error('Device already registered but no stored token was found.');
+    deviceToken = t;
+    return true;
+  }
+  if (!res.ok) throw new Error(`Registration failed with status ${res.status}`);
+  const data = await res.json();
+  if (!data || !data.device_token) throw new Error('Registration response missing device_token');
+  deviceToken = data.device_token;
+  saveDeviceToken(deviceToken);
+  return true;
+}
+
+async function ensureRegistered() {
+  // Retry briefly (server may still be starting) so the agent does not exit.
+  for (let i = 0; i < 30 && !deviceToken; i++) {
+    try {
+      await registerDevice();
+    } catch (e) {
+      log(`Registration attempt ${i + 1} failed: ${e.message}`);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  if (!deviceToken) throw new Error('Could not obtain a device token.');
+}
+
+// ---------------- socket connection ----------------
+
+let socket = null;
+let kioskProcess = null;
+let sessionTimer = null;
+
+function connect() {
+  const io = require('socket.io-client');
+  socket = io(serverUrl, { transports: ['websocket', 'polling'], reconnection: true });
+  socket.on('connect', () => {
+    log('Agent connected to server');
+    if (deviceToken) socket.emit('device:identify', { token: deviceToken });
+  });
+  socket.on('disconnect', () => log('Agent disconnected (will reconnect)'));
+  socket.on('connect_error', (err) => log('connect_error: ' + (err && err.message)));
+  socket.on('device:identified', () => log('Device identified'));
+  socket.on('kiosk:start', (payload) => handleStart(payload));
+  socket.on('kiosk:stop', (payload) => handleStop(payload));
+  socket.on('device:ack', (payload) => log('device:ack ' + JSON.stringify(payload || {})));
+}
+
+function deviceAck(commandId, status) {
+  if (socket && commandId) socket.emit('device:ack', { commandId, status });
+}
+
+// ---------------- kiosk process control ----------------
+
+function stopKioskProcess() {
+  if (kioskProcess) {
+    try { kioskProcess.kill(); } catch (e) {}
+    kioskProcess = null;
+  }
+  // Fallback: terminate any instance of the kiosk executable by name.
+  exec('taskkill /IM "CBT Student Kiosk.exe" /F', () => {});
+}
+
+function handleStart(payload) {
+  // If a kiosk is already running, stop it first so the new assignment token
+  // is actually delivered (otherwise the existing window keeps the old/missing token).
+  if (kioskProcess) {
+    log('Kiosk already running; stopping it to relaunch with the new assignment');
+    try { kioskProcess.kill(); } catch (e) {}
+    kioskProcess = null;
+    stopKioskProcess();
+  }
+  const args = [];
+  if (payload.assignmentToken) args.push(`--assignment-token=${payload.assignmentToken}`);
+  const launchEnv = { ...process.env };
+  if (payload.assignmentToken) launchEnv.CBT_ASSIGNMENT_TOKEN = payload.assignmentToken;
+  try {
+    kioskProcess = spawn(KIOSK_EXE, args, { detached: true, stdio: 'ignore', env: launchEnv });
+    kioskProcess.on('error', (err) => {
+      log('Failed to launch kiosk: ' + (err && err.message));
+      kioskProcess = null;
+      if (payload && payload.commandId) deviceAck(payload.commandId, 'failed');
+    });
+    kioskProcess.on('exit', () => { if (kioskProcess) kioskProcess = null; });
+    log(`Kiosk launched (pid ${kioskProcess.pid})`);
+    if (payload && payload.commandId) deviceAck(payload.commandId, 'started');
+    // Session watchdog: expire after 4h (same as the backend session).
+    if (sessionTimer) clearTimeout(sessionTimer);
+    sessionTimer = setTimeout(() => handleStop({ examId: payload && payload.examId }), 4 * 60 * 60 * 1000);
+  } catch (e) {
+    log('Failed to launch kiosk: ' + e.message);
+    if (payload && payload.commandId) deviceAck(payload.commandId, 'failed');
+  }
+}
+
+function handleStop(payload) {
+  if (sessionTimer) { clearTimeout(sessionTimer); sessionTimer = null; }
+  stopKioskProcess();
+  log('Kiosk stop requested');
+  if (payload && payload.commandId) deviceAck(payload.commandId, 'stopped');
+}
+
+// ---------------- heartbeat ----------------
+
+setInterval(async () => {
+  if (!deviceToken) return;
+  try {
+    await fetch(`${serverUrl}/api/kiosk/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
+      body: JSON.stringify({ app_version: (cfg && cfg.agentVersion) || 'agent-1.0.0' }),
+    });
+  } catch (e) { /* retry on next tick */ }
+}, 15000).unref();
+
+(async function bootstrap() {
+  // Retry registration in the background until a token is obtained, then connect.
+  const tryRegister = async () => {
+    if (deviceToken) return true;
+    try {
+      await ensureRegistered();
+      log(`Agent ready. Device: ${deviceId}`);
+      return true;
+    } catch (e) {
+      log('Registration failed: ' + e.message);
+      return false;
+    }
+  };
+  if (!(await tryRegister())) {
+    const timer = setInterval(async () => {
+      if (await tryRegister()) { clearInterval(timer); connect(); }
+    }, 10000);
+    timer.unref();
+    return;
+  }
+  connect();
+})();

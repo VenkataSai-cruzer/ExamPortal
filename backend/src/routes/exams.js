@@ -1,0 +1,363 @@
+const express = require('express');
+const db = require('../db/db');
+const { requireAdmin } = require('../middleware/auth');
+const { logActivity } = require('../utils/activityLog');
+const { sanitizeText } = require('../utils/sanitize');
+
+const router = express.Router();
+router.use(requireAdmin);
+
+function validateQuestionPool(questionIds, subjectId, classId) {
+  if (!Array.isArray(questionIds) || questionIds.length === 0) return null;
+  const seen = new Set();
+  for (const raw of questionIds) {
+    const id = Number(raw);
+    if (!Number.isInteger(id) || id < 1) {
+      return `Invalid question ID: ${raw}`;
+    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const q = db.prepare('SELECT id, subject_id, class_id FROM questions WHERE id = ?').get(id);
+    if (!q) return `Question ${id} does not exist.`;
+    if (Number(q.subject_id) !== Number(subjectId)) {
+      return `Question ${id} does not belong to the selected subject.`;
+    }
+    if (classId) {
+      if (q.class_id !== null && Number(q.class_id) !== Number(classId)) {
+        return `Question ${id} does not belong to the selected class.`;
+      }
+    }
+  }
+  return null;
+}
+
+function examRow(e) {
+  return {
+    ...e,
+    shuffle_questions: !!e.shuffle_questions,
+    shuffle_options: !!e.shuffle_options,
+    is_published: !!e.is_published,
+    is_released: !!e.is_released,
+    released_at: e.released_at || null,
+    results_published: !!e.results_published,
+  };
+}
+
+// List all exams (admin view - includes unpublished)
+router.get('/', (req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT e.*, s.name as subject_name, c.name as class_name,
+        (SELECT COUNT(*) FROM exam_questions eq WHERE eq.exam_id = e.id) as pool_size,
+        (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id) as attempt_count
+       FROM exams e
+       LEFT JOIN subjects s ON s.id = e.subject_id
+       LEFT JOIN classes c ON c.id = e.class_id
+       ORDER BY e.scheduled_date DESC, e.scheduled_time DESC`
+    )
+    .all();
+  res.json({ exams: rows.map(examRow) });
+});
+
+router.get('/:id', (req, res) => {
+  const exam = db
+    .prepare(
+      `SELECT e.*, s.name as subject_name, c.name as class_name FROM exams e
+       LEFT JOIN subjects s ON s.id = e.subject_id LEFT JOIN classes c ON c.id = e.class_id WHERE e.id = ?`
+    )
+    .get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+
+  const eqRows = db.prepare('SELECT question_id, marks FROM exam_questions WHERE exam_id = ?').all(req.params.id);
+  const questionIds = eqRows.map((r) => r.question_id);
+  const questionMarks = {};
+  for (const r of eqRows) questionMarks[r.question_id] = r.marks;
+  res.json({ exam: examRow(exam), questionIds, questionMarks });
+});
+
+router.post('/', (req, res) => {
+  const {
+    title, subject_id, class_id, session_id,
+    scheduled_date, scheduled_time, duration_minutes,
+    num_questions, pass_mark_percent, shuffle_questions, shuffle_options, instructions,
+    results_visibility,
+    question_ids, // optional explicit pool; otherwise auto-picked from subject/class on publish or here
+    question_marks, // optional map: question_id -> marks
+    description,
+    negative_marking,
+  } = req.body;
+
+  if (!title || !subject_id || !scheduled_date || !scheduled_time || !duration_minutes || !num_questions) {
+    return res.status(400).json({ error: 'title, subject_id, scheduled_date, scheduled_time, duration_minutes and num_questions are required.' });
+  }
+  if (!Number.isInteger(Number(duration_minutes)) || Number(duration_minutes) < 1) {
+    return res.status(400).json({ error: 'duration_minutes must be a positive integer.' });
+  }
+  if (!Number.isInteger(Number(num_questions)) || Number(num_questions) < 1) {
+    return res.status(400).json({ error: 'num_questions must be a positive integer.' });
+  }
+  if (pass_mark_percent !== undefined && pass_mark_percent !== null) {
+    const pm = Number(pass_mark_percent);
+    if (!Number.isFinite(pm) || pm < 0 || pm > 100) {
+      return res.status(400).json({ error: 'pass_mark_percent must be between 0 and 100.' });
+    }
+  }
+
+  // Validate optional per-question marks: { questionId: marks }
+  const marksById = {};
+  if (question_marks && typeof question_marks === 'object') {
+    for (const [qid, m] of Object.entries(question_marks)) {
+      const n = Number(m);
+      if (!Number.isInteger(n) || n < 0) {
+        return res.status(400).json({ error: 'Question marks must be non-negative integers.' });
+      }
+      marksById[String(qid)] = n;
+    }
+  }
+
+  if (Array.isArray(question_ids) && question_ids.length > 0) {
+    const qErr = validateQuestionPool(question_ids, subject_id, class_id);
+    if (qErr) return res.status(400).json({ error: qErr });
+  }
+
+  const insertExam = db.transaction(() => {
+    const result = db
+      .prepare(
+        `INSERT INTO exams (title, subject_id, class_id, session_id, scheduled_date, scheduled_time, duration_minutes,
+          num_questions, pass_mark_percent, shuffle_questions, shuffle_options, instructions, results_visibility,
+          description, negative_marking)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        sanitizeText(title),
+        subject_id,
+        class_id || null,
+        session_id || null,
+        scheduled_date,
+        scheduled_time,
+        duration_minutes,
+        num_questions,
+        pass_mark_percent ?? 50,
+        shuffle_questions === false ? 0 : 1,
+        shuffle_options === false ? 0 : 1,
+        sanitizeText(instructions) || null,
+        results_visibility === 'manual' ? 'manual' : 'immediate',
+        sanitizeText(description) || null,
+        negative_marking ? 1 : 0
+      );
+
+    const examId = result.lastInsertRowid;
+
+    let pool = question_ids;
+    if (!pool || pool.length === 0) {
+      // Auto-pick questions matching subject (and class if given)
+      let query = 'SELECT id FROM questions WHERE subject_id = ?';
+      const params = [subject_id];
+      if (class_id) {
+        query += ' AND (class_id = ? OR class_id IS NULL)';
+        params.push(class_id);
+      }
+      pool = db.prepare(query).all(...params).map((r) => r.id);
+    }
+
+    const insertEq = db.prepare('INSERT OR IGNORE INTO exam_questions (exam_id, question_id) VALUES (?, ?)');
+    for (const qid of pool) insertEq.run(examId, qid);
+    for (const [qid, m] of Object.entries(marksById)) {
+      const row = db.prepare('SELECT id FROM exam_questions WHERE exam_id = ? AND question_id = ?').get(examId, Number(qid));
+      if (row) db.prepare('UPDATE exam_questions SET marks = ? WHERE id = ?').run(m, row.id);
+    }
+
+    return examId;
+  });
+
+  let examId;
+  try {
+    examId = insertExam();
+  } catch (e) {
+    return res.status(500).json({ error: 'Failed to create exam.' });
+  }
+  logActivity('admin', 'EXAM_CREATED', `${title} (ID ${examId})`, req.ip);
+  res.status(201).json({ id: examId, message: 'Exam created successfully.' });
+});
+
+router.put('/:id', (req, res) => {
+  const existing = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Exam not found.' });
+  if (existing.is_published) {
+    return res.status(400).json({ error: 'Unpublish the exam before editing it.' });
+  }
+
+  const merged = { ...existing, ...req.body };
+  const resultsVisibility = (req.body.results_visibility === 'manual') ? 'manual' : (merged.results_visibility || 'immediate');
+  db.prepare(
+    `UPDATE exams SET title=?, subject_id=?, class_id=?, session_id=?, scheduled_date=?, scheduled_time=?,
+     duration_minutes=?, num_questions=?, pass_mark_percent=?, shuffle_questions=?, shuffle_options=?, instructions=?,
+     results_visibility=?, description=?, negative_marking=?, updated_at=datetime('now') WHERE id=?`
+  ).run(
+    sanitizeText(merged.title),
+    merged.subject_id,
+    merged.class_id || null,
+    merged.session_id || null,
+    merged.scheduled_date,
+    merged.scheduled_time,
+    merged.duration_minutes,
+    merged.num_questions,
+    merged.pass_mark_percent,
+    merged.shuffle_questions ? 1 : 0,
+    merged.shuffle_options ? 1 : 0,
+    sanitizeText(merged.instructions) || null,
+    resultsVisibility,
+    sanitizeText(merged.description) || null,
+    merged.negative_marking ? 1 : 0,
+    req.params.id
+  );
+
+  if (req.body.question_ids && Array.isArray(req.body.question_ids)) {
+    // Validate marks up front (before any mutation) for transaction safety.
+    const marksById = {};
+    if (req.body.question_marks && typeof req.body.question_marks === 'object') {
+      for (const [qid, m] of Object.entries(req.body.question_marks)) {
+        const n = Number(m);
+        if (!Number.isInteger(n) || n < 0) {
+          return res.status(400).json({ error: 'Question marks must be non-negative integers.' });
+        }
+        marksById[String(qid)] = n;
+      }
+    }
+    const qErr = validateQuestionPool(req.body.question_ids, merged.subject_id, merged.class_id || null);
+    if (qErr) return res.status(400).json({ error: qErr });
+
+    const tx = db.transaction(() => {
+      db.prepare('DELETE FROM exam_questions WHERE exam_id = ?').run(req.params.id);
+      const insertEq = db.prepare('INSERT OR IGNORE INTO exam_questions (exam_id, question_id) VALUES (?, ?)');
+      for (const qid of req.body.question_ids) insertEq.run(req.params.id, qid);
+      for (const [qid, m] of Object.entries(marksById)) {
+        const row = db.prepare('SELECT id FROM exam_questions WHERE exam_id = ? AND question_id = ?').get(req.params.id, Number(qid));
+        if (row) db.prepare('UPDATE exam_questions SET marks = ? WHERE id = ?').run(m, row.id);
+      }
+    });
+    try { tx(); } catch (e) { return res.status(500).json({ error: 'Failed to update exam.' }); }
+  }
+
+  logActivity('admin', 'EXAM_UPDATED', `ID ${req.params.id}`, req.ip);
+  res.json({ message: 'Exam updated successfully.' });
+});
+
+router.delete('/:id', (req, res) => {
+  const existing = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Exam not found.' });
+  const attemptCount = db.prepare('SELECT COUNT(*) as c FROM exam_attempts WHERE exam_id = ?').get(req.params.id).c;
+  if (attemptCount > 0) {
+    return res.status(409).json({ error: 'This exam has student attempts and cannot be deleted. Archive it or reset attempts first.' });
+  }
+  db.prepare('DELETE FROM exams WHERE id = ?').run(req.params.id);
+  logActivity('admin', 'EXAM_DELETED', `${existing.title} (ID ${req.params.id})`, req.ip);
+  res.json({ message: 'Exam deleted successfully.' });
+});
+
+// Publish - makes exam visible to students immediately
+router.post('/:id/publish', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+
+  const poolSize = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(req.params.id).c;
+  if (poolSize < exam.num_questions) {
+    return res.status(400).json({
+      error: `Not enough questions in the pool. Need ${exam.num_questions}, have ${poolSize}. Add more questions or reduce the question count.`,
+    });
+  }
+
+  db.transaction(() => {
+    db.prepare(`UPDATE exams SET is_published = 1, published_at = datetime('now') WHERE id = ?`).run(req.params.id);
+  })();
+  logActivity('admin', 'EXAM_PUBLISHED', `${exam.title} (ID ${req.params.id})`, req.ip);
+  res.json({ message: 'Exam published. Students can now see it (waiting for teacher to start).' });
+});
+
+// Release (start) an exam: makes it available for students to begin. Server-authoritative.
+router.post('/:id/release', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!exam.is_published) return res.status(400).json({ error: 'Publish the exam before releasing it.' });
+  if (exam.is_released) return res.status(400).json({ error: 'Exam has already been released.' });
+
+  db.transaction(() => {
+    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now') WHERE id = ?`).run(req.params.id);
+  })();
+  logActivity('admin', 'EXAM_RELEASED', `${exam.title} (ID ${req.params.id})`, req.ip);
+
+  // Broadcast release to all connected students via Socket.IO
+  try {
+    const io = req.app.get('io');
+    if (io) {
+      io.to('students').emit('exam:released', { examId: exam.id, title: exam.title });
+    }
+  } catch (err) {
+    console.error('Socket broadcast failed:', err);
+  }
+
+  res.json({ message: 'Exam released. Students can now begin.' });
+});
+
+// Un-release an exam (cancel release before any student starts)
+router.post('/:id/unrelease', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  // Only allow un-release if no attempts have been started
+  const attemptCount = db.prepare('SELECT COUNT(*) as c FROM exam_attempts WHERE exam_id = ?').get(req.params.id).c;
+  if (attemptCount > 0) {
+    return res.status(400).json({ error: 'Cannot un-release an exam that students have already started.' });
+  }
+  db.transaction(() => {
+    db.prepare(`UPDATE exams SET is_released = 0, released_at = NULL WHERE id = ?`).run(req.params.id);
+  })();
+  logActivity('admin', 'EXAM_UNRELEASED', `${exam.title} (ID ${req.params.id})`, req.ip);
+  res.json({ message: 'Exam release cancelled.' });
+});
+
+router.post('/:id/unpublish', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  db.transaction(() => {
+    db.prepare('UPDATE exams SET is_published = 0 WHERE id = ?').run(req.params.id);
+  })();
+  logActivity('admin', 'EXAM_UNPUBLISHED', `${exam.title} (ID ${req.params.id})`, req.ip);
+  res.json({ message: 'Exam hidden from students.' });
+});
+
+// Publish results for an exam (makes scores visible to students when manual mode)
+router.post('/:id/publish-results', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  db.transaction(() => {
+    db.prepare(`UPDATE exams SET results_published = 1, results_published_at = datetime('now') WHERE id = ?`).run(req.params.id);
+  })();
+  logActivity('admin', 'RESULTS_PUBLISHED', `${exam.title} (ID ${req.params.id})`, req.ip);
+  res.json({ message: 'Results published. Students can now view their results.' });
+});
+
+router.post('/:id/unpublish-results', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  db.transaction(() => {
+    db.prepare(`UPDATE exams SET results_published = 0, results_published_at = NULL WHERE id = ?`).run(req.params.id);
+  })();
+  logActivity('admin', 'RESULTS_UNPUBLISHED', `${exam.title} (ID ${req.params.id})`, req.ip);
+  res.json({ message: 'Results hidden from students.' });
+});
+
+// Publish both exam visibility and results in one atomic step. This is useful
+// when the faculty portal exposes a single "Publish and release results" action.
+// It is optional: the existing separate publish / publish-results endpoints still
+// work and remain backward compatible.
+
+// Reset a specific student's attempt for an exam (admin override)
+router.post('/:id/reset-attempt/:studentId', (req, res) => {
+  const attempt = db.prepare('SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?').get(req.params.id, req.params.studentId);
+  if (!attempt) return res.status(404).json({ error: 'No attempt found for this student on this exam.' });
+  db.prepare('DELETE FROM exam_attempts WHERE id = ?').run(attempt.id);
+  logActivity('admin', 'ATTEMPT_RESET', `exam=${req.params.id} student=${req.params.studentId}`, req.ip);
+  res.json({ message: 'Attempt reset. The student can now retake this exam.' });
+});
+
+module.exports = router;

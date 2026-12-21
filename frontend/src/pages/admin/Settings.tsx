@@ -1,0 +1,349 @@
+import { useEffect, useRef, useState, FormEvent } from 'react';
+import api, { apiErrorMessage } from '../../api/client';
+import { useAdminAuth } from '../../context/AdminAuthContext';
+import { useToast } from '../../context/ToastContext';
+import { ClassItem, Subject, ActivityLogEntry } from '../../types';
+
+type Tab = 'profile' | 'academic' | 'backup' | 'activity';
+
+export default function Settings() {
+  const { admin, updateAdmin } = useAdminAuth();
+  const { showToast } = useToast();
+  const [tab, setTab] = useState<Tab>('profile');
+
+  return (
+    <div className="space-y-5 animate-fade-in">
+      <div>
+        <h1 className="page-title">Settings</h1>
+        <p className="page-subtitle">Manage your school profile, account, and system data.</p>
+      </div>
+
+      <div className="flex gap-1 border-b border-slate-200">
+        {([
+          ['profile', 'Profile & Security'],
+          ['academic', 'Classes & Subjects'],
+          ['backup', 'Backup & Restore'],
+          ['activity', 'Activity Log'],
+        ] as [Tab, string][]).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
+              tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'profile' && <ProfileTab />}
+      {tab === 'academic' && <AcademicTab />}
+      {tab === 'backup' && <BackupTab />}
+      {tab === 'activity' && <ActivityTab />}
+    </div>
+  );
+}
+
+function ProfileTab() {
+  const { admin, updateAdmin } = useAdminAuth();
+  const { showToast } = useToast();
+  const [fullName, setFullName] = useState(admin?.full_name || '');
+  const [schoolName, setSchoolName] = useState(admin?.school_name || '');
+  const [saving, setSaving] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [pwError, setPwError] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
+
+  const saveProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await api.put('/admin/profile', { full_name: fullName, school_name: schoolName });
+      updateAdmin({ full_name: fullName, school_name: schoolName });
+      showToast('Profile updated.');
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const uploadLogo = async () => {
+    const file = logoInputRef.current?.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append('logo', file);
+    try {
+      const res = await api.post('/admin/logo', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+      updateAdmin({ school_logo: res.data.school_logo });
+      showToast('Logo updated.');
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    }
+  };
+
+  const changePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    setPwError('');
+    setPwSaving(true);
+    try {
+      await api.post('/auth/admin/change-password', { currentPassword, newPassword });
+      showToast('Password changed successfully.');
+      setCurrentPassword('');
+      setNewPassword('');
+    } catch (err) {
+      setPwError(apiErrorMessage(err));
+    } finally {
+      setPwSaving(false);
+    }
+  };
+
+  return (
+    <div className="grid lg:grid-cols-2 gap-5">
+      <form onSubmit={saveProfile} className="card p-5 space-y-4">
+        <h2 className="font-semibold text-slate-900">School Profile</h2>
+        <div className="flex items-center gap-4">
+          <div className="w-16 h-16 rounded-xl bg-slate-100 flex items-center justify-center overflow-hidden shrink-0">
+            {admin?.school_logo ? <img src={admin.school_logo} className="w-full h-full object-cover" /> : <span className="text-slate-400 text-xs">Logo</span>}
+          </div>
+          <div>
+            <input ref={logoInputRef} type="file" accept="image/*" className="text-xs" onChange={uploadLogo} />
+            <p className="text-xs text-slate-400 mt-1">PNG or JPG, shown on printed reports.</p>
+          </div>
+        </div>
+        <div>
+          <label className="label">Administrator Name</label>
+          <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+        </div>
+        <div>
+          <label className="label">School Name</label>
+          <input className="input" value={schoolName} onChange={(e) => setSchoolName(e.target.value)} />
+        </div>
+        <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Profile'}</button>
+      </form>
+
+      <form onSubmit={changePassword} className="card p-5 space-y-4">
+        <h2 className="font-semibold text-slate-900">Change Password</h2>
+        <div>
+          <label className="label">Current Password</label>
+          <input type="password" className="input" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+        </div>
+        <div>
+          <label className="label">New Password</label>
+          <input type="password" className="input" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={8} required />
+        </div>
+        {pwError && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{pwError}</div>}
+        <button className="btn-primary" disabled={pwSaving}>{pwSaving ? 'Updating…' : 'Update Password'}</button>
+      </form>
+    </div>
+  );
+}
+
+function AcademicTab() {
+  const { showToast } = useToast();
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [newClass, setNewClass] = useState('');
+  const [newSubject, setNewSubject] = useState('');
+
+  const load = () => {
+    api.get('/meta/classes').then((res) => setClasses(res.data.classes));
+    api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects));
+  };
+  useEffect(load, []);
+
+  const addClass = async () => {
+    if (!newClass.trim()) return;
+    try {
+      await api.post('/meta/classes', { name: newClass.trim() });
+      setNewClass('');
+      load();
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    }
+  };
+  const addSubject = async () => {
+    if (!newSubject.trim()) return;
+    try {
+      await api.post('/meta/subjects', { name: newSubject.trim() });
+      setNewSubject('');
+      load();
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    }
+  };
+  const removeClass = async (id: number) => {
+    await api.delete(`/meta/classes/${id}`);
+    load();
+  };
+  const removeSubject = async (id: number) => {
+    await api.delete(`/meta/subjects/${id}`);
+    load();
+  };
+
+  return (
+    <div className="grid lg:grid-cols-2 gap-5">
+      <div className="card p-5">
+        <h2 className="font-semibold text-slate-900 mb-3">Classes</h2>
+        <div className="flex gap-2 mb-4">
+          <input className="input" placeholder="e.g. SS2" value={newClass} onChange={(e) => setNewClass(e.target.value)} />
+          <button className="btn-primary shrink-0" onClick={addClass}>Add</button>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {classes.map((c) => (
+            <span key={c.id} className="badge bg-slate-100 text-slate-700 gap-2">
+              {c.name}
+              <button onClick={() => removeClass(c.id)} className="text-slate-400 hover:text-red-600">×</button>
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="card p-5">
+        <h2 className="font-semibold text-slate-900 mb-3">Subjects</h2>
+        <div className="flex gap-2 mb-4">
+          <input className="input" placeholder="e.g. Physics" value={newSubject} onChange={(e) => setNewSubject(e.target.value)} />
+          <button className="btn-primary shrink-0" onClick={addSubject}>Add</button>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {subjects.map((s) => (
+            <span key={s.id} className="badge bg-slate-100 text-slate-700 gap-2">
+              {s.name}
+              <button onClick={() => removeSubject(s.id)} className="text-slate-400 hover:text-red-600">×</button>
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BackupTab() {
+  const { showToast } = useToast();
+  const [backups, setBackups] = useState<{ name: string; size: number; createdAt: string }[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const restoreInputRef = useRef<HTMLInputElement>(null);
+
+  const load = () => {
+    api.get('/admin/backups').then((res) => setBackups(res.data.backups));
+  };
+  useEffect(load, []);
+
+  const createBackup = async () => {
+    setCreating(true);
+    try {
+      await api.post('/admin/backup');
+      showToast('Backup created successfully.');
+      load();
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const downloadBackup = async (name: string) => {
+    const res = await api.get(`/admin/backups/${name}/download`, { responseType: 'blob' });
+    const url = window.URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    window.URL.revokeObjectURL(url);
+  };
+
+  const restore = async () => {
+    const file = restoreInputRef.current?.files?.[0];
+    if (!file) return;
+    setRestoring(true);
+    try {
+      const formData = new FormData();
+      formData.append('backup', file);
+      const res = await api.post('/admin/restore', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+      showToast(res.data.message);
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="card p-5">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-semibold text-slate-900">Database Backup</h2>
+            <p className="text-sm text-slate-500 mt-0.5">Save a snapshot of all students, questions, exams, and results.</p>
+          </div>
+          <button className="btn-primary" onClick={createBackup} disabled={creating}>{creating ? 'Creating…' : 'Create Backup'}</button>
+        </div>
+        <div className="mt-4 divide-y divide-slate-100">
+          {backups.length === 0 && <p className="text-sm text-slate-400 py-3">No backups yet.</p>}
+          {backups.map((b) => (
+            <div key={b.name} className="flex items-center justify-between py-2.5 text-sm">
+              <div>
+                <div className="font-mono text-slate-700">{b.name}</div>
+                <div className="text-xs text-slate-400">{(b.size / 1024).toFixed(0)} KB · {new Date(b.createdAt).toLocaleString()}</div>
+              </div>
+              <button className="btn-ghost text-xs" onClick={() => downloadBackup(b.name)}>Download</button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="card p-5">
+        <h2 className="font-semibold text-slate-900">Restore from Backup</h2>
+        <p className="text-sm text-slate-500 mt-0.5 mb-3">
+          Upload a previously downloaded <code className="bg-slate-100 px-1 rounded">.db</code> backup file. The restore takes effect after the server is restarted.
+        </p>
+        <div className="flex gap-2">
+          <input ref={restoreInputRef} type="file" accept=".db" className="input" />
+          <button className="btn-secondary shrink-0" onClick={restore} disabled={restoring}>{restoring ? 'Uploading…' : 'Upload & Stage'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ActivityTab() {
+  const [log, setLog] = useState<ActivityLogEntry[]>([]);
+  useEffect(() => {
+    api.get('/admin/activity-log').then((res) => setLog(res.data.log));
+  }, []);
+
+  return (
+    <div className="card overflow-hidden">
+      <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-slate-50">
+            <tr className="text-slate-500 text-left border-b border-slate-200">
+              <th className="px-4 py-2.5 font-medium">Time</th>
+              <th className="px-4 py-2.5 font-medium">Actor</th>
+              <th className="px-4 py-2.5 font-medium">Action</th>
+              <th className="px-4 py-2.5 font-medium">Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {log.length === 0 ? (
+              <tr><td colSpan={4} className="px-4 py-6 text-center text-slate-400">No activity recorded yet.</td></tr>
+            ) : (
+              log.map((entry) => (
+                <tr key={entry.id} className="border-t border-slate-100">
+                  <td className="px-4 py-2.5 text-slate-400 text-xs whitespace-nowrap">{entry.created_at}</td>
+                  <td className="px-4 py-2.5 text-slate-700 font-mono text-xs">{entry.actor}</td>
+                  <td className="px-4 py-2.5 text-slate-800">{entry.action.replace(/_/g, ' ')}</td>
+                  <td className="px-4 py-2.5 text-slate-500 text-xs truncate max-w-xs">{entry.details}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,174 @@
+# CBT Examination System
+
+A complete **offline, LAN-based Computer-Based Testing system** for schools. Built with Node.js/Express, SQLite, React/TypeScript, and Electron. No internet, no cloud services, no external APIs — everything runs on a local computer or local network.
+
+---
+
+## How it works
+
+- **One computer is the Server** (the administrator's PC). It runs the backend and holds the SQLite database.
+- **Every other computer/phone on the same Wi-Fi/Ethernet network is a Client.** Students just open a web browser and type in the server's local IP address (e.g. `http://192.168.1.100:3000`) — no installation needed on student machines.
+- The server automatically detects and displays its LAN IP address on the Admin Dashboard, so you always know what to share with students.
+- Nothing requires internet access, at any point, ever.
+
+```
+┌─────────────────────────┐         Wi-Fi / Ethernet (LAN)         ┌──────────────────────┐
+│   Administrator PC       │ ◄─────────────────────────────────► │   Student Laptop/PC   │
+│  (runs the CBT server)   │                                       │  (just a browser)     │
+│  - Express + SQLite       │ ◄─────────────────────────────────► │   Student Laptop/PC   │
+│  - React admin dashboard  │                                       │  (just a browser)     │
+└─────────────────────────┘                                       └──────────────────────┘
+```
+
+---
+
+## Project structure
+
+```
+cbt-system/
+├── backend/            Node.js + Express + SQLite API server
+│   ├── src/
+│   │   ├── db/           schema.sql, db.js (auto-creates DB on first run)
+│   │   ├── routes/       auth, students, questions, exams, exam-session, results, reports, meta, admin
+│   │   ├── middleware/   JWT auth (admin + student, single-login enforcement)
+│   │   ├── utils/        LAN IP detection, activity logging, live client tracker
+│   │   └── server.js     Express + Socket.io entry point
+│   ├── data/              cbt.db lives here (auto-created, gitignored)
+│   └── backups/           database backups (gitignored)
+├── frontend/            React + TypeScript + Tailwind CSS (Vite)
+│   └── src/
+│       ├── pages/admin/    Dashboard, Students, Questions, Exams, Results, Reports, Settings
+│       ├── pages/student/  StudentDashboard, ExamTaking
+│       ├── context/        Auth (admin/student), Toast notifications
+│       └── api/            Axios client with token handling
+├── electron-student/    Windows kiosk client for students (only Electron app)
+├── samples/             Example CSV files for importing students & questions
+└── package.json          Convenience scripts for the whole project
+```
+
+---
+
+## Quick start (development)
+
+You need [Node.js](https://nodejs.org) 18+ installed on the server computer.
+
+```bash
+# 1. Install dependencies for every part of the project
+npm run install:all
+
+# 2. Start the backend (Terminal 1)
+npm run dev:backend
+# → Server running at http://localhost:3000
+#   First run auto-creates the database and prints a default admin login.
+
+# 3. Start the frontend dev server (Terminal 2)
+npm run dev:frontend
+# → Open http://localhost:5173 in your browser
+```
+
+**Administrator login:** The first run requires a secure `CBT_ADMIN_PASSWORD` (at least 8 characters) configured in `backend/.env`. There are no default credentials; keep this password secure and change it from **Settings → Profile & Security** after your first login.
+
+---
+
+## Running it for real exam day (production / LAN mode)
+
+This is the mode you'll actually use in school — one server, everyone else connects over Wi-Fi.
+
+```bash
+npm run start
+```
+
+This builds the React frontend into static files and starts the backend, which serves **both** the API and the web app from a single process on port `3000`, bound to `0.0.0.0` (all network interfaces). The console will print something like:
+
+```
+================================================================
+  CBT Server is running
+  Local:    http://localhost:3000
+  Network:  http://192.168.1.100:3000  <-- share this with students
+================================================================
+```
+
+1. On the **administrator's computer**, open `http://localhost:3000` and log in as admin.
+2. Connect all student computers to the **same Wi-Fi router or switch** (router does not need internet — just a working local network).
+3. On each **student computer**, open a browser and go to the **Network** address shown above (e.g. `http://192.168.1.100:3000`).
+4. Students log in with their **Admission Number** and **Surname** (their password).
+
+The Admin Dashboard shows the live count of connected devices in real time.
+
+---
+
+## Staff access and student kiosk
+
+Staff/admin use a normal browser. Start the server with `npm run start`, then open `http://localhost:3000/` (or `http://SERVER-IP:3000/` from another authorized PC) and log in as admin.
+
+Students use the dedicated Windows kiosk client:
+
+```bash
+npm run kiosk:dist
+```
+
+This produces an installer in `dist-electron-student/` (built with `electron-builder`, using NSIS for Windows). Install it on each student machine; on first launch it asks for the server LAN IP and port, then opens full-screen at the student login screen.
+
+> **Note:** Cross-compiling a Windows `.exe` works best when run *on* Windows. If you're building from another OS, copy the project to a Windows machine, run `npm run install:all`, then `npm run kiosk:dist`.
+
+---
+
+## Core features
+
+**Administrator**
+- Single admin account (secure login, change password anytime)
+- Manage students (add/edit/delete, bulk import from Excel/CSV, password reset, force logout)
+- Manage question bank (add/edit/delete, bulk import, search/filter by subject/class/difficulty)
+- Create & schedule exams — set duration, question count, pass mark, shuffle rules
+- Publish/unpublish exams instantly — no unpublished exam is ever visible to students
+- View results with stats (average/highest/lowest/pass-fail), export to Excel & PDF, print
+- Subject & class performance reports, top/bottom performer leaderboard, attendance report
+- Database backup & restore, full activity log, live LAN connection monitor, school branding (logo/name)
+
+**Student**
+- Simple login: Admission Number + Surname
+- Dashboard shows only published exams relevant to their class
+- Full exam interface: question palette (answered/unanswered/flagged/current), timer, flag-for-review, previous/next/skip
+- Answers auto-save as you go — safe to survive an accidental refresh (resume support)
+- Auto-submit when time expires
+- Copy/paste disabled, tab-switching detected and logged, fullscreen exam mode
+- Immediate results: score, percentage, pass/fail, correct/wrong breakdown
+
+**Networking**
+- Server auto-detects and displays its LAN IP address
+- Listens on `0.0.0.0` so any device on the network can connect — not just `localhost`
+- Live connected-device count via Socket.io, admin sees who's online and what exam they're taking
+- Single-session enforcement — a student can't be logged in from two devices at once
+
+---
+
+## Importing data
+
+Sample CSV templates are in `/samples`:
+
+- **`students_template.csv`** — columns: `admission_number, surname, first_name, other_name, class`
+- **`questions_template.csv`** — columns: `subject, class, question_text, option_a, option_b, option_c, option_d, correct_answer, difficulty`
+
+Both Excel (`.xlsx`) and CSV files are accepted from the Import buttons in the Students and Questions pages. Unknown subjects/classes are created automatically.
+
+---
+
+## Security notes
+
+- Passwords are hashed with bcrypt (never stored in plain text)
+- All API routes use parameterized SQL queries (via `better-sqlite3`), preventing SQL injection
+- JWT-based sessions, separate token scopes for admin vs. student routes
+- Students cannot access any admin-only routes (`/api/students`, `/api/questions`, `/api/exams` write access, `/api/admin`, `/api/reports`, `/api/meta`)
+- This system is designed for a **trusted local network** (a school LAN). It is not intended to be exposed to the public internet.
+
+---
+
+## Troubleshooting
+
+- **Students can't connect:** Make sure the server computer's firewall allows inbound connections on port 3000, and that all computers are on the same network (not on separate guest/main Wi-Fi networks, which some routers isolate from each other).
+- **"Not enough questions in the pool" when publishing an exam:** Add more questions to the question bank for that subject/class before publishing, or lower the exam's question count.
+- **Forgot the admin password:** There's currently no self-service password-reset flow for the single admin account — restore from a database backup taken before the password was changed, or reset the `password_hash` column directly in `backend/data/cbt.db` using a SQLite browser tool.
+
+## Documentation
+
+See the `docs/` directory: `docs/README.md`, `docs/PROJECT_STATUS.md`, `docs/ARCHITECTURE.md`, `docs/INSTALLATION_GUIDE.md`.

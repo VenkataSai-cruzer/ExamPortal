@@ -1,0 +1,24 @@
+{
+  "name": "cbt-examination-system",
+  "version": "1.0.0",
+  "description": "Offline, LAN-based Computer-Based Testing (CBT) system for schools",
+  "private": true,
+  "scripts": {
+    "install:all": "cd backend && npm install && cd ../frontend && npm install && cd ../electron-student && npm install",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build:frontend": "cd frontend && npm run build",
+    "build:frontend:student": "cd frontend && npm run build:student",
+    "start": "npm run build:frontend && npm run build:frontend:student && cd backend && npm start",
+    "kiosk:start": "cd electron-student && npm start",
+    "kiosk:dist": "npm run build:frontend && npm run build:frontend:student && cd electron-student && npm run dist:win",
+    "release:build": "node scripts/release-build.js",
+    "release:verify": "node scripts/release-verify.js",
+    "release:publish": "node scripts/release-publish.js"
+  },
+  "dependencies": {
+    "axios": "^1.22.0",
+    "bcryptjs": "^3.0.3",
+    "p-limit": "^7.3.3"
+  }
+}

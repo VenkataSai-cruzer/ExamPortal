@@ -1,0 +1,176 @@
+firstly we have 3 , they are admin , teacher and student right , so what i think is like in lab we have so many systems connected to lab server and one main system to operate in that main system we install our application rather than copying all codes or initialize git is not required , so that application has only 2 logins admin and teacher , teacher create exam and connect to lab server , so automatically all systems connected to lab server get single window of student login for examination...every student login with their credentials and like name and registered number and year to enter after when the teacher start exam all syatems are get in single window and cannot go to another window or another app like nptel exam model ...this is whole process okkk hope you got it .and after exam ends teacher can generate certificates and cna share to students , marks pdfs etcc etcc analytics ectt can be done by teacher....and teacher can also see while students are writing exam they can see camera access of lab monitoring...this is the process i wan.Prompt to give Kiro
+
+Copy everything below into Kiro as your project prompt.
+
+Project: SecureAssess — Anti-Cheat Adaptive Assignment Portal
+
+Build a full-stack web application called SecureAssess, a proctored, adaptive-difficulty assignment/quiz platform designed for a lab environment (1 teacher laptop + 7 student laptops on the same local network). The system must combine strict anti-cheating enforcement with a genuinely polished, modern UI/UX — this is a final-year major project and needs to look and feel production-grade, not like a college prototype.
+
+1. High-Level Architecture
+
+Two roles: Teacher (Admin/Proctor) and Student.
+
+Teacher device: Runs the Teacher Dashboard. This laptop is connected to the projector, so the dashboard itself must be "projector-friendly" (large fonts, high-contrast alert cards, live feed of violations).
+
+Student devices: Run the Student Exam Portal in a locked-down browser view.
+
+Real-time communication: Use WebSockets (Socket.IO or native WS) so that any violation event on a student machine is pushed to the teacher dashboard within 1–2 seconds — no polling/refresh.
+
+Network: All devices on the same LAN. Backend server runs on the teacher's laptop (or a lab server), students connect via local IP (e.g., http://192.168.x.x:PORT).
+
+Tech stack suggestion (adjust if you have a preference):
+
+Frontend: React + TypeScript + Tailwind CSS (framer-motion for smooth transitions)
+
+Backend: Node.js + Express + Socket.IO
+
+Database: PostgreSQL or MongoDB (store users, sessions, questions, violation logs, results)
+
+PDF parsing: pdf-parse or pdfplumber (if Python backend) to extract text, then an LLM API call to auto-generate and classify questions into Easy / Medium / Hard.
+
+Auth: Simple session-based login (roll number + system number for students, password for teacher).
+
+2. Core Feature: Anti-Cheating Engine (Student Side)
+
+Implement detection for the following, each triggering a real-time violation event sent to the server with: studentName, rollNo, systemNo, violationType, timestamp, screenshotOrLog (if applicable).
+
+Tab switching / window blur detection
+
+Use the visibilitychange and blur/focus window events.
+
+On tab switch or window minimize, immediately log a violation and (optionally) auto-pause the exam timer.
+
+Copy / Cut / Right-click / Text-selection blocking
+
+Block copy, cut, contextmenu, and selectstart events via JS.
+
+Also detect Ctrl+C, Ctrl+X, Ctrl+U (view source), Ctrl+Shift+I (dev tools), F12, PrintScreen key combinations and log them as violations.
+
+View-source / DevTools detection
+
+Detect devtools opening (e.g., via debugger-timing trick or window size delta method) and log it.
+
+Screenshot detection
+
+Full prevention of screenshots isn't 100% possible in-browser, but you can:
+
+Detect and block the PrintScreen keydown (log it even if you can't stop OS-level capture).
+
+Optionally use the Page Visibility + Clipboard API to detect clipboard changes right after a PrintScreen key, as an inference signal.
+
+Log this as "Screenshot attempt detected" rather than claiming 100% prevention (be honest about browser limits in your report/demo).
+
+Multiple tab / multiple window detection
+
+Use a BroadcastChannel or localStorage event trick to detect if the same student session is opened in a second tab/window, and flag it.
+
+Fullscreen enforcement
+
+Force fullscreen mode (Fullscreen API) at exam start; if the student exits fullscreen, log a violation and show a warning overlay.
+
+3. Violation Response Flow
+
+Each violation increments a violation counter for that student and deducts points (configurable, e.g., -5 points per violation).
+
+After a configurable threshold (e.g., 3 violations), auto-flag the student's exam as "Under Review" or auto-submit their exam.
+
+Every violation instantly:
+
+Sends a toast/alert notification to the Teacher Dashboard: "System 4 (Rahul K.) copied text at 10:42 AM".
+
+Appears on the Projector View (a clean, large-font live feed component meant to be shown to the whole class) so peer pressure discourages repeat attempts: "⚠️ System 4 — Copy Attempt Detected".
+
+4. Core Feature: PDF Upload & Adaptive Question Engine
+
+Teacher uploads a PDF (question bank / textbook chapter) via the dashboard.
+
+Backend parses the PDF, extracts text, and uses an LLM (or rule-based NLP) to generate a bank of questions, auto-classified into Easy / Medium / Hard based on complexity, concept depth, and required reasoning steps.
+
+Adaptive difficulty algorithm per student session:
+
+Start every student at Easy.
+
+Correct answer → move up one level (Easy → Medium → Hard) and increase points awarded per question as difficulty rises (e.g., Easy = 10 pts, Medium = 20 pts, Hard = 30 pts).
+
+Incorrect answer → drop down one level (Hard → Medium → Easy) and deduct points.
+
+Track a running score and a "current difficulty" state per student, shown live to the teacher (e.g., a per-student progress bar showing which level they're on).
+
+Completion & Certificate
+
+On finishing the question set (or time running out), calculate final score, accuracy %, difficulty level reached, and violation count.
+
+Auto-generate a PDF certificate (using something like pdf-lib or jsPDF) with student name, score, level achieved, date, and a unique verification code/QR — only issued if violations are below the disqualification threshold.
+
+5. Teacher Dashboard Requirements
+
+Live grid view: one card per system (System 1–7), showing student name, current question level, score, and a violation badge (green = clean, yellow = 1-2 violations, red = flagged).
+
+Click into any student card to see their full activity log and current question.
+
+A dedicated "Projector Mode" — a full-screen, high-contrast view meant to be cast to the projector, showing only the live violation feed (not sensitive score data), so the whole class sees real-time accountability.
+
+Controls: start exam for all, pause/resume, force-submit a student, extend/reduce time, manually adjust a flagged student's status.
+
+6. UI/UX Expectations (be explicit with Kiro about this)
+
+Clean, modern, "assessment platform" aesthetic — not a generic Bootstrap template. Use a focused color palette (e.g., deep navy/indigo + a single accent color), generous whitespace, and subtle motion (question transitions, level-up animations when a student moves from Easy → Medium → Hard should feel rewarding, like a small badge/confetti animation).
+
+Student exam screen: distraction-free, single-question focus, visible timer, subtle progress indicator showing level (with a locked "no-back-button" flow).
+
+Teacher dashboard: information-dense but organized — think monitoring/ops dashboard (like a NOC dashboard), not a form page.
+
+Certificate: should look like an actual certificate (border design, seal/badge, serif heading font), not a plain text PDF.
+
+Fully responsive isn't critical here since it's lab laptops, but design for standard 1366x768 / 1920x1080 laptop screens.
+
+7. Deliverables to ask Kiro to scaffold first
+
+Project structure (frontend + backend folders, shared types)
+
+Auth + role-based routing (teacher vs student)
+
+WebSocket event schema for violations (define this early — it's the backbone of the whole system)
+
+Student exam UI with all anti-cheat listeners wired in
+
+Teacher dashboard with live student grid + Projector Mode
+
+PDF upload → question generation → difficulty classification pipeline
+
+Adaptive question-serving logic + scoring
+
+Certificate generation module
+
+Normally, running an online exam in a school or college lab is a headache: you need fast internet, cloud accounts, complex server setups, or students end up opening Google in another tab to cheat. Your idea solves all of that with one simple flow:
+
+1. The Teacher's Laptop Becomes the Exam Server
+A teacher opens Proctify Teacher on their laptop—just like opening a normal app, with no coding, terminals, or internet required. Behind the scenes, the laptop quietly turns itself into the local exam hub over the room's Wi-Fi or Ethernet router. The teacher can type questions, import a file, or simply upload a PDF and let the app automatically turn that PDF into a ready-to-take multiple-choice exam.
+
+2. Two Ways for Students to Join
+Because every testing environment is different, students have two ways to enter the exam room:
+
+Full Lockdown Mode (Computer Labs): On lab desktops or laptops, students open Proctify Student Kiosk. It automatically finds the teacher's laptop on the local network (no IP addresses to type), checks that there isn't a second monitor or screen-sharing app running, and locks the computer into full-screen mode so the student cannot Alt+Tab, open browsers, or copy-paste.
+
+Web Browser Mode (TVs, Phones, Tablets & Home Testing): On devices that can't install desktop apps—like a Smart TV browser, a tablet, or when you're testing on your own device at home—the student simply opens a web link served straight from the teacher's laptop.
+
+3. Live Classroom Control & Projector Screen
+As students join, they pop onto the teacher's screen in real time. With one click, the teacher shuffles the seating arrangement so neighbors don't get the same setup, pushes each student's assigned seat number to their screen, and throws a live Projector View onto a classroom TV or projector showing the countdown clock and seating chart.
+
+4. Real-Time Monitoring & AI CCTV
+Once the exam starts, questions are sent one by one without ever sending the answer key to student devices. On the teacher's screen, every student is a live card showing what question they're on and whether they are focused.
+
+If a student tries to switch tabs or disconnect, the teacher gets an instant alert.
+
+Using connected webcams, a local AI CCTV engine watches for things like two faces in front of one screen, someone leaving their seat, or a phone being held up, flagging it straight to the teacher.
+
+If a student's PC crashes or Wi-Fi blinks out, their answers stay safe and they can jump right back in with their exact remaining time.
+
+From their dashboard, the teacher can send a live warning message to a student, add extra time, lock their screen, or force-submit their paper.
+
+5. Tamper-Proof Results & Verifiable Certificates
+Every single action and alert during the exam is locked into a tamper-proof digital log. When the exam ends, the teacher hits grade, exports the marks, and every student gets an official, digitally signed certificate—with a built-in checker so anyone can verify later that the certificate is genuine and wasn't edited.
+
+In short: one laptop runs the whole exam room offline, students join via locked kiosk or any web browser, AI and live controls prevent cheating, and everything ends with tamper-proof grades and certificates.
+
+Does this capture the exact picture you had in mind, or is there any part of the experience you envision working differently?

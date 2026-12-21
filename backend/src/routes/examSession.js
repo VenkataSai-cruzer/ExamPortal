@@ -1,0 +1,419 @@
+const express = require('express');
+const db = require('../db/db');
+const { requireStudent } = require('../middleware/auth');
+const { logActivity } = require('../utils/activityLog');
+const { finalizeAttempt } = require('../utils/finalizeAttempt');
+const { isImportRunning } = require('../services/importActivity');
+
+const router = express.Router();
+router.use(requireStudent);
+
+function getDeviceBinding(req, examId) {
+  const decoded = req.student;
+  if (!decoded.deviceId || !decoded.deviceSessionId) return null;
+  const session = db.prepare('SELECT * FROM device_sessions WHERE id = ?').get(decoded.deviceSessionId);
+  if (!session || session.student_id !== decoded.id) return null;
+  if (examId && session.exam_id !== Number(examId)) return null;
+  if (!['pending', 'active'].includes(session.status)) return null;
+  if (new Date(session.expires_at) < new Date()) return null;
+  const device = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(session.device_id);
+  if (!device || !device.is_active || !device.approved) return null;
+  if (device.device_id !== decoded.deviceId) return null;
+  if (decoded.examId && Number(decoded.examId) !== session.exam_id) return null;
+  return { session, device, deviceId: device.device_id, examId: session.exam_id, sessionId: session.id };
+}
+
+function rejectBinding(req, res, reason) {
+  try { logActivity(req.student.admissionNumber || 'student', 'EXAM_AUTH_REJECTED', reason, req.ip); } catch (e) {}
+  return res.status(403).json({ error: 'Device assignment required or invalid.' });
+}
+
+function resultsVisible(exam) {
+  return exam.results_visibility === 'immediate' || !!exam.results_published;
+}
+
+function shuffleArray(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// List published exams available to this student, with attempt status
+router.get('/available', (req, res) => {
+  // Visibility is class-based: a published exam for the student's class must be
+  // shown (with a waiting state until the teacher releases it) even before a
+  // device seating assignment / assignment token exists. Entry still requires a
+  // valid device binding (enforced by /:examId/start).
+  const student = db.prepare('SELECT * FROM students WHERE id = ?').get(req.student.id);
+  if (!student) return res.status(404).json({ error: 'Student not found.' });
+
+  const exams = db
+    .prepare(
+      `SELECT e.*, s.name as subject_name, c.name as class_name
+       FROM exams e
+       LEFT JOIN subjects s ON s.id = e.subject_id
+       LEFT JOIN classes c ON c.id = e.class_id
+       WHERE e.is_published = 1 AND (e.class_id IS NULL OR e.class_id = ?)
+       ORDER BY e.scheduled_date ASC, e.scheduled_time ASC`
+    )
+    .all(student.class_id);
+
+  const withStatus = exams.map((e) => {
+    const attempt = db.prepare('SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?').get(e.id, student.id);
+    return {
+      id: e.id,
+      title: e.title,
+      subject_name: e.subject_name,
+      class_name: e.class_name,
+      scheduled_date: e.scheduled_date,
+      scheduled_time: e.scheduled_time,
+      duration_minutes: e.duration_minutes,
+      num_questions: e.num_questions,
+      pass_mark_percent: e.pass_mark_percent,
+      instructions: e.instructions,
+      is_released: !!e.is_released,
+      attempt_status: attempt ? attempt.status : 'not_started',
+      attempt_id: attempt ? attempt.id : null,
+      can_resume: attempt && attempt.status === 'in_progress',
+      result: attempt && attempt.status !== 'in_progress' && resultsVisible(e)
+        ? { score: attempt.score, percentage: attempt.percentage, passed: !!attempt.passed }
+        : null,
+    };
+  });
+
+  res.json({ exams: withStatus });
+});
+
+// Start (or resume) an exam attempt
+router.post('/:examId/start', (req, res) => {
+  // Student import writes are kept off the exam path, and a new attempt is not
+  // started while an import is being confirmed. Requests that arrive during an
+  // import are served as soon as the event loop yields (see importActivity.js).
+  if (isImportRunning()) {
+    return res.status(503).json({
+      error: 'The server is finishing a staff import. Please start the exam again in a moment.',
+      code: 'IMPORT_IN_PROGRESS',
+      retryable: true,
+    });
+  }
+  const binding = getDeviceBinding(req, req.params.examId);
+  if (!binding) return rejectBinding(req, res, 'start without binding');
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
+  if (!exam || !exam.is_published) return res.status(404).json({ error: 'Exam not found or not available.' });
+  if (binding.examId !== Number(exam.id)) return rejectBinding(req, res, 'exam mismatch');
+  const studentRow = db.prepare('SELECT class_id FROM students WHERE id = ?').get(req.student.id);
+  if (exam.class_id && studentRow && studentRow.class_id !== exam.class_id) {
+    return res.status(403).json({ error: 'This exam is not assigned to your class.' });
+  }
+
+  // Teacher must have released the exam before students can begin.
+  // Backward compat: exams released before this workflow (is_released=1) are allowed.
+  // In-progress attempts can always resume regardless of release state.
+  const existingAttempt = db.prepare('SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?').get(exam.id, req.student.id);
+  if (existingAttempt) {
+    if (existingAttempt.device_id && existingAttempt.device_id !== binding.deviceId) {
+      logActivity(req.student.admissionNumber, 'EXAM_AUTH_REJECTED', 'attempt device mismatch', req.ip);
+      return res.status(403).json({ error: 'This exam attempt is bound to a different device.' });
+    }
+    if (!existingAttempt.device_id) {
+      db.prepare('UPDATE exam_attempts SET device_id = ?, device_session_id = ? WHERE id = ?').run(binding.deviceId, binding.sessionId, existingAttempt.id);
+    }
+  }
+  if (!existingAttempt && !exam.is_released) {
+    return res.status(403).json({ error: 'This exam has not been started by your teacher yet. Please wait.' });
+  }
+
+  let attempt = existingAttempt;
+
+  if (attempt) {
+    if (attempt.status !== 'in_progress') {
+      return res.status(400).json({ error: 'You have already completed this exam.' });
+    }
+    if (new Date(attempt.expires_at) < new Date()) {
+      // Time already up - auto submit now
+      return res.status(410).json({ error: 'Your time for this exam has expired.', shouldSubmit: true, attemptId: attempt.id });
+    }
+    // Resume existing attempt
+    return res.json(buildAttemptPayload(attempt, exam));
+  }
+
+  // New attempt: pick question pool, shuffle if configured
+  const pool = db.prepare('SELECT question_id FROM exam_questions WHERE exam_id = ?').all(exam.id).map((r) => r.question_id);
+  if (pool.length < exam.num_questions) {
+    return res.status(400).json({ error: 'This exam does not have enough questions configured. Please contact your administrator.' });
+  }
+
+  const selected = exam.shuffle_questions ? shuffleArray(pool).slice(0, exam.num_questions) : pool.slice(0, exam.num_questions);
+  const orderedIds = exam.shuffle_questions ? selected : selected; // already selected in order
+
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + exam.duration_minutes * 60000);
+
+  const insertAttempt = db.transaction(() => {
+    const result = db
+      .prepare(
+        `INSERT INTO exam_attempts (exam_id, student_id, question_order, expires_at, status, device_id, device_session_id)
+         VALUES (?, ?, ?, ?, 'in_progress', ?, ?)`
+      )
+      .run(exam.id, req.student.id, JSON.stringify(orderedIds), expiresAt.toISOString(), binding.deviceId, binding.sessionId);
+
+    const attemptId = result.lastInsertRowid;
+    const insertAnswer = db.prepare('INSERT INTO attempt_answers (attempt_id, question_id) VALUES (?, ?)');
+    for (const qid of orderedIds) insertAnswer.run(attemptId, qid);
+
+    return attemptId;
+  });
+
+  let attemptId;
+  try {
+    attemptId = insertAttempt();
+  } catch (err) {
+    if (!/UNIQUE constraint failed/i.test(err.message || '')) {
+      console.error(err);
+      return res.status(500).json({ error: 'Failed to start exam attempt.' });
+    }
+    attempt = db.prepare('SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?').get(exam.id, req.student.id);
+    if (!attempt) return res.status(500).json({ error: 'Failed to load exam attempt.' });
+    if (attempt.status !== 'in_progress') return res.status(400).json({ error: 'You have already completed this exam.' });
+    if (new Date(attempt.expires_at) < new Date()) {
+      return res.status(410).json({ error: 'Your time for this exam has expired.', shouldSubmit: true, attemptId: attempt.id });
+    }
+    return res.json(buildAttemptPayload(attempt, exam));
+  }
+  attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(attemptId);
+
+  logActivity(req.student.admissionNumber, 'EXAM_STARTED', `exam=${exam.id}`, req.ip);
+  res.json(buildAttemptPayload(attempt, exam));
+});
+
+function buildAttemptPayload(attempt, exam) {
+  const questionIds = JSON.parse(attempt.question_order);
+  const optionOrderMap = attempt.option_order ? JSON.parse(attempt.option_order) : {};
+
+  const questions = questionIds.map((qid) => {
+    const q = db.prepare('SELECT * FROM questions WHERE id = ?').get(qid);
+    let options = [
+      { key: 'A', text: q.option_a },
+      { key: 'B', text: q.option_b },
+      { key: 'C', text: q.option_c },
+      { key: 'D', text: q.option_d },
+    ];
+
+    if (exam.shuffle_options) {
+      if (!optionOrderMap[qid]) {
+        optionOrderMap[qid] = shuffleArray(['A', 'B', 'C', 'D']);
+      }
+      const order = optionOrderMap[qid];
+      options = order.map((key) => options.find((o) => o.key === key));
+    }
+
+    const answer = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ? AND question_id = ?').get(attempt.id, qid);
+
+    return {
+      id: q.id,
+      question_text: q.question_text,
+      options,
+      selected_option: answer ? answer.selected_option : null,
+      is_flagged: answer ? !!answer.is_flagged : false,
+    };
+  });
+
+  // Persist option order so it stays stable across refresh/resume
+  if (exam.shuffle_options && !attempt.option_order) {
+    db.prepare('UPDATE exam_attempts SET option_order = ? WHERE id = ?').run(JSON.stringify(optionOrderMap), attempt.id);
+  }
+
+  return {
+    attemptId: attempt.id,
+    examTitle: exam.title,
+    durationMinutes: exam.duration_minutes,
+    expiresAt: attempt.expires_at,
+    startedAt: attempt.started_at,
+    instructions: exam.instructions,
+    questions,
+  };
+}
+
+// Autosave a single answer
+router.post('/attempt/:attemptId/answer', (req, res) => {
+  const { questionId, selectedOption, isFlagged, isSkipped, clientUpdatedAt } = req.body;
+  const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ? AND student_id = ?').get(req.params.attemptId, req.student.id);
+  if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
+  const binding = getDeviceBinding(req, attempt.exam_id);
+  if (!binding) return rejectBinding(req, res, 'answer without binding');
+  if (attempt.device_id && attempt.device_id !== binding.deviceId) {
+    logActivity(req.student.admissionNumber, 'EXAM_AUTH_REJECTED', 'answer device mismatch', req.ip);
+    return res.status(403).json({ error: 'Device mismatch.' });
+  }
+  if (!attempt.device_id) {
+    db.prepare('UPDATE exam_attempts SET device_id = ?, device_session_id = ? WHERE id = ?').run(binding.deviceId, binding.sessionId, attempt.id);
+  }
+  if (attempt.status !== 'in_progress') return res.status(400).json({ error: 'This exam has already been submitted.' });
+  if (new Date(attempt.expires_at) < new Date()) return res.status(410).json({ error: 'Time expired.', shouldSubmit: true });
+
+  const existingAnswer = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ? AND question_id = ?').get(req.params.attemptId, questionId);
+  if (!existingAnswer) return res.status(404).json({ error: 'Question not found in attempt.' });
+
+  // Prevent older delayed requests from overwriting newer answers.
+  if (existingAnswer.client_updated_at && clientUpdatedAt && Number(clientUpdatedAt) < Number(existingAnswer.client_updated_at)) {
+    return res.json({ saved: false, stale: true });
+  }
+
+  db.prepare(
+    `UPDATE attempt_answers SET selected_option = ?, is_flagged = ?, is_skipped = ?,
+     answered_at = CASE WHEN ? IS NOT NULL THEN datetime('now') ELSE answered_at END,
+     client_updated_at = ?
+     WHERE attempt_id = ? AND question_id = ?`
+  ).run(
+    selectedOption || null,
+    isFlagged ? 1 : 0,
+    isSkipped ? 1 : 0,
+    selectedOption || null,
+    clientUpdatedAt ? String(clientUpdatedAt) : String(Date.now()),
+    req.params.attemptId,
+    questionId
+  );
+
+  db.prepare(`UPDATE exam_attempts SET last_seen_at = datetime('now') WHERE id = ?`).run(req.params.attemptId);
+
+  res.json({ saved: true });
+});
+
+// Heartbeat / tab-switch tracking
+router.post('/attempt/:attemptId/heartbeat', (req, res) => {
+  const { tabSwitch } = req.body;
+  const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ? AND student_id = ?').get(req.params.attemptId, req.student.id);
+  if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
+  const binding = getDeviceBinding(req, attempt.exam_id);
+  if (!binding) return rejectBinding(req, res, 'heartbeat without binding');
+  if (attempt.device_id && attempt.device_id !== binding.deviceId) {
+    return res.status(403).json({ error: 'Device mismatch.' });
+  }
+
+  if (tabSwitch) {
+    db.prepare('UPDATE exam_attempts SET tab_switch_count = tab_switch_count + 1 WHERE id = ?').run(req.params.attemptId);
+  }
+  db.prepare(`UPDATE exam_attempts SET last_seen_at = datetime('now') WHERE id = ?`).run(req.params.attemptId);
+
+  const updated = db.prepare('SELECT tab_switch_count, expires_at FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
+  const remainingSeconds = Math.max(0, Math.floor((new Date(updated.expires_at).getTime() - Date.now()) / 1000));
+  res.json({ tabSwitchCount: updated.tab_switch_count, expiresAt: updated.expires_at, timeExpired: new Date(updated.expires_at) < new Date(), remainingSeconds, serverTime: Date.now() });
+});
+
+// Submit / finish exam (manual or auto on timeout)
+router.post('/attempt/:attemptId/submit', (req, res) => {
+  const { auto } = req.body;
+  const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ? AND student_id = ?').get(req.params.attemptId, req.student.id);
+  if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
+  const binding = getDeviceBinding(req, attempt.exam_id);
+  if (!binding) return rejectBinding(req, res, 'submit without binding');
+  if (attempt.device_id && attempt.device_id !== binding.deviceId) {
+    return res.status(403).json({ error: 'Device mismatch.' });
+  }
+
+  const wasInProgress = attempt.status === 'in_progress';
+  const updatedAttempt = finalizeAttempt(attempt.id, !!auto);
+
+  if (wasInProgress) {
+    logActivity(req.student.admissionNumber, auto ? 'EXAM_AUTO_SUBMITTED' : 'EXAM_SUBMITTED', `exam=${attempt.exam_id} score=${updatedAttempt.correct_count}/${updatedAttempt.total_questions}`, req.ip);
+  }
+
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(updatedAttempt.exam_id);
+  const visible = resultsVisible(exam);
+
+  if (!visible) {
+    return res.json({
+      submitted: true,
+      resultAvailable: false,
+      message: 'Your exam has been submitted. Results will be available after publication.',
+      submittedAt: updatedAttempt.submitted_at,
+    });
+  }
+
+  res.json({ ...buildResultPayload(updatedAttempt), resultAvailable: true });
+});
+
+function buildResultPayload(attempt) {
+  return {
+    score: attempt.correct_count,
+    totalQuestions: attempt.total_questions,
+    correctAnswers: attempt.correct_count,
+    wrongAnswers: attempt.wrong_count,
+    skipped: attempt.skipped_count,
+    percentage: attempt.percentage,
+    passed: !!attempt.passed,
+    submittedAt: attempt.submitted_at,
+  };
+}
+
+// Student read-only detailed result review (after submission and publication)
+router.get('/attempt/:attemptId/review', (req, res) => {
+  const attempt = db.prepare(
+    `SELECT a.*, e.title as exam_title, e.negative_marking, e.results_visibility, e.results_published, e.pass_mark_percent
+     FROM exam_attempts a JOIN exams e ON e.id = a.exam_id
+     WHERE a.id = ? AND a.student_id = ?`
+  ).get(req.params.attemptId, req.student.id);
+  if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
+  if (attempt.status === 'in_progress') return res.status(400).json({ error: 'Exam not yet submitted.' });
+
+  const resultsVisible = attempt.results_visibility === 'immediate' || !!attempt.results_published;
+  if (!resultsVisible) return res.status(403).json({ error: 'Results have not been published yet.' });
+
+  const questionIds = JSON.parse(attempt.question_order || '[]');
+  const marksByQ = {};
+  db.prepare('SELECT question_id, marks FROM exam_questions WHERE exam_id = ?').all(attempt.exam_id).forEach((r) => {
+    marksByQ[r.question_id] = r.marks && r.marks > 0 ? r.marks : 1;
+  });
+  const answers = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ?').all(attempt.id);
+  const ansMap = {};
+  for (const a of answers) ansMap[a.question_id] = a;
+
+  const questions = questionIds.map((qid) => {
+    const q = db.prepare('SELECT * FROM questions WHERE id = ?').get(qid);
+    if (!q) return null;
+    const ans = ansMap[qid];
+    const maxMarks = marksByQ[qid] || 1;
+    let awarded = 0;
+    let status = 'unanswered';
+    if (ans && ans.selected_option) {
+      if (q.correct_option === ans.selected_option) { awarded = maxMarks; status = 'correct'; }
+      else { status = 'incorrect'; if (attempt.negative_marking) awarded = -maxMarks; }
+    }
+    const item = {
+      question_id: q.id,
+      question_text: q.question_text,
+      options: { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d },
+      student_answer: ans ? ans.selected_option : null,
+      awarded_marks: awarded,
+      max_marks: maxMarks,
+      status,
+    };
+    // correct answers permitted because results are visible
+    item.correct_option = q.correct_option;
+    return item;
+  }).filter(Boolean);
+
+  res.json({
+    attempt: {
+      id: attempt.id,
+      exam_title: attempt.exam_title,
+      status: attempt.status,
+      started_at: attempt.started_at,
+      submitted_at: attempt.submitted_at,
+      score: attempt.score,
+      total_questions: attempt.total_questions,
+      correct_count: attempt.correct_count,
+      wrong_count: attempt.wrong_count,
+      skipped_count: attempt.skipped_count,
+      percentage: attempt.percentage,
+      passed: !!attempt.passed,
+      negative_marking: !!attempt.negative_marking,
+    },
+    questions,
+  });
+});
+
+module.exports = router;

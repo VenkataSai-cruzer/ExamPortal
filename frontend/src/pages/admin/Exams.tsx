@@ -1,0 +1,360 @@
+import { useEffect, useState, FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import api, { apiErrorMessage } from '../../api/client';
+import { Exam, Subject, ClassItem } from '../../types';
+import Modal from '../../components/Modal';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import { useToast } from '../../context/ToastContext';
+import ExamCreationWizard from './ExamCreationWizard';
+
+const emptyForm = {
+  title: '', subject_id: '', class_id: '', scheduled_date: '', scheduled_time: '',
+  duration_minutes: 60, num_questions: 20, pass_mark_percent: 50,
+  shuffle_questions: true, shuffle_options: true, instructions: '',
+  results_visibility: 'immediate',
+};
+
+export default function Exams() {
+  const { showToast } = useToast();
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [form, setForm] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const [deleteTarget, setDeleteTarget] = useState<Exam | null>(null);
+  const [publishTarget, setPublishTarget] = useState<Exam | null>(null);
+  const [releaseTarget, setReleaseTarget] = useState<Exam | null>(null);
+  const [resultsPublishTarget, setResultsPublishTarget] = useState<Exam | null>(null);
+
+  const loadExams = () => {
+    setLoading(true);
+    api.get('/exams').then((res) => setExams(res.data.exams)).finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadExams();
+    api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects));
+    api.get('/meta/classes').then((res) => setClasses(res.data.classes));
+  }, []);
+
+  const openAdd = () => {
+    // Integrated exam creation wizard (basic details -> configuration -> questions -> review).
+    setWizardOpen(true);
+  };
+
+  const openEdit = (exam: Exam) => {
+    if (exam.is_published) {
+      showToast('Unpublish this exam before editing it.', 'error');
+      return;
+    }
+    setEditingId(exam.id);
+    setForm({
+      title: exam.title,
+      subject_id: String(exam.subject_id),
+      class_id: exam.class_id ? String(exam.class_id) : '',
+      scheduled_date: exam.scheduled_date,
+      scheduled_time: exam.scheduled_time,
+      duration_minutes: exam.duration_minutes,
+      num_questions: exam.num_questions,
+      pass_mark_percent: exam.pass_mark_percent,
+      shuffle_questions: exam.shuffle_questions,
+      shuffle_options: exam.shuffle_options,
+      instructions: exam.instructions || '',
+      results_visibility: exam.results_visibility || 'immediate',
+    });
+    setError('');
+    setModalOpen(true);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const payload = { ...form, class_id: form.class_id || null };
+      if (editingId) {
+        await api.put(`/exams/${editingId}`, payload);
+        showToast('Exam updated.');
+      } else {
+        await api.post('/exams', payload);
+        showToast('Exam created. Publish it when ready for students.');
+      }
+      setModalOpen(false);
+      loadExams();
+    } catch (err) {
+      setError(apiErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await api.delete(`/exams/${deleteTarget.id}`);
+      showToast('Exam deleted.');
+      setDeleteTarget(null);
+      loadExams();
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    }
+  };
+
+  const toggleResultsPublish = async (exam: Exam) => {
+    try {
+      if (exam.results_published) {
+        await api.post(`/exams/${exam.id}/unpublish-results`);
+        showToast('Results hidden from students.');
+      } else {
+        await api.post(`/exams/${exam.id}/publish-results`);
+        showToast('Results published! Students can now view them.');
+      }
+      loadExams();
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    } finally {
+      setResultsPublishTarget(null);
+    }
+  };
+
+  const togglePublish = async (exam: Exam) => {
+    try {
+      if (exam.is_published) {
+        await api.post(`/exams/${exam.id}/unpublish`);
+        showToast('Exam hidden from students.');
+      } else {
+        await api.post(`/exams/${exam.id}/publish`);
+        showToast('Exam published! Students can now see it (waiting for you to start).');
+      }
+      loadExams();
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    } finally {
+      setPublishTarget(null);
+    }
+  };
+
+  const handleRelease = async () => {
+    if (!releaseTarget) return;
+    try {
+      await api.post(`/exams/${releaseTarget.id}/release`);
+      showToast('Exam started! Students can now begin.');
+      setReleaseTarget(null);
+      loadExams();
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-5 animate-fade-in">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="page-title">Exams</h1>
+          <p className="page-subtitle">Create, schedule, and publish examinations.</p>
+        </div>
+        <button className="btn-primary" onClick={openAdd}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14" /></svg>
+          Create Exam
+        </button>
+      </div>
+
+      <div className="grid gap-4">
+        {loading ? (
+          <div className="card p-8 text-center text-slate-400">Loading…</div>
+        ) : exams.length === 0 ? (
+          <div className="card p-8 text-center text-slate-400">No exams yet. Create your first one.</div>
+        ) : (
+          exams.map((exam) => (
+            <div key={exam.id} className="card p-5 flex flex-wrap items-center gap-4 justify-between">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-semibold text-slate-900">{exam.title}</h3>
+                  <span className={`badge ${exam.is_published ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                    {exam.is_published ? 'Published' : 'Hidden'}
+                  </span>
+                  <span className="badge bg-slate-100 text-slate-600">
+                    Results: {exam.results_visibility === 'manual' ? (exam.results_published ? 'Published' : 'Hidden') : 'Immediate'}
+                  </span>
+                </div>
+                <div className="text-sm text-slate-500 mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                  <span>{exam.subject_name}{exam.class_name ? ` · ${exam.class_name}` : ''}</span>
+                  <span>{exam.scheduled_date} at {exam.scheduled_time}</span>
+                  <span>{exam.duration_minutes} min</span>
+                  <span>{exam.num_questions} questions ({exam.pool_size} in pool)</span>
+                  <span>Pass mark {exam.pass_mark_percent}%</span>
+                  <span>{exam.attempt_count} attempt{exam.attempt_count !== 1 ? 's' : ''}</span>
+                </div>
+              </div>
+              <div className="flex gap-2 shrink-0">
+                <Link to={`/admin/results?examId=${exam.id}`} className="btn-ghost text-xs">Results</Link>
+                <button className="btn-ghost text-xs" onClick={() => openEdit(exam)}>Edit</button>
+                {exam.results_visibility === 'manual' && (
+                  <button className="btn-ghost text-xs" onClick={() => setResultsPublishTarget(exam)}>
+                    {exam.results_published ? 'Hide Results' : 'Publish Results'}
+                  </button>
+                )}
+                <button
+                  className={exam.is_published ? 'btn-secondary text-xs' : 'btn-primary text-xs'}
+                  onClick={() => setPublishTarget(exam)}
+                >
+                  {exam.is_published ? 'Unpublish' : 'Publish'}
+                </button>
+                {exam.is_published && !exam.is_released && (
+                  <button
+                    className="btn-primary text-xs"
+                    onClick={() => setReleaseTarget(exam)}
+                  >
+                    Start Exam
+                  </button>
+                )}
+                {exam.is_published && exam.is_released && (
+                  <span className="badge bg-emerald-50 text-emerald-700 text-xs">Released</span>
+                )}
+                <button className="btn-ghost text-xs text-red-600" onClick={() => setDeleteTarget(exam)}>Delete</button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit Exam' : 'Create Exam'} size="lg">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="label">Exam Title</label>
+            <input className="input" placeholder="e.g. Mathematics CBT — First Term" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">Subject</label>
+              <select className="input" value={form.subject_id} onChange={(e) => setForm({ ...form, subject_id: e.target.value })} required>
+                <option value="">Select subject</option>
+                {subjects.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
+              </select>
+            </div>
+            <div>
+              <label className="label">Class (optional)</label>
+              <select className="input" value={form.class_id} onChange={(e) => setForm({ ...form, class_id: e.target.value })}>
+                <option value="">All classes</option>
+                {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">Date</label>
+              <input type="date" className="input" value={form.scheduled_date} onChange={(e) => setForm({ ...form, scheduled_date: e.target.value })} required />
+            </div>
+            <div>
+              <label className="label">Time</label>
+              <input type="time" className="input" value={form.scheduled_time} onChange={(e) => setForm({ ...form, scheduled_time: e.target.value })} required />
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="label">Duration (min)</label>
+              <input type="number" min={1} className="input" value={form.duration_minutes} onChange={(e) => setForm({ ...form, duration_minutes: Number(e.target.value) })} required />
+            </div>
+            <div>
+              <label className="label"># Questions</label>
+              <input type="number" min={1} className="input" value={form.num_questions} onChange={(e) => setForm({ ...form, num_questions: Number(e.target.value) })} required />
+            </div>
+            <div>
+              <label className="label">Pass Mark (%)</label>
+              <input type="number" min={0} max={100} className="input" value={form.pass_mark_percent} onChange={(e) => setForm({ ...form, pass_mark_percent: Number(e.target.value) })} required />
+            </div>
+          </div>
+          <div className="flex gap-6">
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={form.shuffle_questions} onChange={(e) => setForm({ ...form, shuffle_questions: e.target.checked })} className="rounded border-slate-300" />
+              Shuffle question order
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={form.shuffle_options} onChange={(e) => setForm({ ...form, shuffle_options: e.target.checked })} className="rounded border-slate-300" />
+              Shuffle answer options
+            </label>
+          </div>
+          <div>
+            <label className="label">Instructions (shown before the exam starts)</label>
+            <textarea className="input" rows={3} value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Result Visibility</label>
+            <select className="input" value={form.results_visibility} onChange={(e) => setForm({ ...form, results_visibility: e.target.value })}>
+              <option value="immediate">Show results immediately after submission</option>
+              <option value="manual">Publish results manually by staff</option>
+            </select>
+          </div>
+          <p className="text-xs text-slate-500 bg-slate-50 rounded-lg px-3 py-2">
+            The question pool is automatically built from all questions matching this subject (and class, if set). Make sure the question bank has at least as many questions as your question count before publishing.
+          </p>
+          {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" className="btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>
+            <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Exam'}</button>
+          </div>
+        </form>
+      </Modal>
+
+      <ExamCreationWizard
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onCreated={() => loadExams()}
+        showToast={showToast}
+      />
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Delete Exam"
+        message={`Delete "${deleteTarget?.title}"? All associated results will also be removed.`}
+        confirmLabel="Delete"
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={!!resultsPublishTarget}
+        title={resultsPublishTarget?.results_published ? 'Hide Results' : 'Publish Results'}
+        message={
+          resultsPublishTarget?.results_published
+            ? `Hide results for "${resultsPublishTarget?.title}" from students?`
+            : `Publish results for "${resultsPublishTarget?.title}"? Students will then see their scores.`
+        }
+        confirmLabel={resultsPublishTarget?.results_published ? 'Hide' : 'Publish'}
+        danger={!!resultsPublishTarget?.results_published}
+        onConfirm={() => resultsPublishTarget && toggleResultsPublish(resultsPublishTarget)}
+        onCancel={() => setResultsPublishTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={!!releaseTarget}
+        title="Start Exam"
+        message={`Start "${releaseTarget?.title}"? All connected students will be notified and can begin the exam.`}
+        confirmLabel="Start Exam"
+        onConfirm={handleRelease}
+        onCancel={() => setReleaseTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={!!publishTarget}
+        title={publishTarget?.is_published ? 'Unpublish Exam' : 'Publish Exam'}
+        message={
+          publishTarget?.is_published
+            ? `Hide "${publishTarget?.title}" from students? Anyone currently taking it can still finish their attempt.`
+            : `Publish "${publishTarget?.title}"? It will immediately become visible to students.`
+        }
+        confirmLabel={publishTarget?.is_published ? 'Unpublish' : 'Publish'}
+        danger={!!publishTarget?.is_published}
+        onConfirm={() => publishTarget && togglePublish(publishTarget)}
+        onCancel={() => setPublishTarget(null)}
+      />
+    </div>
+  );
+}

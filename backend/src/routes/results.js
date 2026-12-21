@@ -1,0 +1,263 @@
+const express = require('express');
+const ExcelJS = require('exceljs');
+const PDFDocument = require('pdfkit');
+const db = require('../db/db');
+const { requireAdmin, requireSuperAdmin } = require('../middleware/auth');
+const { logActivity } = require('../utils/activityLog');
+
+const router = express.Router();
+router.use(requireAdmin);
+
+function resultsQuery({ examId, classId, subjectId, studentId }) {
+  let query = `
+    SELECT a.*, e.title as exam_title, e.pass_mark_percent, s.name as subject_name,
+           st.admission_number, st.surname, st.first_name, st.other_name, c.name as class_name
+    FROM exam_attempts a
+    JOIN exams e ON e.id = a.exam_id
+    JOIN students st ON st.id = a.student_id
+    LEFT JOIN subjects s ON s.id = e.subject_id
+    LEFT JOIN classes c ON c.id = st.class_id
+    WHERE a.status IN ('submitted','auto_submitted')`;
+  const params = [];
+  if (examId) { query += ' AND a.exam_id = ?'; params.push(examId); }
+  if (classId) { query += ' AND st.class_id = ?'; params.push(classId); }
+  if (subjectId) { query += ' AND e.subject_id = ?'; params.push(subjectId); }
+  if (studentId) { query += ' AND a.student_id = ?'; params.push(studentId); }
+  query += ' ORDER BY a.submitted_at DESC';
+  return { query, params };
+}
+
+router.get('/', (req, res) => {
+  const { query, params } = resultsQuery(req.query);
+  const rows = db.prepare(query).all(...params);
+  res.json({ results: rows });
+});
+
+// Results for one exam, with attendance (who took it vs who didn't, if class-scoped)
+router.get('/exam/:examId', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+
+  const results = db
+    .prepare(
+      `SELECT a.*, st.admission_number, st.surname, st.first_name, st.other_name, c.name as class_name
+       FROM exam_attempts a JOIN students st ON st.id = a.student_id LEFT JOIN classes c ON c.id = st.class_id
+       WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted') ORDER BY a.percentage DESC`
+    )
+    .all(req.params.examId);
+
+  const stats = {
+    totalAttempts: results.length,
+    highest: results.length ? Math.max(...results.map((r) => r.percentage)) : 0,
+    lowest: results.length ? Math.min(...results.map((r) => r.percentage)) : 0,
+    average: results.length ? Math.round((results.reduce((sum, r) => sum + r.percentage, 0) / results.length) * 100) / 100 : 0,
+    passCount: results.filter((r) => r.passed).length,
+    failCount: results.filter((r) => !r.passed).length,
+  };
+
+  // Attendance: eligible students (matching exam's class, or all if class-agnostic) who did NOT attempt
+  let eligibleQuery = 'SELECT id, admission_number, surname, first_name FROM students WHERE 1=1';
+  const eligibleParams = [];
+  if (exam.class_id) { eligibleQuery += ' AND class_id = ?'; eligibleParams.push(exam.class_id); }
+  const eligible = db.prepare(eligibleQuery).all(...eligibleParams);
+  const attemptedIds = new Set(results.map((r) => r.student_id));
+  const absentees = eligible.filter((s) => !attemptedIds.has(s.id));
+
+  res.json({ exam, results, stats, absentees });
+});
+
+// Reset (delete) a result so student can be re-marked / retake
+router.delete('/attempt/:attemptId', (req, res) => {
+  const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
+  if (!attempt) return res.status(404).json({ error: 'Result not found.' });
+  db.prepare('DELETE FROM exam_attempts WHERE id = ?').run(req.params.attemptId);
+  logActivity('admin', 'RESULT_DELETED', `attempt=${req.params.attemptId}`, req.ip);
+  res.json({ message: 'Result deleted.' });
+});
+
+// Export results (for a given exam) to Excel
+router.get('/exam/:examId/export/excel', async (req, res) => {
+  const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id=e.subject_id WHERE e.id = ?').get(req.params.examId);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+
+  const results = db
+    .prepare(
+      `SELECT a.*, st.admission_number, st.surname, st.first_name, c.name as class_name
+       FROM exam_attempts a JOIN students st ON st.id = a.student_id LEFT JOIN classes c ON c.id = st.class_id
+       WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted') ORDER BY a.percentage DESC`
+    )
+    .all(req.params.examId);
+
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Results');
+  sheet.columns = [
+    { header: 'Admission No.', key: 'admission_number', width: 18 },
+    { header: 'Surname', key: 'surname', width: 18 },
+    { header: 'First Name', key: 'first_name', width: 18 },
+    { header: 'Class', key: 'class_name', width: 12 },
+    { header: 'Score', key: 'score', width: 10 },
+    { header: 'Total Questions', key: 'total_questions', width: 16 },
+    { header: 'Correct', key: 'correct_count', width: 10 },
+    { header: 'Wrong', key: 'wrong_count', width: 10 },
+    { header: 'Percentage', key: 'percentage', width: 12 },
+    { header: 'Result', key: 'result', width: 10 },
+    { header: 'Submitted At', key: 'submitted_at', width: 20 },
+  ];
+  sheet.getRow(1).font = { bold: true };
+
+  results.forEach((r) => {
+    sheet.addRow({
+      admission_number: r.admission_number,
+      surname: r.surname,
+      first_name: r.first_name,
+      class_name: r.class_name,
+      score: r.score,
+      total_questions: r.total_questions,
+      correct_count: r.correct_count,
+      wrong_count: r.wrong_count,
+      percentage: r.percentage,
+      result: r.passed ? 'PASS' : 'FAIL',
+      submitted_at: r.submitted_at,
+    });
+  });
+
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${exam.title.replace(/[^a-z0-9]/gi, '_')}_results.xlsx"`);
+  await workbook.xlsx.write(res);
+  res.end();
+});
+
+// Export results (for a given exam) to PDF
+router.get('/exam/:examId/export/pdf', (req, res) => {
+  const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id=e.subject_id WHERE e.id = ?').get(req.params.examId);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+
+  const results = db
+    .prepare(
+      `SELECT a.*, st.admission_number, st.surname, st.first_name, c.name as class_name
+       FROM exam_attempts a JOIN students st ON st.id = a.student_id LEFT JOIN classes c ON c.id = st.class_id
+       WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted') ORDER BY a.percentage DESC`
+    )
+    .all(req.params.examId);
+
+  const doc = new PDFDocument({ margin: 40, size: 'A4' });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${exam.title.replace(/[^a-z0-9]/gi, '_')}_results.pdf"`);
+  doc.pipe(res);
+
+  doc.fontSize(16).text(`${exam.title} - Results`, { align: 'center' });
+  doc.fontSize(10).fillColor('#555').text(`Subject: ${exam.subject_name || '-'}    Pass Mark: ${exam.pass_mark_percent}%`, { align: 'center' });
+  doc.moveDown(1.5);
+
+  const startX = 40;
+  let y = doc.y;
+  const colWidths = [90, 100, 90, 60, 70, 60];
+  const headers = ['Adm. No.', 'Name', 'Class', 'Score', '%', 'Result'];
+
+  doc.fontSize(9).fillColor('#000');
+  headers.forEach((h, i) => {
+    doc.text(h, startX + colWidths.slice(0, i).reduce((a, b) => a + b, 0), y, { width: colWidths[i], continued: false });
+  });
+  y += 16;
+  doc.moveTo(startX, y - 4).lineTo(startX + colWidths.reduce((a, b) => a + b, 0), y - 4).stroke();
+
+  results.forEach((r) => {
+    if (y > 760) {
+      doc.addPage();
+      y = 40;
+    }
+    const row = [
+      r.admission_number,
+      `${r.surname} ${r.first_name}`,
+      r.class_name || '-',
+      `${r.correct_count}/${r.total_questions}`,
+      `${r.percentage}%`,
+      r.passed ? 'PASS' : 'FAIL',
+    ];
+    row.forEach((val, i) => {
+      doc.text(String(val), startX + colWidths.slice(0, i).reduce((a, b) => a + b, 0), y, { width: colWidths[i] });
+    });
+    y += 16;
+  });
+
+  doc.end();
+});
+
+// Admin/teacher read-only attempt review
+router.get('/attempt/:attemptId/review', (req, res) => {
+  const attempt = db.prepare(
+    `SELECT a.*, st.admission_number, st.surname, st.first_name, st.other_name,
+            e.title as exam_title, e.negative_marking, e.results_visibility, e.results_published, e.pass_mark_percent
+     FROM exam_attempts a
+     JOIN students st ON st.id = a.student_id
+     JOIN exams e ON e.id = a.exam_id
+     WHERE a.id = ?`
+  ).get(req.params.attemptId);
+  if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
+
+  // Viewing correct answers for manual-visibility exams is an elevated
+  // operation. After faculty role consolidation, this must be enforced by
+  // role, not by ad-hoc req.admin.role === 'admin'.
+  const resultsVisible = attempt.results_visibility === 'immediate' || !!attempt.results_published;
+  const canSeeCorrect = req.admin.role === 'admin' || resultsVisible;
+
+  const questionIds = JSON.parse(attempt.question_order || '[]');
+  const marksByQ = {};
+  db.prepare('SELECT question_id, marks FROM exam_questions WHERE exam_id = ?').all(attempt.exam_id).forEach((r) => {
+    marksByQ[r.question_id] = r.marks && r.marks > 0 ? r.marks : 1;
+  });
+  const answers = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ?').all(attempt.id);
+  const ansMap = {};
+  for (const a of answers) ansMap[a.question_id] = a;
+
+  const questions = questionIds.map((qid) => {
+    const q = db.prepare('SELECT * FROM questions WHERE id = ?').get(qid);
+    if (!q) return null;
+    const ans = ansMap[qid];
+    const maxMarks = marksByQ[qid] || 1;
+    let awarded = 0;
+    let status = 'unanswered';
+    if (ans && ans.selected_option) {
+      if (q.correct_option === ans.selected_option) { awarded = maxMarks; status = 'correct'; }
+      else { status = 'incorrect'; if (attempt.negative_marking) awarded = -maxMarks; }
+    }
+    const item = {
+      question_id: q.id,
+      question_text: q.question_text,
+      options: { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d },
+      student_answer: ans ? ans.selected_option : null,
+      is_flagged: ans ? !!ans.is_flagged : false,
+      awarded_marks: awarded,
+      max_marks: maxMarks,
+      status,
+    };
+    if (canSeeCorrect) item.correct_option = q.correct_option;
+    return item;
+  }).filter(Boolean);
+
+  logActivity(req.admin.username || 'admin', 'ATTEMPT_REVIEW_VIEWED', `attempt=${attempt.id}`, req.ip);
+
+  res.json({
+    attempt: {
+      id: attempt.id,
+      student: { id: attempt.student_id, admission_number: attempt.admission_number, surname: attempt.surname, first_name: attempt.first_name, other_name: attempt.other_name },
+      exam: { id: attempt.exam_id, title: attempt.exam_title },
+      status: attempt.status,
+      started_at: attempt.started_at,
+      submitted_at: attempt.submitted_at,
+      score: attempt.score,
+      total_questions: attempt.total_questions,
+      correct_count: attempt.correct_count,
+      wrong_count: attempt.wrong_count,
+      skipped_count: attempt.skipped_count,
+      percentage: attempt.percentage,
+      passed: !!attempt.passed,
+      tab_switch_count: attempt.tab_switch_count,
+      negative_marking: !!attempt.negative_marking,
+    },
+    questions,
+    can_see_correct: canSeeCorrect,
+  });
+});
+
+module.exports = router;

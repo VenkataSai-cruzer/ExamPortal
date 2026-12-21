@@ -7,6 +7,8 @@ import { StudentAuthProvider } from './context/StudentAuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { RequireAdmin, RequireStudent } from './components/ProtectedRoutes';
 import AdminLayout from './components/AdminLayout';
+import ErrorBoundary from './components/ErrorBoundary';
+import NotFound from './pages/NotFound';
 
 import RoleSelect from './pages/RoleSelect';
 import AdminLogin from './pages/AdminLogin';
@@ -35,6 +37,7 @@ import ChangePassword from './pages/student/ChangePassword';
 
 export default function App() {
   return (
+    <ErrorBoundary>
     <ToastProvider>
       <AdminAuthProvider>
         <StudentAuthProvider>
@@ -49,7 +52,6 @@ export default function App() {
                   <Route element={<RequireStudent />}>
                     <Route path="/student/dashboard" element={<StudentDashboard />} />
                     <Route path="/student/exam/:examId" element={<ExamTaking />} />
-                    <Route path="/student/review/:attemptId" element={<ResultReview />} />
                     <Route path="/student/review/:attemptId" element={<ResultReview />} />
                   </Route>
                   <Route path="*" element={<Navigate to="/student/login" replace />} />
@@ -80,7 +82,7 @@ export default function App() {
                     </Route>
                   </Route>
 
-                  <Route path="*" element={<Navigate to="/" replace />} />
+                  <Route path="*" element={<NotFound />} />
                 </>
               )}
             </Routes>
@@ -88,5 +90,6 @@ export default function App() {
         </StudentAuthProvider>
       </AdminAuthProvider>
     </ToastProvider>
+    </ErrorBoundary>
   );
 }

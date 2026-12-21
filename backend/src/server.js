@@ -130,7 +130,7 @@ app.get('/api/health', (req, res) => {
   } catch (e) {
     dbOk = false;
   }
-  res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, uptimeSeconds: Math.floor(process.uptime()) });
+  res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, uptimeSeconds: Math.floor(process.uptime()) });
 });
 
 // -------------------- Serve built frontend (production / Electron mode) --------------------

@@ -178,6 +178,26 @@ Both Excel (`.xlsx`) and CSV files are accepted from the Import buttons in the S
 See the `docs/` directory: `docs/README.md`, `docs/PROJECT_STATUS.md`, `docs/ARCHITECTURE.md`, `docs/INSTALLATION_GUIDE.md`.
 
 
+## HTTPS on the LAN (recommended)
+
+By default the server runs over plain HTTP, which means passwords and login
+tokens are visible to anyone who can sniff the lab network. Enable TLS:
+
+```bash
+node scripts/generate-lan-cert.js   # creates backend/certs/cert.pem + key.pem
+# add the printed CBT_TLS_CERT_FILE / CBT_TLS_KEY_FILE lines to backend/.env
+npm run start                       # now https://<server-ip>:3000
+```
+
+The generated certificate is self-signed, so browsers will warn until it is
+trusted. For a warning-free setup, use
+[mkcert](https://github.com/FiloSottile/mkcert): install its local CA on
+lab machines once, generate the server certificate with mkcert, and point
+the same two `.env` variables at it. The student kiosk accepts an
+`https://` server URL; only if you must use an untrusted self-signed cert
+in the kiosk, set `CBT_TLS_INSECURE=1` for the kiosk process (scoped to
+the configured server host only).
+
 ## Development
 
 ```bash

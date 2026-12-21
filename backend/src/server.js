@@ -1,6 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const http = require('http');
+const https = require('https');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
@@ -36,7 +37,16 @@ const releasesRoutes = require('./routes/releases');
 const liveRoutes = require('./routes/live');
 
 const app = express();
-const server = http.createServer(app);
+const { loadTlsOptions } = require('./utils/tls');
+const tlsOptions = loadTlsOptions();
+const server = tlsOptions ? https.createServer(tlsOptions, app) : http.createServer(app);
+const PROTOCOL = tlsOptions ? 'https' : 'http';
+if (tlsOptions) {
+  app.use((req, res, next) => {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    next();
+  });
+}
 function isAllowedOrigin(origin) {
   if (!origin) return true;
   if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
@@ -120,7 +130,7 @@ app.get('/api/health', (req, res) => {
   } catch (e) {
     dbOk = false;
   }
-  res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, uptimeSeconds: Math.floor(process.uptime()) });
+  res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, uptimeSeconds: Math.floor(process.uptime()) });
 });
 
 // -------------------- Serve built frontend (production / Electron mode) --------------------
@@ -283,8 +293,12 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('');
   console.log('================================================================');
   console.log('  CBT Server is running');
-  console.log(`  Local:    http://localhost:${PORT}`);
-  ips.forEach((ip) => console.log(`  Network:  http://${ip}:${PORT}  <-- share this with students`));
+  console.log(`  Local:    ${PROTOCOL}://localhost:${PORT}`);
+  ips.forEach((ip) => console.log(`  Network:  ${PROTOCOL}://${ip}:${PORT}  <-- share this with students`));
+  if (!tlsOptions) {
+    console.log('  WARNING: running over plain HTTP. Passwords/tokens are visible on the LAN.');
+    console.log('           Enable TLS: node scripts/generate-lan-cert.js (see README).');
+  }
   console.log('================================================================');
   console.log('');
 });

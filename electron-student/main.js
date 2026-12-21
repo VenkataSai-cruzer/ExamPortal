@@ -408,6 +408,20 @@ if (!gotLock) {
 app.whenReady().then(() => {
   // Restrict permissions in the renderer.
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  // Lab TLS: when CBT_TLS_INSECURE=1 (set by the agent/installer only for a
+  // self-signed lab certificate), accept certificate errors for the
+  // configured server origin only. Prefer installing a trusted local CA
+  // (mkcert) and leaving this off.
+  if (process.env.CBT_TLS_INSECURE === '1') {
+    session.defaultSession.setCertificateVerifyProc((request, callback) => {
+      try {
+        const allowedHost = serverUrl ? new URL(serverUrl).hostname : null;
+        callback(request.hostname === allowedHost ? 0 : -2);
+      } catch (e) {
+        callback(-2);
+      }
+    });
+  }
 
   // NOTE: The kiosk must NOT auto-start with Windows. Launch is on-demand via the Background Kiosk Agent.
   // (No setLoginItemSettings here.)

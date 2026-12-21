@@ -147,6 +147,11 @@ async function ensureRegistered() {
 let socket = null;
 let kioskProcess = null;
 let sessionTimer = null;
+let activePayload = null;      // last kiosk:start payload (for relaunch)
+let intentionalStop = false;   // true when teacher/agent asked to stop
+let restartCount = 0;
+const MAX_KIOSK_RESTARTS = 10;
+let launchGeneration = 0;
 
 function connect() {
   const io = require('socket.io-client');
@@ -178,28 +183,58 @@ function stopKioskProcess() {
   exec('taskkill /IM "CBT Student Kiosk.exe" /F', () => {});
 }
 
-function handleStart(payload) {
-  // If a kiosk is already running, stop it first so the new assignment token
-  // is actually delivered (otherwise the existing window keeps the old/missing token).
-  if (kioskProcess) {
-    log('Kiosk already running; stopping it to relaunch with the new assignment');
-    try { kioskProcess.kill(); } catch (e) {}
-    kioskProcess = null;
-    stopKioskProcess();
-  }
+function launchKiosk(payload) {
   const args = [];
-  if (payload.assignmentToken) args.push(`--assignment-token=${payload.assignmentToken}`);
+  if (payload.assignmentToken) args.push('--assignment-token=' + payload.assignmentToken);
   const launchEnv = { ...process.env };
   if (payload.assignmentToken) launchEnv.CBT_ASSIGNMENT_TOKEN = payload.assignmentToken;
-  try {
-    kioskProcess = spawn(KIOSK_EXE, args, { detached: true, stdio: 'ignore', env: launchEnv });
-    kioskProcess.on('error', (err) => {
-      log('Failed to launch kiosk: ' + (err && err.message));
-      kioskProcess = null;
+  const generation = ++launchGeneration;
+  kioskProcess = spawn(KIOSK_EXE, args, { detached: true, stdio: 'ignore', env: launchEnv });
+  kioskProcess.on('error', (err) => {
+    log('Failed to launch kiosk: ' + (err && err.message));
+    kioskProcess = null;
+    if (payload && payload.commandId) deviceAck(payload.commandId, 'failed');
+  });
+  kioskProcess.on('exit', (code) => {
+    if (generation !== launchGeneration) return; // superseded by a newer launch
+    kioskProcess = null;
+    if (intentionalStop || !activePayload) return;
+    // Unexpected exit mid-session (crash or student closed it): relaunch so
+    // the student lands back in the locked exam instead of the desktop.
+    if (restartCount >= MAX_KIOSK_RESTARTS) {
+      log(`Kiosk exited (code ${code}); restart limit reached, giving up.`);
       if (payload && payload.commandId) deviceAck(payload.commandId, 'failed');
-    });
-    kioskProcess.on('exit', () => { if (kioskProcess) kioskProcess = null; });
-    log(`Kiosk launched (pid ${kioskProcess.pid})`);
+      return;
+    }
+    restartCount += 1;
+    const delay = Math.min(2000 * restartCount, 15000);
+    log(`Kiosk exited unexpectedly (code ${code}); relaunching in ${delay}ms (restart ${restartCount}/${MAX_KIOSK_RESTARTS}).`);
+    setTimeout(() => {
+      if (!intentionalStop && activePayload && !kioskProcess) {
+        try { launchKiosk(activePayload); } catch (e) { log('Kiosk relaunch failed: ' + e.message); }
+      }
+    }, delay);
+  });
+  log(`Kiosk launched (pid ${kioskProcess.pid})`);
+}
+
+function handleStart(payload) {
+  intentionalStop = false;
+  restartCount = 0;
+  activePayload = payload || {};
+  // If a kiosk is already running, stop it first so the new assignment token
+  // is actually delivered (otherwise the existing window keeps the old token).
+  if (kioskProcess) {
+    log('Kiosk already running; stopping it to relaunch with the new assignment');
+    const old = kioskProcess;
+    kioskProcess = null;
+    // Suppress the supervision relaunch for this deliberate restart: the
+    // exit handler checks kioskProcess identity via activePayload swap below.
+    try { old.kill(); } catch (e) {}
+    stopKioskProcess();
+  }
+  try {
+    launchKiosk(activePayload);
     if (payload && payload.commandId) deviceAck(payload.commandId, 'started');
     // Session watchdog: expire after 4h (same as the backend session).
     if (sessionTimer) clearTimeout(sessionTimer);
@@ -211,6 +246,9 @@ function handleStart(payload) {
 }
 
 function handleStop(payload) {
+  intentionalStop = true;
+  activePayload = null;
+  restartCount = 0;
   if (sessionTimer) { clearTimeout(sessionTimer); sessionTimer = null; }
   stopKioskProcess();
   log('Kiosk stop requested');
@@ -228,7 +266,7 @@ setInterval(async () => {
       body: JSON.stringify({ app_version: (cfg && cfg.agentVersion) || 'agent-1.0.0' }),
     });
   } catch (e) { /* retry on next tick */ }
-}, 15000).unref();
+}, 15000);
 
 (async function bootstrap() {
   // Retry registration in the background until a token is obtained, then connect.
@@ -247,7 +285,6 @@ setInterval(async () => {
     const timer = setInterval(async () => {
       if (await tryRegister()) { clearInterval(timer); connect(); }
     }, 10000);
-    timer.unref();
     return;
   }
   connect();

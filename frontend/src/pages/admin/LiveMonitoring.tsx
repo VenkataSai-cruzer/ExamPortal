@@ -57,6 +57,9 @@ const EVENT_LABELS: Record<string, string> = {
   cctv_phone: '📱 Phone detected on CCTV',
   cctv_person: 'Person detected on CCTV',
   cctv_object: 'CCTV detection',
+  teacher_warning: 'Teacher warning sent',
+  time_extended: 'Extra time granted',
+  teacher_force_submit: 'Force-submitted by teacher',
 };
 
 function formatTime(seconds: number): string {
@@ -71,6 +74,30 @@ export default function LiveMonitoring() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [projector, setProjector] = useState(false);
   const [error, setError] = useState('');
+  const [control, setControl] = useState<{ attemptId: number; name: string; action: 'warn' | 'extend' | 'force-submit' } | null>(null);
+  const [controlReason, setControlReason] = useState('');
+  const [controlMessage, setControlMessage] = useState('Please focus on your exam.');
+  const [controlMinutes, setControlMinutes] = useState(5);
+  const [controlBusy, setControlBusy] = useState(false);
+
+  const runControl = async () => {
+    if (!control || !controlReason.trim()) return;
+    setControlBusy(true);
+    try {
+      await api.post(`/admin/live/attempts/${control.attemptId}/${control.action}`, {
+        reason: controlReason.trim(),
+        message: controlMessage,
+        minutes: controlMinutes,
+      });
+      setControl(null);
+      setControlReason('');
+      if (examId) loadSnapshot(examId);
+    } catch {
+      setError('Action failed. Check the reason and try again.');
+    } finally {
+      setControlBusy(false);
+    }
+  };
   const projectorRef = useRef<HTMLDivElement>(null);
 
   const loadSnapshot = useCallback(async (id: number) => {
@@ -233,6 +260,7 @@ export default function LiveMonitoring() {
                 <th className="text-left p-3">Progress</th>
                 <th className="text-left p-3">Time left</th>
                 <th className="text-left p-3">Flags</th>
+                <th className="text-left p-3">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -261,6 +289,15 @@ export default function LiveMonitoring() {
                     {s.tab_switch_count > 0
                       ? <span className="text-amber-600 font-medium">{s.tab_switch_count} tab switch{s.tab_switch_count > 1 ? 'es' : ''}</span>
                       : <span className="text-slate-400">None</span>}
+                  </td>
+                  <td className="p-3">
+                    {s.status === 'in_progress' ? (
+                      <div className="flex gap-1">
+                        <button className="btn-ghost text-xs !px-2 !py-1" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'warn' })}>Warn</button>
+                        <button className="btn-ghost text-xs !px-2 !py-1" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'extend' })}>+Time</button>
+                        <button className="btn-ghost text-xs !px-2 !py-1 text-red-600" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'force-submit' })}>Submit</button>
+                      </div>
+                    ) : <span className="text-slate-300">—</span>}
                   </td>
                 </tr>
               ))}
@@ -292,6 +329,40 @@ export default function LiveMonitoring() {
           </p>
         </div>
       </div>
+
+      {control && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 px-4">
+          <div className="card p-6 max-w-md w-full">
+            <h3 className="font-semibold text-slate-900 capitalize">
+              {control.action === 'warn' ? 'Warn student' : control.action === 'extend' ? 'Grant extra time' : 'Force-submit exam'} — {control.name}
+            </h3>
+            {control.action === 'warn' && (
+              <div className="mt-3">
+                <label className="label">Message shown to student</label>
+                <input className="input" value={controlMessage} onChange={(e) => setControlMessage(e.target.value)} />
+              </div>
+            )}
+            {control.action === 'extend' && (
+              <div className="mt-3">
+                <label className="label">Extra minutes</label>
+                <input className="input" type="number" min={1} max={120} value={controlMinutes}
+                  onChange={(e) => setControlMinutes(Number(e.target.value))} />
+              </div>
+            )}
+            <div className="mt-3">
+              <label className="label">Reason (recorded in audit log) *</label>
+              <input className="input" value={controlReason} onChange={(e) => setControlReason(e.target.value)}
+                placeholder="e.g. Talking to neighbour / power cut in lab" />
+            </div>
+            <div className="flex gap-2 mt-5">
+              <button className="btn-secondary flex-1" onClick={() => setControl(null)}>Cancel</button>
+              <button className="btn-primary flex-1" disabled={controlBusy || !controlReason.trim()} onClick={runControl}>
+                {controlBusy ? 'Working…' : 'Confirm'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

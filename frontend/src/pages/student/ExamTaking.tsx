@@ -25,6 +25,7 @@ export default function ExamTaking() {
   const [result, setResult] = useState<ExamResult | null>(null);
   const [resultHidden, setResultHidden] = useState(false);
   const [tabWarning, setTabWarning] = useState(false);
+  const [teacherWarning, setTeacherWarning] = useState<string | null>(null);
   const [tabSwitchCount, setTabSwitchCount] = useState(0);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -181,6 +182,17 @@ export default function ExamTaking() {
     socketRef.current = socket;
     socket.emit('student:identify', { token, examId });
     socket.emit('student:examStarted', { examId, examTitle: session.examTitle });
+    socket.on('exam:warning', (data: any) => setTeacherWarning(data?.message || 'Please focus on your exam.'));
+    socket.on('exam:timeExtended', (data: any) => {
+      if (data?.expiresAt) {
+        setRemainingSeconds(Math.max(0, Math.floor((new Date(data.expiresAt).getTime() - Date.now()) / 1000)));
+      }
+      showToast(`Your teacher added ${data?.minutes || ''} minute(s) to your exam time.`);
+    });
+    socket.on('exam:forceSubmitted', () => {
+      showToast('Your exam was submitted by your teacher.');
+      handleSubmitRef.current(true);
+    });
 
     // Attempt fullscreen (best-effort; browsers may block without a user gesture)
     const el = containerRef.current;
@@ -651,6 +663,16 @@ export default function ExamTaking() {
         onConfirm={() => handleSubmit(false)}
         onCancel={() => setSubmitConfirmOpen(false)}
       />
+
+      {teacherWarning && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 px-4">
+          <div className="card p-6 max-w-sm text-center">
+            <h3 className="font-semibold text-slate-900">Message from your teacher</h3>
+            <p className="text-sm text-slate-500 mt-1">{teacherWarning}</p>
+            <button className="btn-primary w-full mt-4" onClick={() => setTeacherWarning(null)}>Return to Exam</button>
+          </div>
+        </div>
+      )}
 
       {tabWarning && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 px-4">

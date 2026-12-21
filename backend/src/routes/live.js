@@ -81,4 +81,72 @@ router.get('/exams/:examId', (req, res) => {
   res.json({ exam, summary, students, events, server_time: now });
 });
 
+// ---------------- Teacher controls ----------------
+// Warn / extend time / force-submit a single student. A reason is
+// mandatory and everything is audit-logged: real platforms treat these
+// as accountable invigilator actions, not silent clicks.
+const { logActivity } = require('../utils/activityLog');
+const { recordExamEvent } = require('../utils/examEvents');
+const { finalizeAttempt } = require('../utils/finalizeAttempt');
+
+function loadAttemptForControl(req, res) {
+  const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
+  if (!attempt) { res.status(404).json({ error: 'Attempt not found.' }); return null; }
+  const reason = String((req.body && req.body.reason) || '').trim();
+  if (!reason) { res.status(400).json({ error: 'A reason is required for this action.' }); return null; }
+  return { attempt, reason };
+}
+
+router.post('/attempts/:attemptId/warn', (req, res) => {
+  const loaded = loadAttemptForControl(req, res);
+  if (!loaded) return;
+  const { attempt, reason } = loaded;
+  const message = String(req.body.message || 'Please focus on your exam.').trim().slice(0, 300);
+  recordExamEvent(req, {
+    examId: attempt.exam_id, attemptId: attempt.id, studentId: attempt.student_id,
+    type: 'teacher_warning', detail: `${message} (reason: ${reason})`,
+  });
+  logActivity(req.admin.username, 'TEACHER_WARNING', `attempt=${attempt.id} reason=${reason}`, req.ip);
+  const io = req.app.get('io');
+  if (io) io.to(`student:${attempt.student_id}`).emit('exam:warning', { message });
+  res.json({ ok: true });
+});
+
+router.post('/attempts/:attemptId/extend', (req, res) => {
+  const loaded = loadAttemptForControl(req, res);
+  if (!loaded) return;
+  const { attempt, reason } = loaded;
+  if (attempt.status !== 'in_progress') return res.status(400).json({ error: 'Attempt is not in progress.' });
+  const minutes = Number(req.body.minutes);
+  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 120) {
+    return res.status(400).json({ error: 'Minutes must be between 1 and 120.' });
+  }
+  const newExpiry = new Date(new Date(attempt.expires_at).getTime() + minutes * 60000).toISOString();
+  db.prepare('UPDATE exam_attempts SET expires_at = ? WHERE id = ?').run(newExpiry, attempt.id);
+  recordExamEvent(req, {
+    examId: attempt.exam_id, attemptId: attempt.id, studentId: attempt.student_id,
+    type: 'time_extended', detail: `+${minutes} min (reason: ${reason})`,
+  });
+  logActivity(req.admin.username, 'TEACHER_EXTEND_TIME', `attempt=${attempt.id} minutes=${minutes} reason=${reason}`, req.ip);
+  const io = req.app.get('io');
+  if (io) io.to(`student:${attempt.student_id}`).emit('exam:timeExtended', { minutes, expiresAt: newExpiry });
+  res.json({ ok: true, expiresAt: newExpiry });
+});
+
+router.post('/attempts/:attemptId/force-submit', (req, res) => {
+  const loaded = loadAttemptForControl(req, res);
+  if (!loaded) return;
+  const { attempt, reason } = loaded;
+  if (attempt.status !== 'in_progress') return res.status(400).json({ error: 'Attempt is not in progress.' });
+  const finalized = finalizeAttempt(attempt.id, true);
+  recordExamEvent(req, {
+    examId: attempt.exam_id, attemptId: attempt.id, studentId: attempt.student_id,
+    type: 'teacher_force_submit', detail: `reason: ${reason}`,
+  });
+  logActivity(req.admin.username, 'TEACHER_FORCE_SUBMIT', `attempt=${attempt.id} reason=${reason}`, req.ip);
+  const io = req.app.get('io');
+  if (io) io.to(`student:${attempt.student_id}`).emit('exam:forceSubmitted', { reason });
+  res.json({ ok: true, status: finalized ? finalized.status : 'auto_submitted' });
+});
+
 module.exports = router;

@@ -4,7 +4,7 @@ import { Admin } from '../types';
 
 interface AdminAuthContextType {
   admin: Admin | null;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string, totpCode?: string) => Promise<{ requiresTotp?: boolean }>;
   logout: () => void;
   updateAdmin: (patch: Partial<Admin>) => void;
 }
@@ -17,11 +17,13 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     return raw ? JSON.parse(raw) : null;
   });
 
-  const login = async (username: string, password: string) => {
-    const res = await api.post('/auth/admin/login', { username, password });
+  const login = async (username: string, password: string, totpCode?: string) => {
+    const res = await api.post('/auth/admin/login', { username, password, totpCode });
+    if (res.data.requiresTotp) return { requiresTotp: true };
     localStorage.setItem('cbt_admin_token', res.data.token);
     localStorage.setItem('cbt_admin', JSON.stringify(res.data.admin));
     setAdmin(res.data.admin);
+    return {};
   };
 
   const logout = () => {

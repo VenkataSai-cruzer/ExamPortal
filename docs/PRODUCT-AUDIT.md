@@ -27,9 +27,10 @@ product. Written so gaps are visible rather than hidden.
 ### Trust & security
 - **Signed installers/updates** (Authenticode + pinned update key). The
   kiosk update path is the weakest link today.
-- **Two-factor authentication** for admin accounts; shorter, revocable
-  faculty sessions.
-- **Hash-chained audit log** so tampering with history is detectable.
+- ~~Two-factor authentication~~ ✅ TOTP 2FA for faculty accounts.
+  Shorter, revocable faculty sessions still open.
+- ~~Hash-chained audit log~~ ✅ tampering with history is detectable
+  (`GET /api/admin/activity-log/verify`).
 - Independent **security audit / penetration test** before handling
   high-stakes exams; a published disclosure policy exists (SECURITY.md).
 - Windows **Assigned Access / Shell Launcher** deployment guide for
@@ -37,7 +38,8 @@ product. Written so gaps are visible rather than hidden.
 
 ### Reliability & operations
 - **Load testing** at 2× expected seats and a documented capacity number.
-- **Dry-run / practice exam** mode and a seat preflight checklist.
+- ~~Dry-run / practice exam~~ ✅ practice flag (no certificates).
+  Seat preflight checklist still open.
 - Tested **backup-restore drill** and update freeze/rollback runbook.
 - Structured logging + a status page (health endpoint exists; no UI yet).
 - Question/exam **snapshotting at release** so mid-exam edits can never
@@ -46,10 +48,11 @@ product. Written so gaps are visible rather than hidden.
 ### Product & UX
 - **Accessibility**: keyboard-only exam flow, screen-reader labels,
   extra-time accommodations inside the kiosk (WCAG audit not yet done).
-- **Item analysis** (difficulty/discrimination per question) and an
-  answer-key correction + regrade workflow.
-- Teacher controls in Live Monitoring: warn student, extend time,
-  force-submit — with mandatory reasons.
+- ~~Item analysis + regrade~~ ✅ facility % per question with wrong-key
+  flags; answer-key correction regrades all attempts (admin, reason,
+  audit-logged). Discrimination index still open.
+- ~~Teacher controls~~ ✅ warn / extend time / force-submit in Live
+  Monitoring, mandatory reasons, delivered to the student screen.
 - First-run **setup wizard** (school profile, first class, first exam)
   instead of empty screens; demo seed exists as a stopgap.
 - Screenshots/demo video in the README; a public roadmap.

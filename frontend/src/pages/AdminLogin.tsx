@@ -10,13 +10,19 @@ export default function AdminLogin() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [needsTotp, setNeedsTotp] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      await login(username, password);
+      const result = await login(username, password, needsTotp ? totpCode : undefined);
+      if (result.requiresTotp) {
+        setNeedsTotp(true);
+        return;
+      }
       navigate('/admin/dashboard');
     } catch (err) {
       setError(apiErrorMessage(err));
@@ -53,12 +59,22 @@ export default function AdminLogin() {
               <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </div>
 
+            {needsTotp && (
+              <div>
+                <label className="label">Two-factor code</label>
+                <input className="input tracking-widest text-center" inputMode="numeric" autoComplete="one-time-code"
+                  placeholder="6-digit code" value={totpCode} autoFocus
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))} required />
+                <p className="text-xs text-slate-400 mt-1">From your authenticator app.</p>
+              </div>
+            )}
+
             {error && (
               <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>
             )}
 
             <button className="btn-primary w-full" disabled={loading}>
-              {loading ? 'Signing in…' : 'Sign In'}
+              {loading ? 'Signing in…' : needsTotp ? 'Verify & Sign In' : 'Sign In'}
             </button>
           </form>
         </div>

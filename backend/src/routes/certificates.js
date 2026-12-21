@@ -52,6 +52,7 @@ async function issueForAttempt(attempt, exam, admin, opts) {
     return { ok: false, reason: 'Attempt not submitted' };
   }
   if (!attempt.passed) return { ok: false, reason: 'Student did not pass' };
+  if (exam.is_practice) return { ok: false, reason: 'Practice exam — certificates are not issued' };
 
   const existing = db.prepare("SELECT * FROM certificates WHERE attempt_id = ? AND status = 'issued'").get(attempt.id);
   if (existing && !opts.regenerate) {

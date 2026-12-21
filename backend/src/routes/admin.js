@@ -4,7 +4,7 @@ const path = require('path');
 const multer = require('multer');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
-const { logActivity } = require('../utils/activityLog');
+const { logActivity, verifyActivityChain } = require('../utils/activityLog');
 const { getLocalIPs, getPrimaryLocalIP } = require('../utils/network');
 const clientTracker = require('../utils/clientTracker');
 
@@ -54,6 +54,10 @@ router.post('/logo', requireFacultyScope, upload.single('logo'), (req, res) => {
 });
 
 // -------------------- Activity log --------------------
+router.get('/activity-log/verify', requireFacultyScope, (req, res) => {
+  res.json(verifyActivityChain());
+});
+
 router.get('/activity-log', requireFacultyScope, (req, res) => {
   const { limit = 100 } = req.query;
   const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 1000);

@@ -174,6 +174,7 @@ io.on('connection', (socket) => {
       });
 
       socket.join('students');
+      socket.join(`student:${student.id}`);
 
       io.to('admins').emit('admin:clientsUpdated', {
         count: clientTracker.getCount(),

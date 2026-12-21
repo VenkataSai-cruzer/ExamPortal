@@ -139,6 +139,98 @@ function ProfileTab() {
         {pwError && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{pwError}</div>}
         <button className="btn-primary" disabled={pwSaving}>{pwSaving ? 'Updating…' : 'Update Password'}</button>
       </form>
+
+      <TwoFactorCard />
+    </div>
+  );
+}
+
+function TwoFactorCard() {
+  const { showToast } = useToast();
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [secret, setSecret] = useState('');
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = () => {
+    api.get('/auth/admin/totp/status').then((res) => setEnabled(!!res.data.enabled)).catch(() => {});
+  };
+  useEffect(load, []);
+
+  const setup = async () => {
+    setBusy(true);
+    try {
+      const res = await api.post('/auth/admin/totp/setup', {});
+      setSecret(res.data.secret);
+    } catch (err) {
+      showToast(apiErrorMessage(err));
+    } finally { setBusy(false); }
+  };
+
+  const enable = async () => {
+    setBusy(true);
+    try {
+      await api.post('/auth/admin/totp/enable', { code });
+      setEnabled(true);
+      setSecret('');
+      setCode('');
+      showToast('Two-factor authentication enabled.');
+    } catch (err) {
+      showToast(apiErrorMessage(err));
+    } finally { setBusy(false); }
+  };
+
+  const disable = async () => {
+    setBusy(true);
+    try {
+      await api.post('/auth/admin/totp/disable', { password });
+      setEnabled(false);
+      setPassword('');
+      showToast('Two-factor authentication disabled.');
+    } catch (err) {
+      showToast(apiErrorMessage(err));
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="card p-5 space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="font-semibold text-slate-900">Two-Factor Authentication</h2>
+        <span className={`badge ${enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+          {enabled === null ? '…' : enabled ? 'Enabled' : 'Disabled'}
+        </span>
+      </div>
+      <p className="text-sm text-slate-500">
+        Require a 6-digit code from an authenticator app (Google/Microsoft Authenticator) at sign-in,
+        in addition to your password.
+      </p>
+      {!enabled && !secret && (
+        <button className="btn-primary" disabled={busy} onClick={setup}>Set up 2FA</button>
+      )}
+      {!enabled && secret && (
+        <div className="space-y-3">
+          <div>
+            <label className="label">Secret key (add to your authenticator app)</label>
+            <div className="font-mono text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 break-all">{secret}</div>
+          </div>
+          <div>
+            <label className="label">Enter the 6-digit code to confirm</label>
+            <input className="input tracking-widest text-center" inputMode="numeric" value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+          </div>
+          <button className="btn-primary" disabled={busy || code.length !== 6} onClick={enable}>Enable 2FA</button>
+        </div>
+      )}
+      {enabled && (
+        <div className="space-y-3">
+          <div>
+            <label className="label">Confirm password to disable</label>
+            <input type="password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </div>
+          <button className="btn-danger" disabled={busy || !password} onClick={disable}>Disable 2FA</button>
+        </div>
+      )}
     </div>
   );
 }

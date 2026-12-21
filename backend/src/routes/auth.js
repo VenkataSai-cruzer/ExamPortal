@@ -4,6 +4,8 @@ const db = require('../db/db');
 const { signToken, hashToken, requireAdmin, requireStudent } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { createRateLimiter } = require('../middleware/rateLimit');
+const { generateTotpSecret, verifyTotp, otpauthUrl } = require('../utils/totp');
+const { encrypt, decrypt } = require('../utils/cctvCrypto');
 
 const adminLoginLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyFn: (req) => `admin:${req.ip}` });
 const studentLoginLimiter = createRateLimiter({
@@ -16,7 +18,7 @@ const router = express.Router();
 
 // -------------------- ADMIN LOGIN --------------------
 router.post('/admin/login', adminLoginLimiter, (req, res) => {
-  const { username, password } = req.body;
+  const { username, password, totpCode } = req.body;
   if (!username || !password) {
     return res.status(400).json({ error: 'Username and password are required.' });
   }
@@ -29,6 +31,19 @@ router.post('/admin/login', adminLoginLimiter, (req, res) => {
   if (!admin.active) {
     logActivity(username || 'unknown', 'ADMIN_LOGIN_FAILED_INACTIVE', '', req.ip);
     return res.status(403).json({ error: 'Account is deactivated.' });
+  }
+
+  // Two-factor: password alone is not enough when TOTP is enabled.
+  if (admin.totp_enabled && admin.totp_secret_enc) {
+    if (!totpCode) {
+      return res.json({ requiresTotp: true, message: 'Enter the 6-digit code from your authenticator app.' });
+    }
+    let secret = null;
+    try { secret = decrypt(admin.totp_secret_enc); } catch (e) {}
+    if (!secret || !verifyTotp(secret, totpCode)) {
+      logActivity(admin.username, 'ADMIN_LOGIN_TOTP_FAILED', '', req.ip);
+      return res.status(401).json({ error: 'Invalid two-factor code.' });
+    }
   }
 
   const token = signToken({ id: admin.id, role: admin.role, username: admin.username });
@@ -45,6 +60,46 @@ router.post('/admin/login', adminLoginLimiter, (req, res) => {
       school_logo: admin.school_logo,
     },
   });
+});
+
+// -------------------- ADMIN 2FA (TOTP) --------------------
+router.get('/admin/totp/status', requireAdmin, (req, res) => {
+  const admin = db.prepare('SELECT totp_enabled FROM admin WHERE id = ?').get(req.admin.id);
+  res.json({ enabled: !!(admin && admin.totp_enabled) });
+});
+
+router.post('/admin/totp/setup', requireAdmin, (req, res) => {
+  const secret = generateTotpSecret();
+  db.prepare('UPDATE admin SET totp_secret_enc = ?, totp_enabled = 0 WHERE id = ?')
+    .run(encrypt(secret), req.admin.id);
+  res.json({
+    secret,
+    otpauthUrl: otpauthUrl({ secret, username: req.admin.username }),
+    message: 'Add this secret to your authenticator app, then confirm with a code to enable 2FA.',
+  });
+});
+
+router.post('/admin/totp/enable', requireAdmin, (req, res) => {
+  const admin = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.admin.id);
+  if (!admin.totp_secret_enc) return res.status(400).json({ error: 'Run setup first.' });
+  let secret = null;
+  try { secret = decrypt(admin.totp_secret_enc); } catch (e) {}
+  if (!secret || !verifyTotp(secret, req.body.code)) {
+    return res.status(401).json({ error: 'Invalid code. Check your authenticator app and try again.' });
+  }
+  db.prepare('UPDATE admin SET totp_enabled = 1 WHERE id = ?').run(req.admin.id);
+  logActivity(req.admin.username, 'ADMIN_2FA_ENABLED', '', req.ip);
+  res.json({ ok: true, enabled: true });
+});
+
+router.post('/admin/totp/disable', requireAdmin, (req, res) => {
+  const admin = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.admin.id);
+  if (!req.body.password || !bcrypt.compareSync(req.body.password, admin.password_hash)) {
+    return res.status(401).json({ error: 'Password confirmation required to disable 2FA.' });
+  }
+  db.prepare('UPDATE admin SET totp_enabled = 0, totp_secret_enc = NULL WHERE id = ?').run(req.admin.id);
+  logActivity(req.admin.username, 'ADMIN_2FA_DISABLED', '', req.ip);
+  res.json({ ok: true, enabled: false });
 });
 
 // Change admin password

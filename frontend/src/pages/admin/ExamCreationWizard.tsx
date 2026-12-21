@@ -42,6 +42,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const [shuffle_questions, setShuffle_questions] = useState(true);
   const [shuffle_options, setShuffle_options] = useState(true);
   const [adaptive, setAdaptive] = useState(false);
+  const [is_practice, setIs_practice] = useState(false);
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -178,6 +179,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         shuffle_questions,
         shuffle_options,
         adaptive,
+        is_practice,
         instructions,
         description,
         negative_marking: negative_marking ? 1 : 0,
@@ -301,6 +303,10 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" checked={adaptive} onChange={(e) => setAdaptive(e.target.checked)} className="rounded border-slate-300" />
               Adaptive difficulty (starts easy, steps up/down; hard = 3 pts)
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={is_practice} onChange={(e) => setIs_practice(e.target.checked)} className="rounded border-slate-300" />
+              Practice / dry-run exam (no certificates)
             </label>
           </div>
           <div className="flex justify-between gap-3">

@@ -237,6 +237,9 @@ CREATE TABLE IF NOT EXISTS certificates (
   issuer_name         TEXT,
   issuer_designation  TEXT,
   qr_payload          TEXT,
+  signature           TEXT,  -- Ed25519 signature over signed_payload
+  signed_payload      TEXT,  -- canonical JSON that was signed
+  signing_key_id      TEXT,
   status              TEXT NOT NULL DEFAULT 'issued'
                       CHECK (status IN ('issued','revoked')),
   revoked_at          TEXT,

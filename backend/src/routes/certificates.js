@@ -6,6 +6,7 @@ const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { buildCertificatePdf } = require('../utils/certificatePdf');
 const { getPrimaryLocalIP } = require('../utils/network');
+const { signCertificate } = require('../utils/certSigning');
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -63,13 +64,26 @@ async function issueForAttempt(attempt, exam, admin, opts) {
   const template = opts.template || getActiveTemplate(exam);
   const templateId = template ? template.id : null;
   const certNumber = generateCertNumber();
-  const verifyUrl = `${getBaseUrl()}/verify/${certNumber}`;
   const issuerName = opts.issuerName || admin.full_name;
   const issuerDesignation = opts.issuerDesignation || admin.role || 'Administrator';
+  // Sign the certificate's key fields so later edits break verification.
+  const signed = signCertificate({
+    certificate_number: certNumber,
+    admission_number: student.admission_number,
+    student_name: [student.surname, student.first_name, student.other_name].filter(Boolean).join(' '),
+    exam_id: exam.id,
+    exam_title: exam.title,
+    score: attempt.score,
+    total_questions: attempt.total_questions,
+    percentage: attempt.percentage,
+    passed: attempt.passed ? 1 : 0,
+    issuer_name: issuerName,
+  });
+  const verifyUrl = `${getBaseUrl()}/verify/${certNumber}?s=${signed.signature}`;
 
   const insert = db.prepare(
-    `INSERT INTO certificates (certificate_number, attempt_id, exam_id, student_id, score, total_questions, percentage, passed, issued_by, issuer_name, issuer_designation, qr_payload, status, reissued_from, template_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued', ?, ?)`
+    `INSERT INTO certificates (certificate_number, attempt_id, exam_id, student_id, score, total_questions, percentage, passed, issued_by, issuer_name, issuer_designation, qr_payload, status, reissued_from, template_id, signature, signed_payload, signing_key_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued', ?, ?, ?, ?, ?)`
   ).run(
     certNumber,
     attempt.id,
@@ -84,7 +98,10 @@ async function issueForAttempt(attempt, exam, admin, opts) {
     issuerDesignation,
     verifyUrl,
     opts.reissuedFrom || null,
-    templateId
+    templateId,
+    signed.signature,
+    signed.payload,
+    signed.keyId
   );
 
   return { ok: true, certId: insert.lastInsertRowid, certNumber, templateId };

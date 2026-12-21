@@ -189,6 +189,19 @@ screen and in Live Monitoring, and the highest level reached is recorded
 on the attempt. Tag questions with easy/medium/hard difficulty and include
 a pool larger than the question count so each level has spares.
 
+## Signed certificates
+
+Every certificate is digitally signed (Ed25519) over its key fields —
+student, exam, score, percentage, issuer — when it is issued. The QR code
+carries the signature, the verification page checks it, and altering any
+signed field afterwards (even directly in the database) makes verification
+fail. The public key is published at `GET /api/verify/public-key` for
+offline verification. The private signing key lives in the data directory
+(`cert-signing-key.pem`, owner-only permissions): **back it up with the
+data directory** — without it, old certificates verify by database lookup
+only. Certificates issued before signing was introduced are reported as
+legacy (`signature_valid: null`).
+
 ## HTTPS on the LAN (recommended)
 
 By default the server runs over plain HTTP, which means passwords and login

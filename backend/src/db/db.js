@@ -84,6 +84,9 @@ addColumnIfMissing('exams', 'adaptive', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('exam_attempts', 'current_difficulty', "TEXT NOT NULL DEFAULT 'easy'");
 addColumnIfMissing('exam_attempts', 'difficulty_reached', "TEXT NOT NULL DEFAULT 'easy'");
 addColumnIfMissing('attempt_answers', 'locked', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('certificates', 'signature', 'TEXT');
+addColumnIfMissing('certificates', 'signed_payload', 'TEXT');
+addColumnIfMissing('certificates', 'signing_key_id', 'TEXT');
 addColumnIfMissing('admin', 'role', "TEXT NOT NULL DEFAULT 'admin'");
 addColumnIfMissing('admin', 'active', 'INTEGER NOT NULL DEFAULT 1');
 

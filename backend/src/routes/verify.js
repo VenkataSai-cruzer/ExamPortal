@@ -1,10 +1,16 @@
 const express = require('express');
 const db = require('../db/db');
 const { createRateLimiter } = require('../middleware/rateLimit');
+const { verifyCertificateSignature, getPublicKeyInfo } = require('../utils/certSigning');
 
 const router = express.Router();
 
 const verifyLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 60, keyFn: (req) => `verify:${req.ip}` });
+
+// Publish the signing public key so signatures can be verified offline.
+router.get('/public-key', verifyLimiter, (req, res) => {
+  res.json(getPublicKeyInfo());
+});
 
 router.get('/:certNumber', verifyLimiter, (req, res) => {
   const cert = db.prepare(
@@ -27,8 +33,18 @@ router.get('/:certNumber', verifyLimiter, (req, res) => {
   // Check if this cert has been reissued (newer cert points to it)
   const reissuedTo = db.prepare('SELECT certificate_number FROM certificates WHERE reissued_from = ? LIMIT 1').get(cert.id);
 
+  // Signature check: null for legacy certificates issued before signing.
+  let signatureValid = null;
+  if (cert.signature && cert.signed_payload) {
+    signatureValid = verifyCertificateSignature(cert.signed_payload, cert.signature);
+    // If the QR code carried a signature, it must match the stored one.
+    if (req.query.s && req.query.s !== cert.signature) signatureValid = false;
+  }
+
   res.json({
-    valid: cert.status === 'issued',
+    valid: cert.status === 'issued' && signatureValid !== false,
+    signature_valid: signatureValid,
+    signing_key_id: cert.signing_key_id || null,
     status: cert.status,
     certificate_number: cert.certificate_number,
     student_name: [cert.surname, cert.first_name, cert.other_name].filter(Boolean).join(' '),

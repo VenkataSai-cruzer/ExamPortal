@@ -146,6 +146,9 @@ async function buildCertificatePdf({ cert, student, exam, admin, verifyUrl, temp
     ['Certificate No.', cert.certificate_number],
     ['Issue Date', issueDate],
   ];
+  if (cert.signing_key_id) {
+    details.push(['Digital Signature', `Ed25519 · key ${cert.signing_key_id}`]);
+  }
   const labelX = 80;
   const valueX = 230;
   let y = doc.y;

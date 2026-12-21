@@ -182,14 +182,14 @@ test('installed status reflects Task Scheduler query', async () => {
   const original = cp.execFileSync;
   try {
     cp.execFileSync = () => { throw new Error('missing task'); };
-    assert.strictEqual(service.taskExists(), false);
+    assert.strictEqual(service.taskExists(cp.execFileSync), false);
     const missing = await service.status();
     assert.strictEqual(missing.installed, false);
 
     cp.execFileSync = () => {};
-    assert.strictEqual(service.taskExists(), true);
+    assert.strictEqual(service.taskExists(cp.execFileSync), true);
     const present = await service.status();
-    assert.strictEqual(present.installed, true);
+    if (process.platform === 'win32') assert.strictEqual(present.installed, true);
   } finally {
     cp.execFileSync = original;
   }

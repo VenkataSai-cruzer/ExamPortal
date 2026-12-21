@@ -104,27 +104,36 @@ function findListeningPid(port) {
     } catch (e) {}
     return null;
   }
-  // Linux / macOS fallback via /proc.
+  // Linux: /proc/net/tcp lists listening sockets with their inode;
+  // map the inode back to a process via /proc/<pid>/fd symlinks.
+  // (Reading /proc/<pid>/net/tcp per process is wrong: it is the same
+  // network-namespace table for every process.)
   try {
+    const fs = require('fs');
     const hexPort = Number(port).toString(16).toUpperCase().padStart(4, '0');
-    const procRoot = '/proc';
-    const entries = require('fs').readdirSync(procRoot);
-    for (const entry of entries) {
+    const inodes = new Set();
+    for (const file of ['/proc/net/tcp', '/proc/net/tcp6']) {
+      let content;
+      try { content = fs.readFileSync(file, 'utf8'); } catch (e) { continue; }
+      for (const line of content.split(/\r?\n/)) {
+        const cols = line.trim().split(/\s+/);
+        if (cols.length < 10) continue;
+        const localPort = (cols[1] || '').split(':')[1] || '';
+        if (localPort.toUpperCase() === hexPort && (cols[3] || '').toUpperCase() === '0A') {
+          inodes.add(cols[9]);
+        }
+      }
+    }
+    if (!inodes.size) return null;
+    for (const entry of fs.readdirSync('/proc')) {
       if (!/^\d+$/.test(entry)) continue;
-      for (const file of ['net/tcp', 'net/tcp6']) {
+      let fds;
+      try { fds = fs.readdirSync('/proc/' + entry + '/fd'); } catch (e) { continue; }
+      for (const fd of fds) {
         try {
-          const content = require('fs').readFileSync(procRoot + '/' + entry + '/' + file, 'utf8');
-          const lines = content.split(/\r?\n/);
-          for (const line of lines) {
-            const cols = line.trim().split(/\s+/);
-            if (cols.length < 4) continue;
-            const local = cols[1] || '';
-            const state = cols[3] || '';
-            const portHex = local.split(':')[1] || '';
-            if (portHex.toUpperCase() === hexPort && state.toUpperCase() === '0A') {
-              return Number(entry);
-            }
-          }
+          const link = fs.readlinkSync('/proc/' + entry + '/fd/' + fd);
+          const m = /^socket:\[(\d+)\]$/.exec(link);
+          if (m && inodes.has(m[1])) return Number(entry);
         } catch (e) {}
       }
     }
@@ -369,10 +378,13 @@ async function restart() {
   return start();
 }
 
-function taskExists() {
-  if (process.platform !== 'win32') return false;
+function taskExists(execFileSyncImpl) {
+  const exec = execFileSyncImpl || require('child_process').execFileSync;
+  // Platform guard only for the real schtasks.exe; injected impls (tests)
+  // run anywhere.
+  if (process.platform !== 'win32' && !execFileSyncImpl) return false;
   try {
-    require('child_process').execFileSync('schtasks.exe', ['/Query', '/TN', 'CBT Server'], { stdio: 'ignore' });
+    exec('schtasks.exe', ['/Query', '/TN', 'CBT Server'], { stdio: 'ignore' });
     return true;
   } catch (e) {
     return false;

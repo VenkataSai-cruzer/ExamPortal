@@ -1,8 +1,8 @@
 'use strict';
 require('dotenv').config();
 const Database = require('better-sqlite3');
-const db = require('./src/db/db');
-const previewSchema = require('./src/db/previewSchema');
+const db = require('../../src/db/db');
+const previewSchema = require('../../src/db/previewSchema');
 const path = require('path');
 
 const copyPath = 'E:/CBT_BACKUPS/.m2-2.1-single-6EAtYo/cbt-m2-2.1-single.db';

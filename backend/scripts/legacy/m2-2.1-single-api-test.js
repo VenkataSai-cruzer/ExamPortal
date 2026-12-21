@@ -18,9 +18,9 @@ const live = new Database('C:/cbt-data/cbt.db', { readonly: true, fileMustExist:
   testDb.pragma('busy_timeout = 5000');
   const schemaText = fs.readFileSync('src/db/schema.sql', 'utf8');
   schemaText.split(';').forEach((s) => { const x = s.trim(); if (x) try { testDb.exec(x); } catch (e) {} });
-  require('./src/db/previewSchema').ensurePreviewTables(testDb);
+  require('../../src/db/previewSchema').ensurePreviewTables(testDb);
 
-  const liveDb = require('./src/db/db');
+  const liveDb = require('../../src/db/db');
   liveDb.__dbHandle = testDb;
   liveDb.DB_PATH = dbPath;
   liveDb.DATA_DIR = path.dirname(dbPath);
@@ -44,11 +44,11 @@ const live = new Database('C:/cbt-data/cbt.db', { readonly: true, fileMustExist:
   app.use(cors({ origin: (origin, cb) => cb(null, isAllowedOrigin(origin)), credentials: true }));
   app.use(express.json({ limit: '15mb' }));
   app.use(express.urlencoded({ extended: true }));
-  app.use('/api/auth', require('./src/routes/auth'));
-  app.use('/api/students', require('./src/routes/students'));
-  app.use('/api/admin', require('./src/routes/admin'));
+  app.use('/api/auth', require('../../src/routes/auth'));
+  app.use('/api/students', require('../../src/routes/students'));
+  app.use('/api/admin', require('../../src/routes/admin'));
 
-  const authModule = require('./src/middleware/auth');
+  const authModule = require('../../src/middleware/auth');
   console.log('DIAG authModule.getDb() === liveDb?', authModule.getDb() === liveDb);
   console.log('DIAG authModule.getDb() === testDb?', authModule.getDb() === testDb);
   console.log('DIAG authModule.getDb() is currentDbHandle?', typeof authModule.getDb === 'function');
@@ -57,11 +57,11 @@ const live = new Database('C:/cbt-data/cbt.db', { readonly: true, fileMustExist:
   console.log('admin 99999 via auth module getDb() (should be undefined):', authModule.getDb().prepare('SELECT id, active FROM admin WHERE id = 99999').get());
 
   const request = require('supertest');
-  const { signToken, JWT_SECRET } = require('./src/middleware/auth');
+  const { signToken, JWT_SECRET } = require('../../src/middleware/auth');
   const jwt = require('jsonwebtoken');
   const base = '/api/admin/students/import';
 
-  const am = require('./src/middleware/auth');
+  const am = require('../../src/middleware/auth');
   console.log('DIAG am.getDb is function?', typeof am.getDb);
   console.log('DIAG am.setDb return:', am.setDb(testDb));
   console.log('DIAG after am.setDb(testDb) am.getDb() === testDb?', am.getDb() === testDb);
@@ -69,7 +69,7 @@ const live = new Database('C:/cbt-data/cbt.db', { readonly: true, fileMustExist:
   console.log('DIAG now admin 99999 via am.getDb():', am.getDb().prepare('SELECT id, active FROM admin WHERE id = 99999').get());
   console.log('DIAG am.prepare === testDb.prepare?', am.getDb().prepare === testDb.prepare);
 
-  const previewRouter = require('./src/routes/admin/studentImportPreview');
+  const previewRouter = require('../../src/routes/admin/studentImportPreview');
   console.log('DIAG before setDb previewRouter.db === testDb?', previewRouter.db === testDb);
   console.log('DIAG before setDb previewRouter.db is undefined?', previewRouter.db === undefined);
   const setDbApplied = previewRouter.setDb(testDb);
@@ -92,7 +92,7 @@ const live = new Database('C:/cbt-data/cbt.db', { readonly: true, fileMustExist:
     console.log('DIAG after app.use previewRouter keys includes setDb?', Object.keys(previewRouter).includes('setDb'));
     console.log('DIAG after app.use Object.keys(previewRouter) count?', Object.keys(previewRouter).length);
 
-    const routeFileIdentity = require('./src/routes/admin/studentImportPreview');
+    const routeFileIdentity = require('../../src/routes/admin/studentImportPreview');
     console.log('DIAG after app.use previewRouter is same object as fresh require?', previewRouter === routeFileIdentity);
     console.log('DIAG after app.use routeFileIdentity.db === testDb?', routeFileIdentity.db === testDb);
     console.log('DIAG after app.use routeFileIdentity.db:', routeFileIdentity.db && typeof routeFileIdentity.db.prepare === 'function' ? routeFileIdentity.db.prepare('SELECT 1 AS n').get() : routeFileIdentity.db);
@@ -101,7 +101,7 @@ const live = new Database('C:/cbt-data/cbt.db', { readonly: true, fileMustExist:
     console.log('DIAG after app.use admin 1 via previewRouter.db:', previewRouter.db && typeof previewRouter.db.prepare === 'function' ? previewRouter.db.prepare('SELECT id, active FROM admin WHERE id = 1').get() : previewRouter.db);
     console.log('DIAG after app.use previewRouter.db.getDb?:', (typeof previewRouter.db === 'object' || typeof previewRouter.db === 'function') ? 'object' : 'undefined-or-null');
     console.log('DIAG after app.use previewRouter.hasOwnProperty setDb?', previewRouter.hasOwnProperty && previewRouter.hasOwnProperty('setDb'));
-    console.log('DIAG after app.use require preview route again, newInstance db after setDb testDb?:', (() => { const r2 = require('./src/routes/admin/studentImportPreview'); try { r2.setDb(testDb); return r2.db === testDb; } catch (e) { return 'err:' + e.message; } })());
+    console.log('DIAG after app.use require preview route again, newInstance db after setDb testDb?:', (() => { const r2 = require('../../src/routes/admin/studentImportPreview'); try { r2.setDb(testDb); return r2.db === testDb; } catch (e) { return 'err:' + e.message; } })());
   console.log('DIAG after app.use previewRouter.getDb? (truthy test)', previewRouter.getDb && typeof previewRouter.getDb);
   console.log('DIAG after app.use previewRouter.hasOwnProperty getDb?', previewRouter.hasOwnProperty && previewRouter.hasOwnProperty('getDb'));
   console.log('DIAG after app.use Object.getOwnPropertyDescriptor(previewRouter, getDb)?', Object.getOwnPropertyDescriptor(previewRouter, 'getDb'));
@@ -211,7 +211,7 @@ const live = new Database('C:/cbt-data/cbt.db', { readonly: true, fileMustExist:
     const persistPreview = await create({ filename: 'persist.csv', source_format: 'csv' });
     const persistId = persistPreview.body && persistPreview.body.preview_id ? persistPreview.body.preview_id : null;
     delete require.cache[require.resolve('./src/routes/admin/studentImportPreview')];
-    const persistedRoute = require('./src/routes/admin/studentImportPreview');
+    const persistedRoute = require('../../src/routes/admin/studentImportPreview');
     persistedRoute.setDb(testDb);
     app.use('/api/admin/students/import', persistedRoute);
     const restartRead = await read(persistId);
@@ -228,7 +228,7 @@ const live = new Database('C:/cbt-data/cbt.db', { readonly: true, fileMustExist:
     const adminBefore = testDb.prepare('SELECT id, username, role, active, full_name, school_name FROM admin WHERE id = 1').get();
     testDb.exec('DROP TABLE IF EXISTS student_import_preview_rows');
     testDb.exec('DROP TABLE IF EXISTS student_import_previews');
-    require('./src/db/previewSchema').ensurePreviewTables(testDb);
+    require('../../src/db/previewSchema').ensurePreviewTables(testDb);
     const adminAfter = testDb.prepare('SELECT id, username, role, active, full_name, school_name FROM admin WHERE id = 1').get();
     console.log('\nROLLBACK admin id=1 preserved:', JSON.stringify(adminBefore) === JSON.stringify(adminAfter));
     console.log('ROLLBACK tables recreated:', testDb.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type='table' AND name='student_import_previews'").get().c === 1);

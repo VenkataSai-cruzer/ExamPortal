@@ -1,8 +1,8 @@
 'use strict';
 require('dotenv').config();
 const Database = require('better-sqlite3');
-const db = require('./src/db/db');
-const previewSchema = require('./src/db/previewSchema');
+const db = require('../../src/db/db');
+const previewSchema = require('../../src/db/previewSchema');
 const path = require('path');
 
 const copyPath = 'E:/CBT_BACKUPS/.m2-2.1-single-6EAtYo/cbt-m2-2.1-single.db';
@@ -28,7 +28,7 @@ console.log('admin 1 active?:', tdb.prepare('SELECT id, active FROM admin WHERE 
 console.log('---');
 console.log('Now testing the preview router with the same rebind...');
 
-const router = require('./src/routes/admin/studentImportPreview');
+const router = require('../../src/routes/admin/studentImportPreview');
 const express = require('express');
 const app = express();
 app.use(express.json());
@@ -37,7 +37,7 @@ console.log('mounted router, router.db?', router.db);
 console.log('router.db === tdb?', router.db === tdb);
 console.log('router.db === db?', router.db === db);
 
-const token = require('./src/middleware/auth').signToken({ id: 1, role: 'admin', active: 1 });
+const token = require('../../src/middleware/auth').signToken({ id: 1, role: 'admin', active: 1 });
 console.log('made token for admin 1, active=1');
 
 const supertest = require('supertest');

@@ -22,11 +22,11 @@ const STAGING_DIR = path.join(TEMP_DIR, 'staging');
 process.env.CBT_IMPORT_STAGING_DIR = STAGING_DIR;
 
 const SCHEMA_PATH = path.join(__dirname, 'src', 'db', 'schema.sql');
-const { ensurePreviewTables } = require('./src/db/previewSchema');
-const { extractTable, MAX_ROWS, MAX_HEADERS } = require('./src/services/studentImportExtract');
-const { sweepImportStaging } = require('./src/services/importStaging');
-const auth = require('./src/middleware/auth');
-const router = require('./src/routes/admin/studentImportPreview');
+const { ensurePreviewTables } = require('../../src/db/previewSchema');
+const { extractTable, MAX_ROWS, MAX_HEADERS } = require('../../src/services/studentImportExtract');
+const { sweepImportStaging } = require('../../src/services/importStaging');
+const auth = require('../../src/middleware/auth');
+const router = require('../../src/routes/admin/studentImportPreview');
 
 const results = [];
 const record = (status, id, name, detail) => {
@@ -338,7 +338,7 @@ async function main() {
   });
 
   await check('LIM-3', 'row/column caps abort parsing early', async () => {
-    const { parseDelimited } = require('./src/services/studentImportExtract');
+    const { parseDelimited } = require('../../src/services/studentImportExtract');
     const manyColumns = `${Array.from({ length: MAX_HEADERS + 1 }, (_, i) => `h${i}`).join(',')}\n`;
     try {
       parseDelimited(manyColumns);
@@ -479,7 +479,7 @@ async function main() {
       .set(H(tokenA))
       .send({ columns: [{ ordinal: 2, destination_field: 'other_name' }] });
     delete require.cache[require.resolve('./src/routes/admin/studentImportPreview')];
-    const freshRouter = require('./src/routes/admin/studentImportPreview');
+    const freshRouter = require('../../src/routes/admin/studentImportPreview');
     freshRouter.setDb(plain.db);
     const app = express();
     app.use(express.json());

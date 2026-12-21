@@ -3,7 +3,7 @@ const Database = require('better-sqlite3');
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
-const { ensurePreviewTables, addColumnIfMissing, dropColumnIfPresent } = require('./src/db/previewSchema');
+const { ensurePreviewTables, addColumnIfMissing, dropColumnIfPresent } = require('../../src/db/previewSchema');
 
 const livePath = 'C:/cbt-data/cbt.db';
 const tmpDir = fs.mkdtempSync('E:/CBT_BACKUPS/.m2-2.1-preview-');

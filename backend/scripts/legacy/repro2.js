@@ -1,7 +1,7 @@
 // Standalone repro #2: determine whether p.setDb(fakeDb) mutates p.db.
 'use strict';
 process.env.JWT_SECRET = 'repro-secret-for-minimum-length-check-is-long-enough-1234567890';
-const p = require('./src/routes/admin/studentImportPreview');
+const p = require('../../src/routes/admin/studentImportPreview');
 console.log('RO2 p.db before setDb:', p.db);
 const fakeDb = { prepare: () => ({ get: () => ({ n: 1 }) }) };
 const r1 = p.setDb(fakeDb);

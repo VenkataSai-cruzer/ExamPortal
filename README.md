@@ -1,13 +1,13 @@
 # CBT Examination System
 
-A complete **offline, LAN-based Computer-Based Testing system** for schools. Built with Node.js/Express, SQLite, React/TypeScript, and Electron. No internet, no cloud services, no external APIs — everything runs on a local computer or local network.
+A complete **offline, LAN-based Computer-Based Testing system** for schools. Built with Node.js/Express, SQLite, React/TypeScript, and Electron. Everything runs on a local computer or local network — no internet or cloud services required. (One optional feature, AI question generation via OpenAI, is online and only activates if an API key is configured.)
 
 ---
 
 ## How it works
 
 - **One computer is the Server** (the administrator's PC). It runs the backend and holds the SQLite database.
-- **Every other computer/phone on the same Wi-Fi/Ethernet network is a Client.** Students just open a web browser and type in the server's local IP address (e.g. `http://192.168.1.100:3000`) — no installation needed on student machines.
+- **Student lab computers run the locked Electron kiosk client**, which connects to the server over the LAN and keeps students in a single full-screen exam window. Staff/admin use a normal web browser.
 - The server automatically detects and displays its LAN IP address on the Admin Dashboard, so you always know what to share with students.
 - Nothing requires internet access, at any point, ever.
 
@@ -50,18 +50,22 @@ cbt-system/
 
 ## Quick start (development)
 
-You need [Node.js](https://nodejs.org) 18+ installed on the server computer.
+You need [Node.js](https://nodejs.org) 22+ installed on the server computer (see `.nvmrc`).
 
 ```bash
-# 1. Install dependencies for every part of the project
+# 1. Configure the backend (required secrets)
+cp backend/.env.example backend/.env
+#    then edit backend/.env: set JWT_SECRET and CBT_ADMIN_PASSWORD
+
+# 2. Install dependencies for every part of the project
 npm run install:all
 
-# 2. Start the backend (Terminal 1)
+# 3. Start the backend (Terminal 1)
 npm run dev:backend
 # → Server running at http://localhost:3000
-#   First run auto-creates the database and prints a default admin login.
+#   First run auto-creates the database and the admin account from backend/.env.
 
-# 3. Start the frontend dev server (Terminal 2)
+# 4. Start the frontend dev server (Terminal 2)
 npm run dev:frontend
 # → Open http://localhost:5173 in your browser
 ```
@@ -90,7 +94,7 @@ This builds the React frontend into static files and starts the backend, which s
 
 1. On the **administrator's computer**, open `http://localhost:3000` and log in as admin.
 2. Connect all student computers to the **same Wi-Fi router or switch** (router does not need internet — just a working local network).
-3. On each **student computer**, open a browser and go to the **Network** address shown above (e.g. `http://192.168.1.100:3000`).
+3. On each **student computer**, the installed kiosk client connects to the server (configure the server address once in the kiosk setup screen).
 4. Students log in with their **Admission Number** and **Surname** (their password).
 
 The Admin Dashboard shows the live count of connected devices in real time.
@@ -132,7 +136,7 @@ This produces an installer in `dist-electron-student/` (built with `electron-bui
 - Answers auto-save as you go — safe to survive an accidental refresh (resume support)
 - Auto-submit when time expires
 - Copy/paste disabled, tab-switching detected and logged, fullscreen exam mode
-- Immediate results: score, percentage, pass/fail, correct/wrong breakdown
+- Results are hidden by default until the teacher publishes them (so early finishers cannot share answers); score, percentage, pass/fail and correct/wrong breakdown are then available
 
 **Networking**
 - Server auto-detects and displays its LAN IP address
@@ -172,3 +176,20 @@ Both Excel (`.xlsx`) and CSV files are accepted from the Import buttons in the S
 ## Documentation
 
 See the `docs/` directory: `docs/README.md`, `docs/PROJECT_STATUS.md`, `docs/ARCHITECTURE.md`, `docs/INSTALLATION_GUIDE.md`.
+
+
+## Development
+
+```bash
+# Backend tests (full suite)
+cd backend && npm test
+
+# Frontend production builds (admin + student kiosk bundle)
+cd frontend && npm run build && npm run build:student
+node ../scripts/check-student-bundle.js
+```
+
+CI (`.github/workflows/ci.yml`) runs the backend test suite and both
+frontend builds on every push and pull request. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute and
+[SECURITY.md](SECURITY.md) for reporting security issues.

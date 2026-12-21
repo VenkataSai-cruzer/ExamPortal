@@ -7,7 +7,40 @@ const { logActivity } = require('../utils/activityLog');
 const { encrypt, decrypt } = require('../utils/cctvCrypto');
 
 const router = express.Router();
+const { ingestCctvEvent } = require('../utils/cctvEvents');
+
+// AI detection webhook: Frigate/MQTT bridges or any detector can POST
+// { camera, label, score, id } here. Guarded by a shared secret header;
+// disabled unless CBT_CCTV_WEBHOOK_SECRET is set.
+router.post('/events/webhook', (req, res) => {
+  const secret = process.env.CBT_CCTV_WEBHOOK_SECRET;
+  if (!secret) return res.status(404).json({ error: 'Webhook not enabled.' });
+  if (req.get('x-cctv-secret') !== secret) return res.status(403).json({ error: 'Invalid secret.' });
+  const body = req.body || {};
+  // Accept both our shape and Frigate MQTT event shape ({ after: {...} }).
+  const ev = body.after || body;
+  const result = ingestCctvEvent({
+    source: body.source || 'webhook',
+    externalId: ev.id || null,
+    camera: ev.camera,
+    label: ev.label,
+    score: ev.top_score ?? ev.score ?? null,
+    io: req.app.get('io'),
+  });
+  if (!result.ok) return res.status(400).json({ error: result.reason });
+  res.json({ ok: true, duplicate: !!result.duplicate, id: result.id });
+});
+
 router.use(requireAdmin);
+
+// Recent AI detection events (person / cell phone) for the CCTV page.
+router.get('/events', (req, res) => {
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+  const events = db.prepare(
+    'SELECT * FROM cctv_events ORDER BY id DESC LIMIT ?'
+  ).all(limit);
+  res.json({ events, frigateConfigured: !!process.env.CBT_FRIGATE_URL });
+});
 
 const ALLOWED_PROTOCOLS = ['mjpeg', 'snapshot', 'hls', 'webrtc', 'rtsp', 'onvif'];
 

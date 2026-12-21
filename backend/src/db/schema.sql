@@ -219,6 +219,20 @@ CREATE TABLE IF NOT EXISTS cctv_cameras (
   updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- AI detection events from the CCTV sidecar (Frigate): person / cell phone.
+CREATE TABLE IF NOT EXISTS cctv_events (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  source        TEXT NOT NULL DEFAULT 'frigate',
+  external_id   TEXT,
+  camera        TEXT,
+  label         TEXT NOT NULL,
+  score         REAL,
+  exam_id       INTEGER REFERENCES exams(id) ON DELETE SET NULL,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(source, external_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cctv_events_created ON cctv_events(created_at);
+
 -- ---------------------------------------------------------
 -- Digital Certificates
 -- ---------------------------------------------------------

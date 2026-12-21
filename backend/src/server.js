@@ -289,6 +289,8 @@ try {
 } catch (e) { console.error('Release scheduler start failed:', e.message); }
 
 const { startDiscoveryResponder } = require('./utils/discovery');
+const { startFrigatePoller } = require('./utils/frigatePoller');
+startFrigatePoller(app);
 startDiscoveryResponder({ protocol: PROTOCOL, port: PORT });
 
 server.listen(PORT, '0.0.0.0', () => {

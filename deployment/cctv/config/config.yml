@@ -1,0 +1,99 @@
+# Frigate configuration for the ExamPortal lab: 2 cameras.
+# Replace the RTSP URLs with your cameras' addresses.
+# Common RTSP paths:
+#   Hikvision: rtsp://admin:{FRIGATE_RTSP_PASSWORD}@192.168.1.64:554/Streaming/Channels/101 (main) /102 (sub)
+#   Dahua/CP Plus: rtsp://admin:{FRIGATE_RTSP_PASSWORD}@192.168.1.64:554/cam/realmonitor?channel=1&subtype=0 (main) subtype=1 (sub)
+#   TP-Link Tapo: rtsp://user:{FRIGATE_RTSP_PASSWORD}@192.168.1.64:554/stream1 (main) /stream2 (sub)
+# Use the low-resolution substream for detection (cheap) and the main
+# stream for recording/live view.
+
+mqtt:
+  enabled: true
+  host: mosquitto
+  port: 1883
+
+# CPU detector by default. For 2 cameras at 5 fps this works on a modern
+# lab server CPU, but a Google Coral USB TPU or Intel iGPU (OpenVINO) is
+# strongly recommended — see README.md in this folder.
+detectors:
+  cpu1:
+    type: cpu
+    num_threads: 3
+
+go2rtc:
+  streams:
+    lab_cam_1:
+      - rtsp://admin:{FRIGATE_RTSP_PASSWORD}@192.168.1.64:554/Streaming/Channels/101
+    lab_cam_1_sub:
+      - rtsp://admin:{FRIGATE_RTSP_PASSWORD}@192.168.1.64:554/Streaming/Channels/102
+    lab_cam_2:
+      - rtsp://admin:{FRIGATE_RTSP_PASSWORD}@192.168.1.65:554/Streaming/Channels/101
+    lab_cam_2_sub:
+      - rtsp://admin:{FRIGATE_RTSP_PASSWORD}@192.168.1.65:554/Streaming/Channels/102
+
+cameras:
+  lab_cam_1:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/lab_cam_1
+          input_args: preset-rtsp-restream
+          roles: [record]
+        - path: rtsp://127.0.0.1:8554/lab_cam_1_sub
+          input_args: preset-rtsp-restream
+          roles: [detect]
+    detect:
+      enabled: true
+      width: 640
+      height: 480
+      fps: 5
+    objects:
+      track:
+        - person
+        - cell phone
+      filters:
+        person:
+          threshold: 0.7
+        cell phone:
+          threshold: 0.6
+    record:
+      enabled: true
+      retain:
+        days: 7
+        mode: active_objects
+    snapshots:
+      enabled: true
+      retain:
+        default: 7
+
+  lab_cam_2:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/lab_cam_2
+          input_args: preset-rtsp-restream
+          roles: [record]
+        - path: rtsp://127.0.0.1:8554/lab_cam_2_sub
+          input_args: preset-rtsp-restream
+          roles: [detect]
+    detect:
+      enabled: true
+      width: 640
+      height: 480
+      fps: 5
+    objects:
+      track:
+        - person
+        - cell phone
+      filters:
+        person:
+          threshold: 0.7
+        cell phone:
+          threshold: 0.6
+    record:
+      enabled: true
+      retain:
+        days: 7
+        mode: active_objects
+    snapshots:
+      enabled: true
+      retain:
+        default: 7

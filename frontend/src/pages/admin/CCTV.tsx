@@ -35,6 +35,19 @@ export default function CCTV() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [testingId, setTestingId] = useState<number | null>(null);
   const [testResult, setTestResult] = useState<Record<number, string>>({});
+  const [aiEvents, setAiEvents] = useState<any[]>([]);
+  const [frigateConfigured, setFrigateConfigured] = useState(false);
+
+  useEffect(() => {
+    const loadEvents = () => {
+      api.get('/cctv/events?limit=30')
+        .then((res) => { setAiEvents(res.data.events || []); setFrigateConfigured(!!res.data.frigateConfigured); })
+        .catch(() => {});
+    };
+    loadEvents();
+    const t = setInterval(loadEvents, 5000);
+    return () => clearInterval(t);
+  }, []);
 
   const load = () => {
     setLoading(true);
@@ -146,6 +159,35 @@ export default function CCTV() {
           <p className="page-subtitle">Staff-only examination hall camera feeds (LAN).</p>
         </div>
         <button className="btn-primary" onClick={openAdd}>Add Camera</button>
+      </div>
+
+      <div className="card p-4">
+        <div className="flex items-center justify-between mb-2">
+          <div className="font-semibold text-slate-900">AI Detection Alerts</div>
+          <span className={`badge ${frigateConfigured ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+            {frigateConfigured ? 'Frigate connected' : 'Frigate not configured'}
+          </span>
+        </div>
+        {!frigateConfigured && (
+          <p className="text-xs text-slate-500 mb-2">
+            Run the Frigate sidecar (deployment/cctv) and set CBT_FRIGATE_URL to detect people and cell phones on the lab cameras.
+          </p>
+        )}
+        {aiEvents.length === 0 ? (
+          <div className="text-sm text-slate-400">No detections yet.</div>
+        ) : (
+          <ul className="divide-y divide-slate-100 max-h-56 overflow-auto">
+            {aiEvents.map((ev) => (
+              <li key={ev.id} className="py-2 flex items-center justify-between text-sm">
+                <span className={ev.label === 'cell phone' ? 'text-red-600 font-medium' : 'text-slate-700'}>
+                  {ev.label === 'cell phone' ? '📱 Cell phone' : ev.label} · {ev.camera || 'camera'}
+                  {ev.score != null ? ` · ${Math.round(ev.score * 100)}%` : ''}
+                </span>
+                <span className="text-xs text-slate-400">{new Date(ev.created_at.replace(' ', 'T') + 'Z').toLocaleTimeString()}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="grid lg:grid-cols-[320px_1fr] gap-5">

@@ -1,0 +1,50 @@
+# ExamPortal AI CCTV sidecar — Frigate NVR + Mosquitto, for a lab with
+# 2 IP cameras connected to the exam server's network.
+#
+#   cd deployment/cctv
+#   # edit config/config.yml with your two cameras' RTSP URLs
+#   docker compose up -d
+#
+# Then in backend/.env set:  CBT_FRIGATE_URL=http://127.0.0.1:5000
+# and restart the ExamPortal server. Detection events (person / cell
+# phone) will appear in Live Monitoring and on the CCTV page.
+#
+# Frigate is open source (MIT) and runs 100% locally — no footage leaves
+# the lab. It bundles go2rtc for low-latency live view in the browser.
+services:
+  frigate:
+    container_name: examportal-frigate
+    image: ghcr.io/blakeblackshear/frigate:stable
+    restart: unless-stopped
+    privileged: true # required for hardware acceleration device access
+    shm_size: "256mb"
+    devices:
+      # Intel iGPU (OpenVINO) — remove if your server has no Intel GPU.
+      # - /dev/dri/renderD128:/dev/dri/renderD128
+      # Google Coral USB TPU — uncomment if you have one (best option).
+      # - /dev/bus/usb:/dev/bus/usb
+      []
+    volumes:
+      - ./config:/config
+      - ./storage:/media/frigate
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 1000000000
+    ports:
+      - "5000:5000"   # Frigate API/UI (keep on LAN only)
+      - "8554:8554"   # RTSP restream (go2rtc)
+      - "8555:8555/tcp" # WebRTC
+      - "8555:8555/udp"
+    environment:
+      # Camera password referenced as {FRIGATE_RTSP_PASSWORD} in config.
+      FRIGATE_RTSP_PASSWORD: "change-me"
+
+  mosquitto:
+    container_name: examportal-mosquitto
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro

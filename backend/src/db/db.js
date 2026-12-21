@@ -87,6 +87,13 @@ addColumnIfMissing('attempt_answers', 'locked', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('certificates', 'signature', 'TEXT');
 addColumnIfMissing('certificates', 'signed_payload', 'TEXT');
 addColumnIfMissing('certificates', 'signing_key_id', 'TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS cctv_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL DEFAULT 'frigate',
+  external_id TEXT, camera TEXT, label TEXT NOT NULL, score REAL,
+  exam_id INTEGER REFERENCES exams(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(source, external_id))`);
 addColumnIfMissing('admin', 'role', "TEXT NOT NULL DEFAULT 'admin'");
 addColumnIfMissing('admin', 'active', 'INTEGER NOT NULL DEFAULT 1');
 

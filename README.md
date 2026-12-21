@@ -189,6 +189,13 @@ screen and in Live Monitoring, and the highest level reached is recorded
 on the attempt. Tag questions with easy/medium/hard difficulty and include
 a pool larger than the question count so each level has spares.
 
+## AI CCTV (2 lab cameras)
+
+Frigate (open-source, local AI) runs as a sidecar on the exam server and
+detects people and cell phones on the lab cameras; alerts appear in Live
+Monitoring, projector mode and the CCTV page. Setup for a 2-camera lab is
+in [deployment/cctv/README.md](deployment/cctv/README.md).
+
 ## Signed certificates
 
 Every certificate is digitally signed (Ed25519) over its key fields —

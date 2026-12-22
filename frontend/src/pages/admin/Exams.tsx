@@ -131,8 +131,8 @@ export default function Exams() {
         await api.post(`/exams/${exam.id}/unpublish`);
         showToast('Exam hidden from students.');
       } else {
-        await api.post(`/exams/${exam.id}/publish`);
-        showToast('Exam published! Students can now see it (waiting for you to start).');
+        const res = await api.post(`/exams/${exam.id}/publish`);
+        showToast(res.data.message || 'Exam published. Kiosk mode opened on student systems.');
       }
       loadExams();
     } catch (err) {
@@ -171,7 +171,7 @@ export default function Exams() {
         {loading ? (
           <SkeletonRows rows={3} />
         ) : exams.length === 0 ? (
-          <EmptyState title="No exams yet" description="Create your first exam, publish it, then release it to the lab PCs." />
+          <EmptyState title="No exams yet" description="Create your first exam and publish it — kiosk mode opens on all student systems automatically." />
         ) : (
           exams.map((exam) => (
             <div key={exam.id} className="card p-5 flex flex-wrap items-center gap-4 justify-between">

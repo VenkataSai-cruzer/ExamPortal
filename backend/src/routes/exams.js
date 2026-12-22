@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
+const { autoLaunchKiosks } = require('../utils/kioskLaunch');
 const { sanitizeText } = require('../utils/sanitize');
 
 const router = express.Router();
@@ -279,11 +280,35 @@ router.post('/:id/publish', (req, res) => {
     });
   }
 
+  // Publish is the single go-live action: publish + release + open
+  // kiosk mode directly on all student systems.
   db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_published = 1, published_at = datetime('now') WHERE id = ?`).run(req.params.id);
+    db.prepare(
+      `UPDATE exams SET is_published = 1, published_at = datetime('now'),
+       is_released = 1, released_at = datetime('now') WHERE id = ?`
+    ).run(req.params.id);
   })();
   logActivity('admin', 'EXAM_PUBLISHED', `${exam.title} (ID ${req.params.id})`, req.ip);
-  res.json({ message: 'Exam published. Students can now see it (waiting for teacher to start).' });
+
+  let kioskLaunch = { launched: 0 };
+  try {
+    const io = req.app.get('io');
+    if (io) io.to('students').emit('exam:released', { examId: exam.id, title: exam.title });
+    kioskLaunch = autoLaunchKiosks({
+      exam, io,
+      serverUrl: `${req.protocol}://${req.get('host')}`,
+      actorId: req.admin.id, ip: req.ip,
+    });
+  } catch (err) {
+    console.error('Kiosk auto-launch failed:', err);
+    kioskLaunch = { launched: 0, reason: 'Auto-launch failed; use Kiosks -> Start.' };
+  }
+  res.json({
+    message: kioskLaunch.launched
+      ? `Exam published. Kiosk mode opened on ${kioskLaunch.launched} student system(s).`
+      : `Exam published. ${kioskLaunch.reason || 'No student systems were opened yet.'}`,
+    kioskLaunch,
+  });
 });
 
 // Release (start) an exam: makes it available for students to begin. Server-authoritative.
@@ -291,7 +316,7 @@ router.post('/:id/release', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!exam.is_published) return res.status(400).json({ error: 'Publish the exam before releasing it.' });
-  if (exam.is_released) return res.status(400).json({ error: 'Exam has already been released.' });
+  if (exam.is_released) return res.json({ message: 'Exam already released. Students can begin.' });
 
   db.transaction(() => {
     db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now') WHERE id = ?`).run(req.params.id);

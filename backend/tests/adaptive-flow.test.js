@@ -1,3 +1,4 @@
+const testSpawnEnv = require('./helpers/spawnEnv');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const axios = require('axios');
@@ -19,7 +20,7 @@ before(async () => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true });
   serverProc = spawn('node', ['src/server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, CBT_DATA_DIR: DATA_DIR, PORT: String(PORT), CBT_ADMIN_PASSWORD: 'admin123', CBT_DISCOVERY: '0' },
+    env: { ...testSpawnEnv(), CBT_DATA_DIR: DATA_DIR, PORT: String(PORT), CBT_ADMIN_PASSWORD: 'admin123', CBT_DISCOVERY: '0' },
     stdio: 'ignore',
   });
   for (let i = 0; i < 40; i++) {
@@ -44,12 +45,15 @@ before(async () => {
   }, { headers: adminHeaders });
   const students = (await axios.get(`${BASE}/api/students`, { headers: adminHeaders })).data.students;
   student = students.find((s) => s.admission_number === 'ADAPT001');
+  // Kiosk-only accounts have no password until an admin resets one.
+  const rp = await axios.post(`${BASE}/api/students/${student.id}/reset-password`, {}, { headers: adminHeaders });
+  const tempPassword = rp.data.temporaryPassword;
   const login = await axios.post(`${BASE}/api/auth/student/login`, {
-    admissionNumber: student.admission_number, password: sr.data.temporaryPassword,
+    admissionNumber: student.admission_number, password: tempPassword,
   });
   studentPassword = 'student-pass-123';
   await axios.post(`${BASE}/api/auth/student/change-password`,
-    { currentPassword: sr.data.temporaryPassword, newPassword: studentPassword },
+    { currentPassword: tempPassword, newPassword: studentPassword },
     { headers: { Authorization: `Bearer ${login.data.token}` } });
 
   const er = await axios.post(`${BASE}/api/exams`, {

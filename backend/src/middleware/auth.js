@@ -138,6 +138,12 @@ function requireStudent(req, res, next) {
 
     // Forced first-login password change is enforced here, not just in the UI:
     // until it is done, only change-password/logout/me are reachable.
+    if (Number(student.password_reset) === 1) {
+      const lastSegment = String(req.path || '').split('/').filter(Boolean).pop() || '';
+      if (!['change-password', 'logout', 'me', 'profile'].includes(lastSegment)) {
+        return res.status(403).json({ error: 'You must change your password before continuing.' });
+      }
+    }
     req.student = decoded;
     next();
   } catch (err) {

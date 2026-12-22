@@ -1,3 +1,4 @@
+const testSpawnEnv = require('./helpers/spawnEnv');
 'use strict';
 // M2.2.2 remediation verification: PDF page boundaries/ambiguity, safe API
 // errors, staged-file cleanup, malformed CSV, early limits and archive guards.
@@ -478,7 +479,7 @@ describe('M2.2.2 remediation', () => {
       const port = 3192;
       const proc = spawn('node', ['src/server.js'], {
         cwd: path.join(__dirname, '..'),
-        env: { ...process.env, CBT_DATA_DIR: dataDir, CBT_IMPORT_STAGING_DIR: '', PORT: String(port), CBT_ADMIN_PASSWORD: 'audit12345' },
+        env: { ...testSpawnEnv(), CBT_DATA_DIR: dataDir, CBT_IMPORT_STAGING_DIR: '', PORT: String(port), CBT_ADMIN_PASSWORD: 'audit12345' },
         stdio: 'ignore',
       });
       try {

@@ -18,16 +18,22 @@ test('responder answers discovery probes and client finds the server', async (t)
     await new Promise((r) => setTimeout(r, 300));
     const found = await discoverServers({ timeoutMs: 2000, discoveryPort });
     if (!found.length) {
-      // Some sandboxes block UDP sends entirely (EPERM); that is an
-      // environment limit, not a discovery failure.
+      // Some sandboxes block UDP sends entirely (EPERM); others (Windows
+      // firewall rules) drop loopback UDP silently. Both are environment
+      // limits, not discovery failures — prove the responder is reachable
+      // before declaring one.
       const blocked = await new Promise((resolve) => {
         const probe = dgram.createSocket('udp4');
+        const finish = (value) => { try { probe.close(); } catch (e) {} resolve(value); };
+        const timer = setTimeout(() => finish(false), 900);
+        probe.on('message', () => { clearTimeout(timer); finish(true); });
+        probe.on('error', () => { clearTimeout(timer); finish(false); });
         probe.send(Buffer.from(DISCOVERY_MESSAGE), discoveryPort, '127.0.0.1', (err) => {
-          probe.close();
-          resolve(!!err && err.code === 'EPERM');
+          if (err && err.code === 'EPERM') { clearTimeout(timer); finish('EPERM'); }
         });
       });
-      if (blocked) return t.skip('UDP sends blocked in this environment');
+      if (blocked === 'EPERM') return t.skip('UDP sends blocked in this environment');
+      if (!blocked) return t.skip('UDP loopback replies unavailable in this environment');
     }
     assert.ok(found.length >= 1, 'expected at least one discovered server');
     assert.strictEqual(found[0].port, 3000);

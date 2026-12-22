@@ -1,3 +1,4 @@
+const testSpawnEnv = require('./helpers/spawnEnv');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const axios = require('axios');
@@ -31,7 +32,7 @@ before(async () => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true });
   serverProc = spawn('node', ['src/server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, CBT_DATA_DIR: DATA_DIR, PORT: String(PORT), CBT_ADMIN_PASSWORD: 'admin123' },
+    env: { ...testSpawnEnv(), CBT_DATA_DIR: DATA_DIR, PORT: String(PORT), CBT_ADMIN_PASSWORD: 'admin123' },
     stdio: 'ignore',
   });
   for (let i = 0; i < 40; i++) {
@@ -54,12 +55,15 @@ before(async () => {
   const sr = await axios.post(`${BASE}/api/students`, { admission_number: 'T001', surname: 'Test', first_name: 'Student', class_id: classId }, { headers: adminHeaders });
   const students = (await axios.get(`${BASE}/api/students`, { headers: adminHeaders })).data.students;
   student = students.find((s) => s.admission_number === 'T001');
-  tempPassword = await completeForcedPasswordChange(student.admission_number, sr.data.temporaryPassword);
+  // Kiosk-only accounts get a real password through the admin reset endpoint.
+  const rp1 = (await axios.post(`${BASE}/api/students/${student.id}/reset-password`, {}, { headers: adminHeaders })).data;
+  tempPassword = await completeForcedPasswordChange(student.admission_number, rp1.temporaryPassword);
 
   const sr2 = await axios.post(`${BASE}/api/students`, { admission_number: 'T002', surname: 'Test2', first_name: 'Student2', class_id: classId }, { headers: adminHeaders });
   const students2 = (await axios.get(`${BASE}/api/students`, { headers: adminHeaders })).data.students;
   student2 = students2.find((s) => s.admission_number === 'T002');
-  tempPassword2 = await completeForcedPasswordChange(student2.admission_number, sr2.data.temporaryPassword);
+  const rp2 = (await axios.post(`${BASE}/api/students/${student2.id}/reset-password`, {}, { headers: adminHeaders })).data;
+  tempPassword2 = await completeForcedPasswordChange(student2.admission_number, rp2.temporaryPassword);
 
   const er = await axios.post(`${BASE}/api/exams`, {
     title: 'Exam', subject_id: subjectId, class_id: classId,

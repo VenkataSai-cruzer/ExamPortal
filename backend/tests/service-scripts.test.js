@@ -12,6 +12,9 @@ process.env.CBT_ADMIN_PASSWORD = 'admin123';
 process.env.JWT_SECRET = 'x'.repeat(40);
 process.env.CBT_SERVICE_STATE = path.join(DATA_DIR, 'cbt-server-service.json');
 process.env.CBT_SERVICE_LOG = path.join(DATA_DIR, 'cbt-server-service.log');
+// The operator's backend/.env may enable TLS; these tests health-check
+// over plain HTTP, so pin TLS off for every server this suite spawns.
+process.env.CBT_TLS = '0';
 
 const ROOT = path.join(__dirname, '..', '..');
 const SERVICE_PATH = path.join(ROOT, 'deployment', 'scripts', 'cbt-server-service.js');

@@ -170,6 +170,22 @@ router.post('/plans/:id/regenerate', (req, res) => {
   res.json({ message: 'Plan regenerated.' });
 });
 
+// Delete a draft plan (locked plans keep history for audits)
+router.delete('/plans/:id', (req, res) => {
+  const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(req.params.id);
+  if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+  if (plan.status !== 'draft') {
+    return res.status(400).json({ error: 'Only draft plans can be deleted. Locked plans are kept as exam history.' });
+  }
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM seating_assignments WHERE plan_id = ?').run(plan.id);
+    db.prepare('DELETE FROM seating_plans WHERE id = ?').run(plan.id);
+  });
+  tx();
+  logActivity('admin', 'SEATING_PLAN_DELETED', `plan=${plan.id} exam=${plan.exam_id}`, req.ip);
+  res.json({ message: 'Plan deleted.' });
+});
+
 // Lock a plan
 router.post('/plans/:id/lock', (req, res) => {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(req.params.id);

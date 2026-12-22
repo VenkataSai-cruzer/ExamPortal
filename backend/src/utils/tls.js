@@ -7,7 +7,10 @@ const fs = require('fs');
 //   CBT_TLS_KEY_FILE=/path/to/key.pem
 // Generate a local certificate with: node scripts/generate-lan-cert.js
 // (or use mkcert so lab machines trust it without warnings).
+// CBT_TLS=0 forces TLS off even when cert files are configured — used by
+// the test harness so spawned servers always speak plain HTTP.
 function loadTlsOptions(env = process.env) {
+  if (env.CBT_TLS === '0') return null;
   const certFile = env.CBT_TLS_CERT_FILE;
   const keyFile = env.CBT_TLS_KEY_FILE;
   if (!certFile && !keyFile) return null;

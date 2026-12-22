@@ -1,3 +1,4 @@
+const testSpawnEnv = require('./helpers/spawnEnv');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const axios = require('axios');
@@ -33,7 +34,7 @@ before(async () => {
   serverProc = spawn('node', ['src/server.js'], {
     cwd: path.join(__dirname, '..'),
     env: {
-      ...process.env,
+      ...testSpawnEnv(),
       CBT_DATA_DIR: DATA_DIR,
       PORT: String(PORT),
       CBT_ADMIN_PASSWORD: 'admin12345',
@@ -98,7 +99,8 @@ test('forced student password change is enforced server-side', async () => {
   const sr = await axios.post(`${BASE}/api/students`, {
     admission_number: 'RBAC001', surname: 'Test', first_name: 'Student', class_id: classId,
   }, { headers: adminHeaders });
-  const tempPassword = sr.data.temporaryPassword;
+  // Kiosk-only accounts get a real password through the admin reset endpoint.
+  const tempPassword = (await axios.post(`${BASE}/api/students/${sr.data.id}/reset-password`, {}, { headers: adminHeaders })).data.temporaryPassword;
   assert.ok(tempPassword);
 
   const login = await axios.post(`${BASE}/api/auth/student/login`, {

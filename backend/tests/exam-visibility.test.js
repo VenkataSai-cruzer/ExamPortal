@@ -1,3 +1,4 @@
+const testSpawnEnv = require('./helpers/spawnEnv');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const axios = require('axios');
@@ -34,7 +35,7 @@ before(async () => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true });
   serverProc = spawn('node', ['src/server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, CBT_DATA_DIR: DATA_DIR, PORT: String(PORT), CBT_ADMIN_PASSWORD: 'admin123' },
+    env: { ...testSpawnEnv(), CBT_DATA_DIR: DATA_DIR, PORT: String(PORT), CBT_ADMIN_PASSWORD: 'admin123' },
     stdio: 'ignore',
   });
   for (let i = 0; i < 40; i++) {
@@ -60,7 +61,9 @@ before(async () => {
   const students = (await axios.get(`${BASE}/api/students`, { headers: H })).data.students;
   const student = students.find((s) => s.admission_number === 'VIS001');
   studentId = student.id;
-  studentPassword = await completeForcedPasswordChange('VIS001', sr.data.temporaryPassword);
+  // Kiosk-only accounts get a real password through the admin reset endpoint.
+  const rp1 = (await axios.post(`${BASE}/api/students/${studentId}/reset-password`, {}, { headers: H })).data;
+  studentPassword = await completeForcedPasswordChange('VIS001', rp1.temporaryPassword);
 
   const sr2 = await axios.post(`${BASE}/api/students`, {
     admission_number: 'VIS002', surname: 'Other', first_name: 'Student', class_id: otherClassId,
@@ -68,7 +71,8 @@ before(async () => {
   const students2 = (await axios.get(`${BASE}/api/students`, { headers: H })).data.students;
   const other = students2.find((s) => s.admission_number === 'VIS002');
   otherStudentId = other.id;
-  otherStudentPassword = await completeForcedPasswordChange('VIS002', sr2.data.temporaryPassword);
+  const rp2 = (await axios.post(`${BASE}/api/students/${otherStudentId}/reset-password`, {}, { headers: H })).data;
+  otherStudentPassword = await completeForcedPasswordChange('VIS002', rp2.temporaryPassword);
 
   const er = await axios.post(`${BASE}/api/exams`, {
     title: 'Visibility Exam', subject_id: subjectId, class_id: classId,
@@ -200,4 +204,17 @@ test('student from another class cannot see or enter a class-scoped exam via ses
   const avail = await axios.get(`${BASE}/api/exam-session/available`, { headers: Hs });
   const ids = avail.data.exams.map((e) => e.id);
   assert.ok(ids.includes(examId));
+});
+
+test('draft seating plan can be deleted; locked plan is kept as history', async () => {
+  const statusOf = (p) => p.then((r) => r.status).catch((e) => e.response ? e.response.status : 0);
+  const draft = await axios.post(`${BASE}/api/admin/seating/plans`, {
+    exam_id: examId, mode: 'normal', student_ids: [studentId], device_ids: [deviceA],
+    assignments: [{ studentId, deviceId: deviceA }],
+  }, { headers: H });
+  const draftId = draft.data.planId;
+  assert.strictEqual(await statusOf(axios.delete(`${BASE}/api/admin/seating/plans/${draftId}`, { headers: H })), 200);
+  assert.strictEqual(await statusOf(axios.get(`${BASE}/api/admin/seating/plans/${draftId}`, { headers: H })), 404);
+  // The locked plan backing the running exam must not be deletable.
+  assert.strictEqual(await statusOf(axios.delete(`${BASE}/api/admin/seating/plans/${planId}`, { headers: H })), 400);
 });

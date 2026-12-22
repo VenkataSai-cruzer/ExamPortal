@@ -1,3 +1,4 @@
+const testSpawnEnv = require('./helpers/spawnEnv');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const axios = require('axios');
@@ -25,7 +26,7 @@ before(async () => {
   serverProc = spawn('node', ['src/server.js'], {
     cwd: path.join(__dirname, '..'),
     env: {
-      ...process.env, CBT_DATA_DIR: DATA_DIR, PORT: String(PORT),
+      ...testSpawnEnv(), CBT_DATA_DIR: DATA_DIR, PORT: String(PORT),
       CBT_ADMIN_PASSWORD: 'admin123', CBT_DISCOVERY: '0',
       CBT_CCTV_WEBHOOK_SECRET: 'e2e-secret',
     },
@@ -76,6 +77,8 @@ test('complete exam flow, one connected journey', async () => {
   }, { headers: teacher });
   const students = (await axios.get(`${BASE}/api/students`, { headers: teacher })).data.students;
   const student = students.find((s) => s.admission_number === 'E2E001');
+  // Kiosk-only accounts get a real password through the admin reset endpoint.
+  const studentTempPassword = (await axios.post(`${BASE}/api/students/${student.id}/reset-password`, {}, { headers: admin })).data.temporaryPassword;
   const questionIds = [];
   for (let i = 0; i < 4; i++) {
     const q = await axios.post(`${BASE}/api/questions`, {
@@ -120,13 +123,13 @@ test('complete exam flow, one connected journey', async () => {
 
   // 6. Student login + forced password change
   const firstLogin = await axios.post(`${BASE}/api/auth/student/login`, {
-    admissionNumber: 'E2E001', password: studentRes.data.temporaryPassword, assignmentToken,
+    admissionNumber: 'E2E001', password: studentTempPassword, assignmentToken,
   });
   const firstHeaders = { Authorization: `Bearer ${firstLogin.data.token}` };
   await assert.rejects(axios.post(`${BASE}/api/exam-session/${examId}/start`, {}, { headers: firstHeaders }),
     (err) => err.response.status === 403, 'forced password change must block exam start');
   await axios.post(`${BASE}/api/auth/student/change-password`,
-    { currentPassword: studentRes.data.temporaryPassword, newPassword: 'student-pass-123' },
+    { currentPassword: studentTempPassword, newPassword: 'student-pass-123' },
     { headers: firstHeaders });
   const studentLogin = await axios.post(`${BASE}/api/auth/student/login`, {
     admissionNumber: 'E2E001', password: 'student-pass-123', assignmentToken,

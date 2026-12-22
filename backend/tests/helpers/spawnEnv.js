@@ -1,0 +1,15 @@
+// Environment for servers spawned by tests.
+//
+// backend/.env is for the operator's real server and may legitimately
+// enable TLS. dotenv does not override variables that already exist, so
+// spawned servers pin CBT_TLS=0 (honoured by utils/tls.js) and stay on
+// plain HTTP no matter what .env says. That keeps `npm test` green on a
+// machine whose .env enables HTTPS, matching CI (which has no .env).
+// JWT_SECRET and friends still flow through.
+module.exports = function testSpawnEnv(overrides = {}) {
+  const env = { ...process.env };
+  delete env.CBT_TLS_CERT_FILE;
+  delete env.CBT_TLS_KEY_FILE;
+  env.CBT_TLS = '0';
+  return { ...env, ...overrides };
+};

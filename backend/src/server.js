@@ -133,6 +133,12 @@ app.get('/api/health', (req, res) => {
   res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, uptimeSeconds: Math.floor(process.uptime()) });
 });
 
+// -------------------- Sample import templates (downloadable from the UI) --------------------
+const samplesDir = path.join(__dirname, '..', '..', 'samples');
+if (fs.existsSync(samplesDir)) {
+  app.use('/samples', express.static(samplesDir));
+}
+
 // -------------------- Serve built frontend (production / Electron mode) --------------------
 const frontendDist = path.join(__dirname, '..', '..', 'frontend', 'dist');
 if (fs.existsSync(frontendDist)) {
@@ -140,6 +146,7 @@ if (fs.existsSync(frontendDist)) {
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
     if (req.path.startsWith('/student-app')) return next();
+    if (req.path.startsWith('/samples')) return next();
     res.sendFile(path.join(frontendDist, 'index.html'));
   });
 }

@@ -1,3 +1,4 @@
+const testSpawnEnv = require('./helpers/spawnEnv');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const axios = require('axios');
@@ -20,7 +21,7 @@ before(async () => {
   serverProc = spawn('node', ['src/server.js'], {
     cwd: path.join(__dirname, '..'),
     env: {
-      ...process.env, CBT_DATA_DIR: DATA_DIR, PORT: String(PORT),
+      ...testSpawnEnv(), CBT_DATA_DIR: DATA_DIR, PORT: String(PORT),
       CBT_ADMIN_PASSWORD: 'admin123', CBT_DISCOVERY: '0',
     },
     stdio: 'ignore',

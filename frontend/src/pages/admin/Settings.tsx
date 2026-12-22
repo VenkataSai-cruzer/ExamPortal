@@ -330,6 +330,16 @@ function AcademicTab() {
   const [newClass, setNewClass] = useState('');
   const [newSubject, setNewSubject] = useState('');
 
+  // Combined "create class + import students" state
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupName, setSetupName] = useState('');
+  const [setupFile, setSetupFile] = useState<File | null>(null);
+  const [setupStep, setSetupStep] = useState<'name' | 'import' | 'done'>('name');
+  const [setupClassId, setSetupClassId] = useState<number | null>(null);
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupResult, setSetupResult] = useState<{ created: number; updated: number } | null>(null);
+  const [setupError, setSetupError] = useState('');
+
   const load = () => {
     api.get('/meta/classes').then((res) => setClasses(res.data.classes));
     api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects));
@@ -365,36 +375,188 @@ function AcademicTab() {
     load();
   };
 
+  const openSetup = () => {
+    setSetupName(''); setSetupFile(null); setSetupStep('name');
+    setSetupClassId(null); setSetupResult(null); setSetupError('');
+    setSetupOpen(true);
+  };
+
+  const createClassAndNext = async () => {
+    if (!setupName.trim()) { setSetupError('Class name is required.'); return; }
+    setSetupBusy(true); setSetupError('');
+    try {
+      const res = await api.post('/meta/classes', { name: setupName.trim() });
+      setSetupClassId(res.data.id);
+      setSetupStep('import');
+      load();
+    } catch (err) {
+      setSetupError(apiErrorMessage(err));
+    } finally {
+      setSetupBusy(false);
+    }
+  };
+
+  const importStudents = async () => {
+    if (!setupFile || !setupClassId) return;
+    setSetupBusy(true); setSetupError('');
+    try {
+      const form = new FormData();
+      form.append('file', setupFile);
+      const res = await api.post('/students/import', form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setSetupResult({ created: res.data.created, updated: res.data.updated });
+      setSetupStep('done');
+      if (res.data.errors?.length) {
+        showToast(`${res.data.errors.length} row(s) skipped — check format.`, 'error');
+      }
+      load();
+    } catch (err) {
+      setSetupError(apiErrorMessage(err));
+    } finally {
+      setSetupBusy(false);
+    }
+  };
+
   return (
-    <div className="grid lg:grid-cols-2 gap-5">
-      <div className="card p-5">
-        <h2 className="font-semibold text-slate-900 mb-3">Classes</h2>
-        <div className="flex gap-2 mb-4">
-          <input className="input" placeholder="e.g. SS2" value={newClass} onChange={(e) => setNewClass(e.target.value)} />
-          <button className="btn-primary shrink-0" onClick={addClass}>Add</button>
+    <div className="space-y-5">
+
+      {/* Combined setup modal */}
+      {setupOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-5">
+
+            {/* Header */}
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-slate-900 text-lg">New Class + Import Students</h2>
+              <button onClick={() => setSetupOpen(false)} className="text-slate-400 hover:text-slate-600 text-xl leading-none">×</button>
+            </div>
+
+            {/* Step indicators */}
+            <ol className="flex gap-3 text-xs">
+              {(['name', 'import', 'done'] as const).map((s, i) => (
+                <li key={s} className={`flex items-center gap-1 ${setupStep === s ? 'text-brand-700 font-semibold' : setupStep > s ? 'text-emerald-600' : 'text-slate-400'}`}>
+                  <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold ${setupStep === s ? 'bg-brand-600 text-white' : setupStep > s ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500'}`}>{i + 1}</span>
+                  {s === 'name' ? 'Class name' : s === 'import' ? 'Import CSV' : 'Done'}
+                </li>
+              ))}
+            </ol>
+
+            {setupError && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{setupError}</div>}
+
+            {/* Step 1: class name */}
+            {setupStep === 'name' && (
+              <div className="space-y-4">
+                <div>
+                  <label className="label">Class / Section name</label>
+                  <input className="input" placeholder="e.g. III CSE-B" value={setupName}
+                    onChange={(e) => setSetupName(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && createClassAndNext()}
+                    autoFocus />
+                  <p className="text-xs text-slate-400 mt-1">This creates the class. Next you'll upload the student list.</p>
+                </div>
+                <div className="flex justify-end gap-3">
+                  <button className="btn-ghost" onClick={() => setSetupOpen(false)}>Cancel</button>
+                  <button className="btn-primary" disabled={setupBusy} onClick={createClassAndNext}>
+                    {setupBusy ? 'Creating…' : 'Create class →'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Step 2: import CSV */}
+            {setupStep === 'import' && (
+              <div className="space-y-4">
+                <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-sm text-emerald-800">
+                  Class <strong>{setupName}</strong> created. Now upload the student list.
+                </div>
+                <div>
+                  <label className="label">Student list (CSV or Excel)</label>
+                  <input type="file" accept=".csv,.xlsx,.xls" className="input"
+                    onChange={(e) => setSetupFile(e.target.files?.[0] || null)} />
+                  <p className="text-xs text-slate-400 mt-1">
+                    Columns: <code>admission_number, surname, first_name, other_name, class</code><br />
+                    The <code>class</code> column assigns the student to a class — use <strong>{setupName}</strong> to put everyone in this class.
+                    <a href="/samples/students_template.csv" download className="ml-1 underline text-brand-600">Download template</a>
+                  </p>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <button className="btn-ghost text-sm" onClick={() => { setSetupStep('done'); setSetupResult({ created: 0, updated: 0 }); }}>
+                    Skip — add students later
+                  </button>
+                  <button className="btn-primary" disabled={setupBusy || !setupFile} onClick={importStudents}>
+                    {setupBusy ? 'Importing…' : 'Import students →'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Step 3: done */}
+            {setupStep === 'done' && setupResult !== null && (
+              <div className="space-y-4">
+                <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-4 space-y-1">
+                  <div className="font-semibold text-emerald-800">✓ Class ready</div>
+                  <div className="text-sm text-emerald-700">
+                    <strong>{setupName}</strong> created
+                    {setupResult.created > 0 && ` · ${setupResult.created} student${setupResult.created !== 1 ? 's' : ''} imported`}
+                    {setupResult.updated > 0 && ` · ${setupResult.updated} updated`}
+                    {setupResult.created === 0 && setupResult.updated === 0 && ' · no students imported'}
+                  </div>
+                </div>
+                <p className="text-sm text-slate-600">
+                  You can now create an exam for <strong>{setupName}</strong> from the Exams page, or import more students from the Students page.
+                </p>
+                <div className="flex justify-end">
+                  <button className="btn-primary" onClick={() => setSetupOpen(false)}>Done</button>
+                </div>
+              </div>
+            )}
+
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {classes.map((c) => (
-            <span key={c.id} className="badge bg-slate-100 text-slate-700 gap-2">
-              {c.name}
-              <button onClick={() => removeClass(c.id)} className="text-slate-400 hover:text-red-600">×</button>
-            </span>
-          ))}
+      )}
+
+      <div className="grid lg:grid-cols-2 gap-5">
+        <div className="card p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="font-semibold text-slate-900">Classes</h2>
+            <button className="btn-primary text-xs" onClick={openSetup}>+ New class &amp; import students</button>
+          </div>
+          <div className="flex gap-2 mb-4">
+            <input className="input" placeholder="Quick add class name" value={newClass}
+              onChange={(e) => setNewClass(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && addClass()} />
+            <button className="btn-secondary shrink-0" onClick={addClass}>Add</button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {classes.map((c) => (
+              <span key={c.id} className="badge bg-slate-100 text-slate-700 gap-2">
+                {c.name}
+                {(c.student_count || 0) > 0 && (
+                  <span className="text-slate-400 text-xs">({c.student_count})</span>
+                )}
+                <button onClick={() => removeClass(c.id)} className="text-slate-400 hover:text-red-600">×</button>
+              </span>
+            ))}
+          </div>
         </div>
-      </div>
-      <div className="card p-5">
-        <h2 className="font-semibold text-slate-900 mb-3">Subjects</h2>
-        <div className="flex gap-2 mb-4">
-          <input className="input" placeholder="e.g. Physics" value={newSubject} onChange={(e) => setNewSubject(e.target.value)} />
-          <button className="btn-primary shrink-0" onClick={addSubject}>Add</button>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {subjects.map((s) => (
-            <span key={s.id} className="badge bg-slate-100 text-slate-700 gap-2">
-              {s.name}
-              <button onClick={() => removeSubject(s.id)} className="text-slate-400 hover:text-red-600">×</button>
-            </span>
-          ))}
+
+        <div className="card p-5">
+          <h2 className="font-semibold text-slate-900 mb-3">Subjects</h2>
+          <div className="flex gap-2 mb-4">
+            <input className="input" placeholder="e.g. Physics" value={newSubject}
+              onChange={(e) => setNewSubject(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && addSubject()} />
+            <button className="btn-primary shrink-0" onClick={addSubject}>Add</button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {subjects.map((s) => (
+              <span key={s.id} className="badge bg-slate-100 text-slate-700 gap-2">
+                {s.name}
+                <button onClick={() => removeSubject(s.id)} className="text-slate-400 hover:text-red-600">×</button>
+              </span>
+            ))}
+          </div>
         </div>
       </div>
     </div>

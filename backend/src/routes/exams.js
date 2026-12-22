@@ -268,6 +268,34 @@ router.delete('/:id', (req, res) => {
   res.json({ message: 'Exam deleted successfully.' });
 });
 
+// Preflight: what will happen if the teacher publishes right now.
+// Real exam systems never let you go live blind.
+router.get('/:id/preflight', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  const students = exam.class_id
+    ? db.prepare('SELECT COUNT(*) as c FROM students WHERE class_id = ?').get(exam.class_id).c
+    : db.prepare('SELECT COUNT(*) as c FROM students').get().c;
+  const devices = db.prepare('SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1').all();
+  const { isOnline } = require('../utils/kioskLaunch');
+  const online = devices.filter(isOnline).length;
+  const questions = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(exam.id).c;
+  const lockedPlan = db.prepare(
+    `SELECT id FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`
+  ).get(exam.id);
+  const warnings = [];
+  if (questions < exam.num_questions) warnings.push(`Question pool has ${questions}, exam needs ${exam.num_questions}.`);
+  if (!students) warnings.push('No students in this exam class yet.');
+  if (!online) warnings.push('No approved student PCs are online — kiosk mode will not open anywhere yet.');
+  else if (online < students) warnings.push(`Only ${online} of ${students} student PCs are online; the rest open automatically when they connect.`);
+  res.json({
+    students, pcsOnline: online, pcsApproved: devices.length,
+    questions, questionsNeeded: exam.num_questions,
+    seating: lockedPlan ? 'locked plan' : 'auto-assign on publish',
+    ready: warnings.length === 0, warnings,
+  });
+});
+
 // Publish - makes exam visible to students immediately
 router.post('/:id/publish', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
@@ -355,11 +383,34 @@ router.post('/:id/unrelease', (req, res) => {
 router.post('/:id/unpublish', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  const writing = db.prepare(
+    `SELECT COUNT(*) as c FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`
+  ).get(req.params.id).c;
+  if (writing > 0) {
+    return res.status(409).json({
+      error: `${writing} student(s) are writing this exam. End the exam from Live Monitoring before unpublishing.`,
+    });
+  }
   db.transaction(() => {
-    db.prepare('UPDATE exams SET is_published = 0 WHERE id = ?').run(req.params.id);
+    db.prepare('UPDATE exams SET is_published = 0, is_released = 0, released_at = NULL WHERE id = ?').run(req.params.id);
+    db.prepare(
+      `UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now')
+       WHERE exam_id = ? AND status IN ('pending','active')`
+    ).run(req.params.id);
   })();
+  // Close kiosk mode everywhere it was opened for this exam.
+  try {
+    const io = req.app.get('io');
+    const sessions = db.prepare('SELECT DISTINCT device_id FROM device_sessions WHERE exam_id = ?').all(req.params.id);
+    for (const sess of sessions) {
+      const cmd = db.prepare(
+        `INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`
+      ).run(sess.device_id, 'STOP_EXAM', JSON.stringify({ examId: exam.id }));
+      if (io) io.to(`device:${sess.device_id}`).emit('kiosk:stop', { commandId: cmd.lastInsertRowid, examId: exam.id });
+    }
+  } catch (err) { console.error('Kiosk close on unpublish failed:', err); }
   logActivity('admin', 'EXAM_UNPUBLISHED', `${exam.title} (ID ${req.params.id})`, req.ip);
-  res.json({ message: 'Exam hidden from students.' });
+  res.json({ message: 'Exam unpublished. Kiosk mode closed on student systems.' });
 });
 
 // Publish results for an exam (makes scores visible to students when manual mode)

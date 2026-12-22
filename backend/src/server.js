@@ -233,7 +233,28 @@ io.on('connection', (socket) => {
         if (cmd.command === 'START_KIOSK') {
           let payloadObj = {};
           try { payloadObj = cmd.payload ? JSON.parse(cmd.payload) : {}; } catch (e) {}
-          io.to(socket.id).emit('kiosk:start', { commandId: cmd.id, ...payloadObj });
+          // Late PC: it missed the publish-time launch. The stored
+          // payload has no assignment token (by design), so mint a
+          // fresh session/token and open kiosk mode now, provided the
+          // exam is still published and the student has not submitted.
+          const exam = payloadObj.examId
+            ? db.prepare('SELECT * FROM exams WHERE id = ?').get(payloadObj.examId) : null;
+          const submitted = payloadObj.studentId && payloadObj.examId
+            ? db.prepare(`SELECT id FROM exam_attempts WHERE exam_id = ? AND student_id = ?
+                          AND status IN ('submitted','auto_submitted')`).get(payloadObj.examId, payloadObj.studentId)
+            : null;
+          const plan = exam
+            ? db.prepare(`SELECT * FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`).get(exam.id)
+            : null;
+          if (exam && exam.is_published && !submitted && plan) {
+            const { startKiosksForPlan } = require('./utils/kioskLaunch');
+            startKiosksForPlan({
+              examId: exam.id, planId: plan.id, io,
+              serverUrl: `${socket.handshake.secure ? 'https' : 'http'}://${socket.handshake.headers.host}`,
+              actorId: null, ip: socket.handshake.address, onlyDeviceId: dev.device_id,
+            });
+            db.prepare(`UPDATE device_commands SET status = 'acked', acked_at = datetime('now') WHERE id = ?`).run(cmd.id);
+          }
         } else if (cmd.command === 'STOP_EXAM') {
           let payloadObj = { examId: undefined };
           try { if (cmd.payload) payloadObj = JSON.parse(cmd.payload); } catch (e) {}

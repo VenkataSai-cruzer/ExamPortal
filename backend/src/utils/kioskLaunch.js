@@ -13,7 +13,7 @@ function isOnline(dev) {
     (Date.now() - new Date(dev.last_heartbeat + 'Z').getTime()) < 45000;
 }
 
-function startKiosksForPlan({ examId, planId, io, serverUrl, actorId, ip }) {
+function startKiosksForPlan({ examId, planId, io, serverUrl, actorId, ip, onlyDeviceId }) {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ? AND exam_id = ?').get(planId, examId);
   if (!plan) return { error: 'Seating plan not found.', status: 404 };
   if (plan.status !== 'locked') return { error: 'Seating plan must be locked.', status: 400 };
@@ -29,6 +29,7 @@ function startKiosksForPlan({ examId, planId, io, serverUrl, actorId, ip }) {
   const eligible = [];
   const results = [];
   for (const a of assignments) {
+    if (onlyDeviceId && a.device_id !== onlyDeviceId) continue;
     const dev = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(a.device_id);
     if (!dev || !dev.is_active || !dev.approved) {
       results.push({ deviceId: a.device_id, studentId: a.student_id, status: 'unavailable', reason: 'Device not approved or deactivated.' });

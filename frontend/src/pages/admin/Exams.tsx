@@ -31,6 +31,7 @@ export default function Exams() {
 
   const [deleteTarget, setDeleteTarget] = useState<Exam | null>(null);
   const [publishTarget, setPublishTarget] = useState<Exam | null>(null);
+  const [preflight, setPreflight] = useState<any>(null);
   const [releaseTarget, setReleaseTarget] = useState<Exam | null>(null);
   const [resultsPublishTarget, setResultsPublishTarget] = useState<Exam | null>(null);
 
@@ -38,6 +39,13 @@ export default function Exams() {
     setLoading(true);
     api.get('/exams').then((res) => setExams(res.data.exams)).finally(() => setLoading(false));
   };
+
+  useEffect(() => {
+    if (publishTarget && !publishTarget.is_published) {
+      setPreflight(null);
+      api.get(`/exams/${publishTarget.id}/preflight`).then((res) => setPreflight(res.data)).catch(() => setPreflight(null));
+    }
+  }, [publishTarget]);
 
   useEffect(() => {
     loadExams();
@@ -348,10 +356,12 @@ export default function Exams() {
         title={publishTarget?.is_published ? 'Unpublish Exam' : 'Publish Exam'}
         message={
           publishTarget?.is_published
-            ? `Hide "${publishTarget?.title}" from students? Anyone currently taking it can still finish their attempt.`
-            : `Publish "${publishTarget?.title}"? It will immediately become visible to students.`
+            ? `Unpublish "${publishTarget?.title}"? Kiosk mode will close on all student systems.`
+            : preflight
+              ? `Publish "${publishTarget?.title}"? Kiosk mode opens directly on ${preflight.pcsOnline} of ${preflight.students} student systems (${preflight.seating}).${preflight.warnings.length ? ' ' + preflight.warnings.join(' ') : ''}`
+              : `Publish "${publishTarget?.title}"? Kiosk mode opens directly on all student systems.`
         }
-        confirmLabel={publishTarget?.is_published ? 'Unpublish' : 'Publish'}
+        confirmLabel={publishTarget?.is_published ? 'Unpublish & close kiosks' : 'Publish & open kiosks'}
         danger={!!publishTarget?.is_published}
         onConfirm={() => publishTarget && togglePublish(publishTarget)}
         onCancel={() => setPublishTarget(null)}

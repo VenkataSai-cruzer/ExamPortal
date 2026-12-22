@@ -86,3 +86,22 @@ test('nothing opens before publish; publish opens kiosk on all systems', async (
   assert.strictEqual(afterPublish.exam.is_published, 1);
   assert.strictEqual(afterPublish.exam.is_released, 1, 'publish also releases');
 });
+
+
+test('preflight reports readiness; unpublish closes kiosks', async () => {
+  const pre = await axios.get(`${BASE}/api/exams/${examId}/preflight`, { headers: admin });
+  assert.strictEqual(pre.data.students, 2);
+  assert.strictEqual(pre.data.pcsOnline, 2);
+  assert.strictEqual(pre.data.ready, true);
+
+  const un = await axios.post(`${BASE}/api/exams/${examId}/unpublish`, {}, { headers: admin });
+  assert.match(un.data.message, /Kiosk mode closed/);
+  const Database = require('better-sqlite3');
+  const db = new Database(path.join(DATA_DIR, 'cbt.db'), { readonly: true });
+  const stops = db.prepare("SELECT COUNT(*) as c FROM device_commands WHERE command = 'STOP_EXAM'").get().c;
+  const exam = db.prepare('SELECT is_published, is_released FROM exams WHERE id = ?').get(examId);
+  db.close();
+  assert.strictEqual(stops, 2, 'STOP sent to both PCs');
+  assert.strictEqual(exam.is_published, 0);
+  assert.strictEqual(exam.is_released, 0);
+});

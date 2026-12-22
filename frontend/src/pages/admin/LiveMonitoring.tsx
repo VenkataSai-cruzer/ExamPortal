@@ -233,6 +233,25 @@ export default function LiveMonitoring() {
 
       {error && <div className="card p-4 text-amber-700 bg-amber-50">{error}</div>}
 
+      {summary && summary.total > 0 && summary.in_progress === 0 && summary.submitted >= summary.total && (
+        <div className="card p-4 flex flex-wrap items-center justify-between gap-3 bg-emerald-50 border-emerald-200">
+          <div className="text-emerald-800 font-medium">
+            Everyone has submitted. End the exam to close kiosk mode on all systems.
+          </div>
+          <button
+            className="btn-primary"
+            onClick={async () => {
+              try {
+                await api.post('/admin/kiosks/stop', { examId });
+                if (examId) loadSnapshot(examId);
+              } catch (err: any) { setError(err?.response?.data?.error || 'Could not end the exam.'); }
+            }}
+          >
+            End exam &amp; close all kiosks
+          </button>
+        </div>
+      )}
+
       {summary && (
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
           {[

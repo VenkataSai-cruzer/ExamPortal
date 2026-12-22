@@ -238,7 +238,7 @@ export default function Exams() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="label">Exam Title</label>
-            <input className="input" placeholder="e.g. Mathematics CBT — First Term" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+            <input className="input" placeholder="e.g. DBMS Mid-1 — III CSE" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

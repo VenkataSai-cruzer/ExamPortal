@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS admin (
   role            TEXT NOT NULL DEFAULT 'admin',   -- 'admin' or 'teacher'
   active          INTEGER NOT NULL DEFAULT 1,      -- 1 = active, 0 = deactivated
   full_name       TEXT NOT NULL DEFAULT 'Administrator',
-  school_name     TEXT NOT NULL DEFAULT 'My School',
+  school_name     TEXT NOT NULL DEFAULT 'My College',
   school_logo     TEXT,                       -- base64 or file path
   totp_secret_enc TEXT,
   totp_enabled    INTEGER NOT NULL DEFAULT 0,
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS academic_sessions (
 );
 
 -- ---------------------------------------------------------
--- Classes (e.g. JSS1, SS2)
+-- Sections (e.g. III CSE-A, II ECE-B)
 -- ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS classes (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,

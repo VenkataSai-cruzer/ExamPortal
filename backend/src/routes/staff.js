@@ -75,7 +75,7 @@ router.post('/', (req, res) => {
       hash,
       validRole,
       sanitizeText(full_name || cleanUsername),
-      'My School'
+      'My College'
     );
 
   logActivity(req.admin.username, 'STAFF_CREATED', `${cleanUsername} (${validRole})`, req.ip);

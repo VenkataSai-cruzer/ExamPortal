@@ -154,13 +154,13 @@ if (isNewDb) {
   const hash = bcrypt.hashSync(adminPassword, 10);
   db.prepare(
     `INSERT INTO admin (username, password_hash, full_name, school_name) VALUES (?, ?, ?, ?)`
-  ).run(adminUsername, hash, 'Administrator', 'My School');
+  ).run(adminUsername, hash, 'Administrator', 'My College');
 
   const insertClass = db.prepare(`INSERT OR IGNORE INTO classes (name) VALUES (?)`);
-  ['JSS1', 'JSS2', 'JSS3', 'SS1', 'SS2', 'SS3'].forEach((c) => insertClass.run(c));
+  ['I CSE-A', 'I CSE-B', 'II CSE-A', 'II CSE-B', 'III CSE-A', 'III CSE-B', 'IV CSE-A', 'IV CSE-B', 'III ECE-A', 'III EEE-A', 'III MECH-A', 'III CIVIL-A'].forEach((c) => insertClass.run(c));
 
   const insertSubject = db.prepare(`INSERT OR IGNORE INTO subjects (name) VALUES (?)`);
-  ['Mathematics', 'English Language', 'Basic Science', 'Computer Studies'].forEach((s) =>
+  ['Data Structures', 'DBMS', 'Operating Systems', 'Computer Networks', 'OOP through Java', 'Python Programming', 'Machine Learning', 'Engineering Mathematics', 'Digital Electronics', 'Signals and Systems'].forEach((s) =>
     insertSubject.run(s)
   );
 

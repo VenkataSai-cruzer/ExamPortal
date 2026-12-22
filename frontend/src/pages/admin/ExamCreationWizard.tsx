@@ -226,7 +226,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         <div className="space-y-4">
           <div>
             <label className="label">Examination name</label>
-            <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Mathematics CBT - First Term" />
+            <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. DSA Mid-1 — III CSE" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

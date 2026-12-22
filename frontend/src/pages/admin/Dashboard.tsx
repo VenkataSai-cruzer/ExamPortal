@@ -85,7 +85,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* First-run checklist: guide a new school to its first exam */}
+      {/* First-run checklist: guide a new college to its first exam */}
       {summary && (summary.totalStudents === 0 || summary.totalQuestions === 0 || summary.totalExams === 0) && (
         <div className="card p-6">
           <h2 className="font-semibold text-slate-900">Get started</h2>

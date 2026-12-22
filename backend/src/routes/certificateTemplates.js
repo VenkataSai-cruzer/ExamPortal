@@ -139,7 +139,7 @@ router.post('/:id/preview', async (req, res) => {
     issuer_name: 'Preview Issuer', issuer_designation: 'Administrator',
   };
   const sampleStudent = { surname: 'Sample', first_name: 'Student', other_name: null, admission_number: 'ADM001' };
-  const sampleExam = { title: 'Sample Examination', subject_name: 'Mathematics', scheduled_date: new Date().toISOString().slice(0, 10) };
+  const sampleExam = { title: 'Sample Examination', subject_name: 'Data Structures', scheduled_date: new Date().toISOString().slice(0, 10) };
   const admin = db.prepare('SELECT * FROM admin ORDER BY id ASC LIMIT 1').get();
   const verifyUrl = `${req.protocol}://${req.get('host')}/verify/CERT-PREVIEW-0001`;
   try {

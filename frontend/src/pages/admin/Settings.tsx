@@ -15,14 +15,14 @@ export default function Settings() {
     <div className="space-y-5 animate-fade-in">
       <div>
         <h1 className="page-title">Settings</h1>
-        <p className="page-subtitle">Manage your school profile, account, and system data.</p>
+        <p className="page-subtitle">Manage your college profile, account, and system data.</p>
       </div>
 
       <div className="flex gap-1 border-b border-slate-200">
         {([
           ['profile', 'Profile & Security'],
           ['faculty', 'Faculty & Subjects'],
-          ['academic', 'Classes & Subjects'],
+          ['academic', 'Sections & Subjects'],
           ['backup', 'Backup & Restore'],
           ['activity', 'Activity Log'],
         ] as [Tab, string][]).map(([key, label]) => (
@@ -92,7 +92,7 @@ function FacultyTab() {
           see and manage only their subjects' questions, exams, live sessions and results.
         </p>
         <div className="flex flex-wrap gap-3">
-          <input className="input" placeholder="Username (e.g. maths.ravi)" value={username}
+          <input className="input" placeholder="Username (e.g. dsa.ravi)" value={username}
             onChange={(e) => setUsername(e.target.value)} required />
           <input className="input" placeholder="Full name" value={fullName}
             onChange={(e) => setFullName(e.target.value)} />
@@ -123,7 +123,7 @@ function FacultyTab() {
                     {sub.name}
                   </label>
                 ))}
-                {subjects.length === 0 && <span className="text-sm text-slate-400">Add subjects in Classes &amp; Subjects first.</span>}
+                {subjects.length === 0 && <span className="text-sm text-slate-400">Add subjects in Sections &amp; Subjects first.</span>}
               </div>
             )}
           </div>
@@ -193,7 +193,7 @@ function ProfileTab() {
   return (
     <div className="grid lg:grid-cols-2 gap-5">
       <form onSubmit={saveProfile} className="card p-5 space-y-4">
-        <h2 className="font-semibold text-slate-900">School Profile</h2>
+        <h2 className="font-semibold text-slate-900">College Profile</h2>
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-xl bg-slate-100 flex items-center justify-center overflow-hidden shrink-0">
             {admin?.school_logo ? <img src={admin.school_logo} className="w-full h-full object-cover" /> : <span className="text-slate-400 text-xs">Logo</span>}
@@ -208,7 +208,7 @@ function ProfileTab() {
           <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} />
         </div>
         <div>
-          <label className="label">School Name</label>
+          <label className="label">College / Institution Name</label>
           <input className="input" value={schoolName} onChange={(e) => setSchoolName(e.target.value)} />
         </div>
         <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Profile'}</button>

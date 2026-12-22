@@ -3,6 +3,8 @@ const crypto = require('crypto');
 const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
+const { requireExamAccess, subjectFilter } = require('../utils/facultyScope');
+function planAllowed(req,res,plan){const e=db.prepare('SELECT * FROM exams WHERE id=?').get(plan.exam_id);if(!e){res.status(404).json({error:'Exam not found.'});return false;}return requireExamAccess(req,res,e);}
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -29,8 +31,9 @@ router.post('/plans', (req, res) => {
   }
 
   // Ensure the exam exists
-  const exam = db.prepare('SELECT id, class_id FROM exams WHERE id = ?').get(Number(exam_id));
+  const exam = db.prepare('SELECT id, class_id, subject_id FROM exams WHERE id = ?').get(Number(exam_id));
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
 
   // Prevent class mismatch: when an exam is scoped to a class, every seated
   // student must belong to that same class.
@@ -107,11 +110,15 @@ router.post('/plans', (req, res) => {
 
 router.get('/plans', (req, res) => {
   const examId = req.query.examId;
+  const f = subjectFilter(req.admin, 'e.subject_id');
   let rows;
   if (examId) {
+    const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(examId);
+    if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+    if (!requireExamAccess(req, res, exam)) return;
     rows = db.prepare('SELECT * FROM seating_plans WHERE exam_id = ? ORDER BY created_at DESC').all(examId);
   } else {
-    rows = db.prepare('SELECT * FROM seating_plans ORDER BY created_at DESC LIMIT 50').all();
+    rows = db.prepare(`SELECT p.* FROM seating_plans p JOIN exams e ON e.id=p.exam_id WHERE 1=1${f.clause} ORDER BY p.created_at DESC LIMIT 50`).all(...f.params);
   }
   res.json({ plans: rows });
 });
@@ -119,6 +126,7 @@ router.get('/plans', (req, res) => {
 router.get('/plans/:id', (req, res) => {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(req.params.id);
   if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+  if (!planAllowed(req, res, plan)) return;
   const assignments = db.prepare(`
     SELECT sa.*, s.admission_number, s.surname, s.first_name, s.class_id
     FROM seating_assignments sa
@@ -133,6 +141,7 @@ router.get('/plans/:id', (req, res) => {
 router.post('/plans/:id/regenerate', (req, res) => {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(req.params.id);
   if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+  if (!planAllowed(req, res, plan)) return;
   if (plan.status !== 'draft') return res.status(400).json({ error: 'Only draft plans can be regenerated.' });
   const { student_ids, device_ids } = req.body || {};
   const students = Array.isArray(student_ids) ? student_ids.map(Number) : [];
@@ -190,6 +199,7 @@ router.delete('/plans/:id', (req, res) => {
 router.post('/plans/:id/lock', (req, res) => {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(req.params.id);
   if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+  if (!planAllowed(req, res, plan)) return;
   if (plan.status === 'locked') return res.status(400).json({ error: 'Already locked.' });
   const assignments = db.prepare('SELECT * FROM seating_assignments WHERE plan_id = ?').all(plan.id);
   if (assignments.length === 0) return res.status(400).json({ error: 'Plan has no assignments.' });
@@ -212,6 +222,7 @@ router.post('/plans/:id/lock', (req, res) => {
 router.post('/plans/:id/reassign', (req, res) => {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(req.params.id);
   if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+  if (!planAllowed(req, res, plan)) return;
   if (plan.status !== 'locked') return res.status(400).json({ error: 'Plan must be locked first.' });
   const { student_id, new_device_id } = req.body || {};
   if (!student_id || !new_device_id) return res.status(400).json({ error: 'student_id and new_device_id required.' });
@@ -236,8 +247,9 @@ router.post('/resume', (req, res) => {
   if (!planId || typeof planId !== 'number' || planId < 1) {
     return res.status(400).json({ error: 'planId must be a positive integer.' });
   }
-  const plan = db.prepare('SELECT status FROM seating_plans WHERE id = ?').get(planId);
+  const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(planId);
   if (!plan) return res.status(404).json({ error: 'Seating plan not found.' });
+  if (!planAllowed(req, res, plan)) return;
   if (plan.status !== 'active') return res.status(409).json({ error: 'Plan is not in active state.' });
   res.json({ resumed: true, planId });
 });

@@ -37,4 +37,12 @@ function requireExamAccess(req, res, exam) {
   return false;
 }
 
-module.exports = { assignedSubjectIds, canAccessSubject, canAccessExam, requireSubjectAccess, requireExamAccess };
+// SQL fragment filtering a subject-id column to assigned subjects.
+// Returns { clause, params }; clause is '' when unrestricted.
+function subjectFilter(admin, column) {
+  const ids = assignedSubjectIds(admin);
+  if (ids === null) return { clause: '', params: [] };
+  return { clause: ` AND ${column} IN (${ids.map(() => '?').join(',')})`, params: ids };
+}
+
+module.exports = { assignedSubjectIds, canAccessSubject, canAccessExam, requireSubjectAccess, requireExamAccess, subjectFilter };

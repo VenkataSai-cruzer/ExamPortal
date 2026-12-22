@@ -6,6 +6,14 @@ const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { snapshotForAttempt, questionSource, marksSource, applyKeyCorrection } = require('../utils/examSnapshot');
 const { scoreAttempt } = require('../utils/scoreAttempt');
+const { requireExamAccess, subjectFilter } = require('../utils/facultyScope');
+
+function examOr403(req, res, examId) {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(examId);
+  if (!exam) { res.status(404).json({ error: 'Exam not found.' }); return null; }
+  if (!requireExamAccess(req, res, exam)) return null;
+  return exam;
+}
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -31,14 +39,17 @@ function resultsQuery({ examId, classId, subjectId, studentId }) {
 
 router.get('/', (req, res) => {
   const { query, params } = resultsQuery(req.query);
-  const rows = db.prepare(query).all(...params);
-  res.json({ results: rows });
+  const f = subjectFilter(req.admin, 'e.subject_id');
+  const scoped = f.clause ? query.replace(' ORDER BY', f.clause + ' ORDER BY') : query;
+  const rows2 = db.prepare(scoped).all(...params, ...f.params);
+  res.json({ results: rows2 });
 });
 
 // Results for one exam, with attendance (who took it vs who didn't, if class-scoped)
 router.get('/exam/:examId', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
 
   const results = db
     .prepare(
@@ -72,6 +83,7 @@ router.get('/exam/:examId', (req, res) => {
 router.delete('/attempt/:attemptId', requireFacultyScope, (req, res) => {
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
   if (!attempt) return res.status(404).json({ error: 'Result not found.' });
+  if (!examOr403(req, res, attempt.exam_id)) return;
   db.prepare('DELETE FROM exam_attempts WHERE id = ?').run(req.params.attemptId);
   logActivity('admin', 'RESULT_DELETED', `attempt=${req.params.attemptId}`, req.ip);
   res.json({ message: 'Result deleted.' });
@@ -81,6 +93,7 @@ router.delete('/attempt/:attemptId', requireFacultyScope, (req, res) => {
 router.get('/exam/:examId/export/excel', async (req, res) => {
   const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id=e.subject_id WHERE e.id = ?').get(req.params.examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
 
   const results = db
     .prepare(
@@ -133,6 +146,7 @@ router.get('/exam/:examId/export/excel', async (req, res) => {
 router.get('/exam/:examId/export/pdf', (req, res) => {
   const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id=e.subject_id WHERE e.id = ?').get(req.params.examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
 
   const results = db
     .prepare(
@@ -196,6 +210,7 @@ router.get('/attempt/:attemptId/review', (req, res) => {
      WHERE a.id = ?`
   ).get(req.params.attemptId);
   if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
+  if (!examOr403(req, res, attempt.exam_id)) return;
 
   // Viewing correct answers for manual-visibility exams is an elevated
   // operation. After faculty role consolidation, this must be enforced by
@@ -268,6 +283,7 @@ router.get('/attempt/:attemptId/review', (req, res) => {
 router.get('/exam/:examId/item-analysis', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
   const attempts = db.prepare(
     "SELECT * FROM exam_attempts WHERE exam_id = ? AND status IN ('submitted','auto_submitted')"
   ).all(req.params.examId);
@@ -362,6 +378,7 @@ router.post('/exam/:examId/regrade', requireFacultyScope, (req, res) => {
   }
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
   const question = db.prepare('SELECT * FROM questions WHERE id = ?').get(questionId);
   if (!question) return res.status(404).json({ error: 'Question not found.' });
 

@@ -96,3 +96,33 @@ test('assigned teacher is scoped to their subject; admin is not', async () => {
   const adminExams = (await axios.get(`${BASE}/api/exams`, { headers: admin })).data.exams;
   assert.strictEqual(adminExams.length, 1);
 });
+
+test('assigned teacher cannot reach other subject results/reports/certs/seating/kiosks', async () => {
+  const forbidden = (p) => assert.rejects(p, (err) => err.response.status === 403);
+  await forbidden(axios.get(`${BASE}/api/results/exam/${physicsExamId}`, { headers: teacher }));
+  await forbidden(axios.get(`${BASE}/api/results/exam/${physicsExamId}/item-analysis`, { headers: teacher }));
+  await forbidden(axios.get(`${BASE}/api/results/exam/${physicsExamId}/export/pdf`, { headers: teacher }));
+  await forbidden(axios.get(`${BASE}/api/reports/attendance/${physicsExamId}`, { headers: teacher }));
+  await forbidden(axios.get(`${BASE}/api/reports/leaderboard?examId=${physicsExamId}`, { headers: teacher }));
+  await forbidden(axios.post(`${BASE}/api/certificates/generate`, { examId: physicsExamId }, { headers: teacher }));
+  await forbidden(axios.get(`${BASE}/api/certificates/exam/${physicsExamId}/download-all`, { headers: teacher }));
+  await forbidden(axios.get(`${BASE}/api/admin/seating/plans?examId=${physicsExamId}`, { headers: teacher }));
+  await forbidden(axios.post(`${BASE}/api/admin/kiosks/start`, { examId: physicsExamId, planId: 1 }, { headers: teacher }));
+  await forbidden(axios.post(`${BASE}/api/admin/kiosks/stop`, { examId: physicsExamId }, { headers: teacher }));
+
+  // List endpoints filter instead of leaking.
+  const results = (await axios.get(`${BASE}/api/results`, { headers: teacher })).data.results;
+  assert.strictEqual(results.length, 0);
+  const bySubject = (await axios.get(`${BASE}/api/reports/by-subject`, { headers: teacher })).data.report;
+  assert.ok(!bySubject.some((r) => r.subject_name === 'Physics-Faculty-Test'));
+  const certs = (await axios.get(`${BASE}/api/certificates`, { headers: teacher })).data.certificates;
+  assert.strictEqual(certs.length, 0);
+  const plans = (await axios.get(`${BASE}/api/admin/seating/plans`, { headers: teacher })).data.plans;
+  assert.strictEqual(plans.length, 0);
+  const summary = (await axios.get(`${BASE}/api/reports/summary`, { headers: teacher })).data;
+  assert.strictEqual(summary.totalExams, 0, 'summary counts scoped to assigned subjects');
+
+  // Admin unaffected.
+  const adminResults = await axios.get(`${BASE}/api/results/exam/${physicsExamId}`, { headers: admin });
+  assert.strictEqual(adminResults.status, 200);
+});

@@ -2,6 +2,7 @@ const express = require('express');
 const ExcelJS = require('exceljs');
 const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
+const { requireExamAccess, subjectFilter } = require('../utils/facultyScope');
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -9,12 +10,14 @@ router.use(requireAdmin);
 // Dashboard summary stats
 router.get('/summary', (req, res) => {
   const totalStudents = db.prepare('SELECT COUNT(*) as c FROM students').get().c;
-  const totalQuestions = db.prepare('SELECT COUNT(*) as c FROM questions').get().c;
-  const totalExams = db.prepare('SELECT COUNT(*) as c FROM exams').get().c;
-  const publishedExams = db.prepare('SELECT COUNT(*) as c FROM exams WHERE is_published = 1').get().c;
-  const totalAttempts = db.prepare(`SELECT COUNT(*) as c FROM exam_attempts WHERE status IN ('submitted','auto_submitted')`).get().c;
-  const inProgress = db.prepare(`SELECT COUNT(*) as c FROM exam_attempts WHERE status = 'in_progress'`).get().c;
-  const avgScore = db.prepare(`SELECT AVG(percentage) as avg FROM exam_attempts WHERE status IN ('submitted','auto_submitted')`).get().avg;
+  const f = subjectFilter(req.admin, 'subject_id');
+  const fe = subjectFilter(req.admin, 'e.subject_id');
+  const totalQuestions = db.prepare(`SELECT COUNT(*) as c FROM questions WHERE 1=1${f.clause}`).get(...f.params).c;
+  const totalExams = db.prepare(`SELECT COUNT(*) as c FROM exams WHERE 1=1${f.clause}`).get(...f.params).c;
+  const publishedExams = db.prepare(`SELECT COUNT(*) as c FROM exams WHERE is_published = 1${f.clause}`).get(...f.params).c;
+  const totalAttempts = db.prepare(`SELECT COUNT(*) as c FROM exam_attempts a JOIN exams e ON e.id=a.exam_id WHERE a.status IN ('submitted','auto_submitted')${fe.clause}`).get(...fe.params).c;
+  const inProgress = db.prepare(`SELECT COUNT(*) as c FROM exam_attempts a JOIN exams e ON e.id=a.exam_id WHERE a.status = 'in_progress'${fe.clause}`).get(...fe.params).c;
+  const avgScore = db.prepare(`SELECT AVG(a.percentage) as avg FROM exam_attempts a JOIN exams e ON e.id=a.exam_id WHERE a.status IN ('submitted','auto_submitted')${fe.clause}`).get(...fe.params).avg;
 
   res.json({
     totalStudents,
@@ -29,6 +32,7 @@ router.get('/summary', (req, res) => {
 
 // Subject-wise performance report
 router.get('/by-subject', (req, res) => {
+  const f = subjectFilter(req.admin, 'e.subject_id');
   const rows = db
     .prepare(
       `SELECT s.name as subject_name, COUNT(a.id) as attempts,
@@ -38,15 +42,16 @@ router.get('/by-subject', (req, res) => {
        FROM exam_attempts a
        JOIN exams e ON e.id = a.exam_id
        JOIN subjects s ON s.id = e.subject_id
-       WHERE a.status IN ('submitted','auto_submitted')
+       WHERE a.status IN ('submitted','auto_submitted')${f.clause}
        GROUP BY s.id ORDER BY s.name`
     )
-    .all();
+    .all(...f.params);
   res.json({ report: rows.map((r) => ({ ...r, average: Math.round((r.average || 0) * 100) / 100 })) });
 });
 
 // Class-wise performance report
 router.get('/by-class', (req, res) => {
+  const f = subjectFilter(req.admin, 'e.subject_id');
   const rows = db
     .prepare(
       `SELECT c.name as class_name, COUNT(a.id) as attempts,
@@ -56,10 +61,11 @@ router.get('/by-class', (req, res) => {
        FROM exam_attempts a
        JOIN students st ON st.id = a.student_id
        JOIN classes c ON c.id = st.class_id
-       WHERE a.status IN ('submitted','auto_submitted')
+       JOIN exams e ON e.id = a.exam_id
+       WHERE a.status IN ('submitted','auto_submitted')${f.clause}
        GROUP BY c.id ORDER BY c.name`
     )
-    .all();
+    .all(...f.params);
   res.json({ report: rows.map((r) => ({ ...r, average: Math.round((r.average || 0) * 100) / 100 })) });
 });
 
@@ -71,7 +77,14 @@ router.get('/leaderboard', (req, res) => {
     FROM exam_attempts a JOIN students st ON st.id = a.student_id JOIN exams e ON e.id = a.exam_id
     WHERE a.status IN ('submitted','auto_submitted')`;
   const params = [];
-  if (examId) { query += ' AND a.exam_id = ?'; params.push(examId); }
+  if (examId) {
+    const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(examId);
+    if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+    if (!requireExamAccess(req, res, exam)) return;
+    query += ' AND a.exam_id = ?'; params.push(examId);
+  }
+  const lf = subjectFilter(req.admin, 'e.subject_id');
+  query += lf.clause; params.push(...lf.params);
   query += ' ORDER BY a.percentage DESC LIMIT ?';
   params.push(Number(limit));
   const top = db.prepare(query).all(...params);
@@ -86,6 +99,7 @@ router.get('/leaderboard', (req, res) => {
 router.get('/attendance/:examId', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
 
   let eligibleQuery = 'SELECT id, admission_number, surname, first_name FROM students WHERE 1=1';
   const params = [];
@@ -110,6 +124,7 @@ router.get('/attendance/:examId', (req, res) => {
 
 // Export any tabular report to Excel (generic helper for subject/class reports)
 router.get('/export/excel', async (req, res) => {
+  const f = subjectFilter(req.admin, 'e.subject_id');
   const { type } = req.query; // 'by-subject' | 'by-class'
   let rows, headers, title;
 
@@ -118,10 +133,10 @@ router.get('/export/excel', async (req, res) => {
       .prepare(
         `SELECT c.name as class_name, COUNT(a.id) as attempts, AVG(a.percentage) as average,
           MAX(a.percentage) as highest, MIN(a.percentage) as lowest
-         FROM exam_attempts a JOIN students st ON st.id = a.student_id JOIN classes c ON c.id = st.class_id
-         WHERE a.status IN ('submitted','auto_submitted') GROUP BY c.id ORDER BY c.name`
+         FROM exam_attempts a JOIN students st ON st.id = a.student_id JOIN classes c ON c.id = st.class_id JOIN exams e ON e.id=a.exam_id
+         WHERE a.status IN ('submitted','auto_submitted')${f.clause} GROUP BY c.id ORDER BY c.name`
       )
-      .all();
+      .all(...f.params);
     headers = ['class_name', 'attempts', 'average', 'highest', 'lowest'];
     title = 'Class Report';
   } else {
@@ -130,9 +145,9 @@ router.get('/export/excel', async (req, res) => {
         `SELECT s.name as subject_name, COUNT(a.id) as attempts, AVG(a.percentage) as average,
           MAX(a.percentage) as highest, MIN(a.percentage) as lowest
          FROM exam_attempts a JOIN exams e ON e.id = a.exam_id JOIN subjects s ON s.id = e.subject_id
-         WHERE a.status IN ('submitted','auto_submitted') GROUP BY s.id ORDER BY s.name`
+         WHERE a.status IN ('submitted','auto_submitted')${f.clause} GROUP BY s.id ORDER BY s.name`
       )
-      .all();
+      .all(...f.params);
     headers = ['subject_name', 'attempts', 'average', 'highest', 'lowest'];
     title = 'Subject Report';
   }

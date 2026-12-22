@@ -7,6 +7,8 @@ const { logActivity } = require('../utils/activityLog');
 const { buildCertificatePdf } = require('../utils/certificatePdf');
 const { getPrimaryLocalIP } = require('../utils/network');
 const { signCertificate } = require('../utils/certSigning');
+const { requireExamAccess, subjectFilter, canAccessSubject } = require('../utils/facultyScope');
+function certExamAllowed(req,res,examId){const e=db.prepare('SELECT * FROM exams WHERE id=?').get(examId);if(!e){res.status(404).json({error:'Exam not found.'});return false;}return requireExamAccess(req,res,e);}
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -121,6 +123,8 @@ router.get('/', (req, res) => {
   if (examId) { query += ' AND c.exam_id = ?'; params.push(examId); }
   if (studentId) { query += ' AND c.student_id = ?'; params.push(studentId); }
   if (status) { query += ' AND c.status = ?'; params.push(status); }
+  const f = subjectFilter(req.admin, 'e.subject_id');
+  query += f.clause; params.push(...f.params);
   query += ' ORDER BY c.issued_at DESC';
   const rows = db.prepare(query).all(...params);
   res.json({ certificates: rows });
@@ -131,6 +135,7 @@ router.post('/generate', async (req, res) => {
   const { examId, studentIds, regenerate, issuerName, issuerDesignation } = req.body;
   const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
 
   const admin = getAdmin(req.admin.id);
 
@@ -194,6 +199,7 @@ router.post('/generate', async (req, res) => {
 router.post('/:id/reissue', async (req, res) => {
   const old = db.prepare('SELECT * FROM certificates WHERE id = ?').get(req.params.id);
   if (!old) return res.status(404).json({ error: 'Certificate not found.' });
+  if (!certExamAllowed(req, res, old.exam_id)) return;
 
   const attempt = getAttempt(old.attempt_id);
   if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
@@ -232,6 +238,7 @@ router.post('/:id/reissue', async (req, res) => {
 router.post('/:id/revoke', requireFacultyScope, (req, res) => {
   const cert = db.prepare('SELECT * FROM certificates WHERE id = ?').get(req.params.id);
   if (!cert) return res.status(404).json({ error: 'Certificate not found.' });
+  if (!certExamAllowed(req, res, cert.exam_id)) return;
   if (cert.status === 'revoked') return res.status(400).json({ error: 'Certificate is already revoked.' });
   db.prepare("UPDATE certificates SET status = 'revoked', revoked_at = datetime('now'), revoke_reason = ? WHERE id = ?").run(req.body.reason || 'Revoked by staff', req.params.id);
   logActivity(req.admin.username || 'admin', 'CERTIFICATE_REVOKED', cert.certificate_number, req.ip);
@@ -242,7 +249,7 @@ router.post('/:id/revoke', requireFacultyScope, (req, res) => {
 router.get('/:id/download', async (req, res) => {
   const cert = db.prepare(
     `SELECT c.*, st.surname, st.first_name, st.other_name, st.admission_number,
-            e.title as exam_title, e.scheduled_date, s.name as subject_name
+            e.title as exam_title, e.scheduled_date, e.subject_id, s.name as subject_name
      FROM certificates c
      JOIN students st ON st.id = c.student_id
      JOIN exams e ON e.id = c.exam_id
@@ -250,6 +257,7 @@ router.get('/:id/download', async (req, res) => {
      WHERE c.id = ?`
   ).get(req.params.id);
   if (!cert) return res.status(404).json({ error: 'Certificate not found.' });
+  if (!canAccessSubject(req.admin, cert.subject_id)) return res.status(403).json({ error: 'This exam belongs to another faculty subject.' });
   if (cert.status === 'revoked') return res.status(400).json({ error: 'Certificate is revoked and cannot be downloaded.' });
 
   // Serve stored file if available
@@ -285,6 +293,7 @@ router.get('/:id/download', async (req, res) => {
 
 // Bulk download all issued certificates for an exam as ZIP
 router.get('/exam/:examId/download-all', async (req, res) => {
+  if (!certExamAllowed(req, res, req.params.examId)) return;
   const certs = db.prepare(
     `SELECT c.*, st.surname, st.first_name, st.other_name, st.admission_number,
             e.title as exam_title, e.scheduled_date, s.name as subject_name

@@ -24,6 +24,9 @@ router.get('/', (req, res) => {
   const rows = db
     .prepare('SELECT id, username, role, active, full_name, school_name, created_at, updated_at FROM admin ORDER BY id ASC')
     .all();
+  for (const row of rows) {
+    row.subject_ids = db.prepare('SELECT subject_id FROM faculty_subjects WHERE admin_id = ?').all(row.id).map((r) => r.subject_id);
+  }
   res.json({ staff: rows });
 });
 
@@ -172,3 +175,27 @@ router.delete('/:id', (req, res) => {
 });
 
 module.exports = router;
+
+
+// Assign subjects to a faculty member. Once assigned, that teacher
+// sees/manages only those subjects. Empty list = unrestricted.
+router.put('/:id/subjects', (req, res) => {
+  const staff = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.params.id);
+  if (!staff) return res.status(404).json({ error: 'Staff account not found.' });
+  const ids = Array.isArray(req.body && req.body.subjectIds) ? req.body.subjectIds.map(Number) : null;
+  if (!ids || ids.some((id) => !Number.isInteger(id))) {
+    return res.status(400).json({ error: 'subjectIds must be an array of subject ids.' });
+  }
+  for (const id of ids) {
+    if (!db.prepare('SELECT id FROM subjects WHERE id = ?').get(id)) {
+      return res.status(400).json({ error: `Subject ${id} does not exist.` });
+    }
+  }
+  db.transaction(() => {
+    db.prepare('DELETE FROM faculty_subjects WHERE admin_id = ?').run(req.params.id);
+    const insert = db.prepare('INSERT INTO faculty_subjects (admin_id, subject_id) VALUES (?,?)');
+    for (const id of [...new Set(ids)]) insert.run(req.params.id, id);
+  })();
+  logActivity('admin', 'FACULTY_SUBJECTS_ASSIGNED', `staff=${staff.username} subjects=${ids.join(',') || 'all'}`, req.ip);
+  res.json({ message: ids.length ? 'Subjects assigned.' : 'Assignments cleared — unrestricted.', subjectIds: ids });
+});

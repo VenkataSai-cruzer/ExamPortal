@@ -5,6 +5,7 @@ const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { sanitizeText } = require('../utils/sanitize');
+const { assignedSubjectIds, requireSubjectAccess } = require('../utils/facultyScope');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -22,6 +23,8 @@ router.get('/', (req, res) => {
     WHERE 1=1`;
   const params = [];
 
+  const scope = assignedSubjectIds(req.admin);
+  if (scope !== null) { query += ` AND q.subject_id IN (${scope.map(() => '?').join(',')})`; params.push(...scope); }
   if (subjectId) { query += ' AND q.subject_id = ?'; params.push(subjectId); }
   if (classId) { query += ' AND q.class_id = ?'; params.push(classId); }
   if (difficulty) { query += ' AND q.difficulty = ?'; params.push(difficulty); }
@@ -39,6 +42,7 @@ router.get('/', (req, res) => {
 router.get('/:id', (req, res) => {
   const q = db.prepare('SELECT * FROM questions WHERE id = ?').get(req.params.id);
   if (!q) return res.status(404).json({ error: 'Question not found.' });
+  if (!requireSubjectAccess(req, res, q.subject_id)) return;
   res.json({ question: q });
 });
 
@@ -58,6 +62,7 @@ router.post('/', (req, res) => {
   if (err) return res.status(400).json({ error: err });
 
   const { subject_id, class_id, correct_option, difficulty } = req.body;
+  if (!requireSubjectAccess(req, res, subject_id)) return;
   const question_text = sanitizeText(req.body.question_text);
   const option_a = sanitizeText(req.body.option_a);
   const option_b = sanitizeText(req.body.option_b);
@@ -88,6 +93,7 @@ router.post('/', (req, res) => {
 router.put('/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM questions WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Question not found.' });
+  if (!requireSubjectAccess(req, res, existing.subject_id)) return;
 
   const inUse = db.prepare(
     `SELECT COUNT(*) as c FROM exam_questions eq
@@ -126,6 +132,7 @@ router.put('/:id', (req, res) => {
 router.delete('/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM questions WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Question not found.' });
+  if (!requireSubjectAccess(req, res, existing.subject_id)) return;
   // Prevent deletion of questions already used in an exam to preserve result integrity.
   const usage = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE question_id = ?').get(req.params.id).c;
   if (usage > 0) {

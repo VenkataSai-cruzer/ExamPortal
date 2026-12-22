@@ -3,6 +3,7 @@ const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { sanitizeText } = require('../utils/sanitize');
+const { assignedSubjectIds } = require('../utils/facultyScope');
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -28,7 +29,9 @@ router.delete('/classes/:id', (req, res) => {
 
 // ---------- Subjects ----------
 router.get('/subjects', (req, res) => {
-  res.json({ subjects: db.prepare('SELECT * FROM subjects ORDER BY name').all() });
+  const all = db.prepare('SELECT * FROM subjects ORDER BY name').all();
+  const scope = assignedSubjectIds(req.admin);
+  res.json({ subjects: scope === null ? all : all.filter((sub) => scope.includes(sub.id)) });
 });
 router.post('/subjects', (req, res) => {
   const name = sanitizeText(req.body.name);

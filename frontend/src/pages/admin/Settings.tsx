@@ -4,7 +4,7 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 import { useToast } from '../../context/ToastContext';
 import { ClassItem, Subject, ActivityLogEntry } from '../../types';
 
-type Tab = 'profile' | 'academic' | 'backup' | 'activity';
+type Tab = 'profile' | 'faculty' | 'academic' | 'backup' | 'activity';
 
 export default function Settings() {
   const { admin, updateAdmin } = useAdminAuth();
@@ -21,6 +21,7 @@ export default function Settings() {
       <div className="flex gap-1 border-b border-slate-200">
         {([
           ['profile', 'Profile & Security'],
+          ['faculty', 'Faculty & Subjects'],
           ['academic', 'Classes & Subjects'],
           ['backup', 'Backup & Restore'],
           ['activity', 'Activity Log'],
@@ -38,9 +39,96 @@ export default function Settings() {
       </div>
 
       {tab === 'profile' && <ProfileTab />}
+      {tab === 'faculty' && <FacultyTab />}
       {tab === 'academic' && <AcademicTab />}
       {tab === 'backup' && <BackupTab />}
       {tab === 'activity' && <ActivityTab />}
+    </div>
+  );
+}
+
+function FacultyTab() {
+  const { showToast } = useToast();
+  const [staff, setStaff] = useState<any[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [username, setUsername] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [created, setCreated] = useState('');
+
+  const load = () => {
+    api.get('/staff').then((res) => setStaff(res.data.staff)).catch(() => setStaff([]));
+    api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects)).catch(() => {});
+  };
+  useEffect(load, []);
+
+  const createTeacher = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await api.post('/staff', { username, full_name: fullName, role: 'teacher' });
+      setCreated(`Teacher created. Temporary password: ${res.data.temporaryPassword || '(set by you)'}`);
+      setUsername(''); setFullName('');
+      load();
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
+
+  const toggleSubject = async (member: any, subjectId: number) => {
+    const current: number[] = member.subject_ids || [];
+    const next = current.includes(subjectId)
+      ? current.filter((id) => id !== subjectId)
+      : [...current, subjectId];
+    try {
+      await api.put(`/staff/${member.id}/subjects`, { subjectIds: next });
+      showToast(next.length ? 'Subjects updated for ' + member.username : member.username + ' is now unrestricted.');
+      load();
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
+
+  return (
+    <div className="space-y-5">
+      <form onSubmit={createTeacher} className="card p-5 space-y-4">
+        <h2 className="font-semibold text-slate-900">Add Faculty</h2>
+        <p className="text-sm text-slate-500">
+          Each faculty member gets their own login. Assign subjects below and they will
+          see and manage only their subjects' questions, exams, live sessions and results.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <input className="input" placeholder="Username (e.g. maths.ravi)" value={username}
+            onChange={(e) => setUsername(e.target.value)} required />
+          <input className="input" placeholder="Full name" value={fullName}
+            onChange={(e) => setFullName(e.target.value)} />
+          <button className="btn-primary" type="submit">Create teacher</button>
+        </div>
+        {created && <div className="text-sm text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2">{created}</div>}
+      </form>
+
+      <div className="card p-5 space-y-4">
+        <h2 className="font-semibold text-slate-900">Faculty &amp; Assigned Subjects</h2>
+        {staff.map((member) => (
+          <div key={member.id} className="border border-slate-100 rounded-xl p-4">
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-slate-900">{member.full_name || member.username}</span>
+              <span className="text-xs text-slate-400">@{member.username}</span>
+              <span className="badge">{member.role}</span>
+              {member.role !== 'admin' && !(member.subject_ids || []).length && (
+                <span className="text-xs text-amber-600">no subjects assigned — unrestricted</span>
+              )}
+            </div>
+            {member.role !== 'admin' && (
+              <div className="flex flex-wrap gap-3 mt-3">
+                {subjects.map((sub) => (
+                  <label key={sub.id} className="flex items-center gap-1.5 text-sm text-slate-700">
+                    <input type="checkbox"
+                      checked={(member.subject_ids || []).includes(sub.id)}
+                      onChange={() => toggleSubject(member, sub.id)} />
+                    {sub.name}
+                  </label>
+                ))}
+                {subjects.length === 0 && <span className="text-sm text-slate-400">Add subjects in Classes &amp; Subjects first.</span>}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

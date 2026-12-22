@@ -49,6 +49,13 @@ CREATE TABLE IF NOT EXISTS subjects (
   name            TEXT NOT NULL UNIQUE
 );
 
+-- Faculty -> subject assignment (multi-faculty labs)
+CREATE TABLE IF NOT EXISTS faculty_subjects (
+  admin_id   INTEGER NOT NULL REFERENCES admin(id) ON DELETE CASCADE,
+  subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+  PRIMARY KEY (admin_id, subject_id)
+);
+
 -- ---------------------------------------------------------
 -- Students
 -- ---------------------------------------------------------

@@ -3,10 +3,22 @@ const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { autoLaunchKiosks } = require('../utils/kioskLaunch');
+const { assignedSubjectIds, canAccessSubject, requireExamAccess, requireSubjectAccess } = require('../utils/facultyScope');
 const { sanitizeText } = require('../utils/sanitize');
 
 const router = express.Router();
 router.use(requireAdmin);
+
+// Faculty subject scoping: a teacher assigned subjects can only touch
+// exams of those subjects (list is filtered, single-exam routes 403).
+router.use((req, res, next) => {
+  const match = req.path.match(/^\/(\d+)(\/|$)/);
+  if (match) {
+    const exam = db.prepare('SELECT id, subject_id FROM exams WHERE id = ?').get(match[1]);
+    if (exam && !requireExamAccess(req, res, exam)) return;
+  }
+  next();
+});
 
 function validateQuestionPool(questionIds, subjectId, classId) {
   if (!Array.isArray(questionIds) || questionIds.length === 0) return null;
@@ -59,7 +71,9 @@ router.get('/', (req, res) => {
        ORDER BY e.scheduled_date DESC, e.scheduled_time DESC`
     )
     .all();
-  res.json({ exams: rows.map(examRow) });
+  const scope = assignedSubjectIds(req.admin);
+  const visible = scope === null ? rows : rows.filter((e) => scope.includes(e.subject_id));
+  res.json({ exams: visible.map(examRow) });
 });
 
 router.get('/:id', (req, res) => {
@@ -92,6 +106,7 @@ router.post('/', (req, res) => {
     is_practice,
   } = req.body;
 
+  if (subject_id && !requireSubjectAccess(req, res, subject_id)) return;
   if (!title || !subject_id || !scheduled_date || !scheduled_time || !duration_minutes || !num_questions) {
     return res.status(400).json({ error: 'title, subject_id, scheduled_date, scheduled_time, duration_minutes and num_questions are required.' });
   }

@@ -92,6 +92,11 @@ addColumnIfMissing('attempt_answers', 'locked', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('certificates', 'signature', 'TEXT');
 addColumnIfMissing('certificates', 'signed_payload', 'TEXT');
 addColumnIfMissing('certificates', 'signing_key_id', 'TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS faculty_subjects (
+  admin_id INTEGER NOT NULL REFERENCES admin(id) ON DELETE CASCADE,
+  subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+  PRIMARY KEY (admin_id, subject_id)
+)`);
 db.exec(`CREATE TABLE IF NOT EXISTS cctv_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   source TEXT NOT NULL DEFAULT 'frigate',

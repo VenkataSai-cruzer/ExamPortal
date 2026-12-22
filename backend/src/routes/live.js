@@ -1,6 +1,7 @@
 const express = require('express');
 const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
+const { assignedSubjectIds, requireExamAccess } = require('../utils/facultyScope');
 
 // Live monitoring for teachers: who is writing, progress, flags, event feed.
 // Faculty (admin + teacher) access; the page polls this snapshot and also
@@ -11,7 +12,7 @@ router.use(requireAdmin);
 // Exams that are published/released or have attempts, newest first.
 router.get('/exams', (req, res) => {
   const rows = db.prepare(
-    `SELECT e.id, e.title, e.scheduled_date, e.scheduled_time, e.duration_minutes,
+    `SELECT e.id, e.title, e.subject_id, e.scheduled_date, e.scheduled_time, e.duration_minutes,
             e.is_published, e.is_released,
             (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id) AS attempt_count,
             (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id AND a.status = 'in_progress') AS in_progress_count
@@ -20,17 +21,19 @@ router.get('/exams', (req, res) => {
      ORDER BY e.id DESC
      LIMIT 50`
   ).all();
-  res.json({ exams: rows });
+  const scope = assignedSubjectIds(req.admin);
+  res.json({ exams: scope === null ? rows : rows.filter((e) => scope.includes(e.subject_id)) });
 });
 
 // Full live snapshot for one exam.
 router.get('/exams/:examId', (req, res) => {
   const exam = db.prepare(
-    `SELECT id, title, scheduled_date, scheduled_time, duration_minutes,
+    `SELECT id, title, subject_id, scheduled_date, scheduled_time, duration_minutes,
             is_published, is_released, num_questions, adaptive
      FROM exams WHERE id = ?`
   ).get(req.params.examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
 
   const attempts = db.prepare(
     `SELECT a.id AS attempt_id, a.status, a.started_at, a.expires_at, a.submitted_at,

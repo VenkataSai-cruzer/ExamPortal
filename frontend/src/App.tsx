@@ -34,7 +34,6 @@ import LiveMonitoring from './pages/admin/LiveMonitoring';
 import StudentDashboard from './pages/student/StudentDashboard';
 import ExamTaking from './pages/student/ExamTaking';
 import ResultReview from './pages/student/ResultReview';
-import ChangePassword from './pages/student/ChangePassword';
 
 // Titles are derived from the path so the student bundle never ships
 // admin section names.
@@ -70,7 +69,6 @@ export default function App() {
                 <>
                   <Route path="/" element={<Navigate to="/student/login" replace />} />
                   <Route path="/student/login" element={<StudentLogin />} />
-                  <Route path="/student/change-password" element={<ChangePassword />} />
 
                   <Route element={<RequireStudent />}>
                     <Route path="/student/dashboard" element={<StudentDashboard />} />

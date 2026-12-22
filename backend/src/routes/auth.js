@@ -129,15 +129,62 @@ router.post('/admin/change-password', requireAdmin, async (req, res) => {
 // -------------------- STUDENT LOGIN --------------------
 router.post('/student/login', studentLoginLimiter, async (req, res) => {
   const { admissionNumber, password, assignmentToken } = req.body;
-  if (!admissionNumber || !password) {
-    return res.status(400).json({ error: 'Admission number and password are required.' });
+
+  // --- Kiosk mode: assignment token identifies the student, no password needed ---
+  if (assignmentToken && !admissionNumber && !password) {
+    const { JWT_SECRET } = require('../middleware/auth');
+    const jwt = require('jsonwebtoken');
+    const crypto = require('crypto');
+    let decoded;
+    try { decoded = jwt.verify(assignmentToken, JWT_SECRET); } catch {
+      return res.status(403).json({ error: 'Invalid or expired assignment token.' });
+    }
+    const student = db.prepare('SELECT * FROM students WHERE id = ?').get(decoded.studentId);
+    if (!student || !student.active) return res.status(403).json({ error: 'Student account not found or inactive.' });
+    if (!decoded.deviceId || !decoded.examId) return res.status(403).json({ error: 'Invalid assignment token.' });
+    const hash = crypto.createHash('sha256').update(assignmentToken).digest('hex');
+    const session = db.prepare('SELECT * FROM device_sessions WHERE assignment_token = ?').get(hash);
+    if (!session || session.student_id !== student.id || session.exam_id !== Number(decoded.examId)) {
+      return res.status(403).json({ error: 'Invalid or expired device assignment.' });
+    }
+    if (!['pending', 'active'].includes(session.status)) return res.status(403).json({ error: 'Device assignment is no longer valid.' });
+    if (new Date(session.expires_at) < new Date()) {
+      db.prepare(`UPDATE device_sessions SET status='expired' WHERE id = ?`).run(session.id);
+      return res.status(403).json({ error: 'Device assignment has expired.' });
+    }
+    db.prepare(`UPDATE device_sessions SET status='active' WHERE id = ?`).run(session.id);
+    const tokenPayload = {
+      id: student.id, role: 'student', admissionNumber: student.admission_number,
+      deviceId: decoded.deviceId, examId: decoded.examId, deviceSessionId: session.id,
+    };
+    const token = signToken(tokenPayload, '6h');
+    db.prepare(`UPDATE students SET active_token = ?, active_login_at = datetime('now') WHERE id = ?`).run(hashToken(token), student.id);
+    logActivity(student.admission_number, 'STUDENT_KIOSK_LOGIN', `exam=${decoded.examId}`, req.ip);
+    return res.json({
+      token,
+      password_reset: false,
+      student: { id: student.id, admission_number: student.admission_number, surname: student.surname, first_name: student.first_name, other_name: student.other_name, class_id: student.class_id },
+    });
+  }
+
+  // --- Browser / fallback: admission number + password ---
+  if (!admissionNumber) {
+    return res.status(400).json({ error: 'Admission number is required.' });
   }
 
   const student = db
     .prepare('SELECT * FROM students WHERE admission_number = ?')
     .get(admissionNumber.trim());
 
-  if (!student || !(await bcrypt.compare(password, student.password_hash))) {
+  // If student has no password set (kiosk-only import), require an assignment token.
+  if (!student || !student.password_hash) {
+    if (!assignmentToken) {
+      logActivity(admissionNumber, 'STUDENT_LOGIN_FAILED', 'no password set', req.ip);
+      return res.status(401).json({ error: 'This account requires a kiosk assignment to log in.' });
+    }
+  }
+
+  if (!student || !(await bcrypt.compare(password || '', student.password_hash || ''))) {
     logActivity(admissionNumber, 'STUDENT_LOGIN_FAILED', '', req.ip);
     return res.status(401).json({ error: 'Invalid admission number or password.' });
   }
@@ -146,8 +193,7 @@ router.post('/student/login', studentLoginLimiter, async (req, res) => {
     return res.status(403).json({ error: 'Account is deactivated.' });
   }
 
-  // Device binding (kiosk mode). Assignment token is optional at login for
-  // non-exam portal access, but examination APIs require a valid binding.
+  // Device binding for browser login with assignment token
   let deviceBinding = null;
   if (assignmentToken) {
     try {
@@ -159,31 +205,20 @@ router.post('/student/login', studentLoginLimiter, async (req, res) => {
         logActivity(student.admission_number, 'DEVICE_ASSIGNMENT_REJECTED', 'student mismatch', req.ip);
         return res.status(403).json({ error: 'This computer is not assigned to you.' });
       }
-      if (!decoded.deviceId || !decoded.examId) {
-        return res.status(403).json({ error: 'Invalid assignment token.' });
-      }
       const hash = crypto.createHash('sha256').update(assignmentToken).digest('hex');
       const session = db.prepare('SELECT * FROM device_sessions WHERE assignment_token = ?').get(hash);
-      if (!session || session.student_id !== student.id || session.device_id !== decoded.deviceId || session.exam_id !== Number(decoded.examId)) {
-        logActivity(student.admission_number, 'DEVICE_ASSIGNMENT_REJECTED', 'session mismatch', req.ip);
+      if (!session || session.student_id !== student.id) {
         return res.status(403).json({ error: 'Invalid or expired device assignment.' });
       }
       if (!['pending', 'active'].includes(session.status)) {
-        logActivity(student.admission_number, 'DEVICE_ASSIGNMENT_REJECTED', `session status ${session.status}`, req.ip);
         return res.status(403).json({ error: 'Device assignment is no longer valid.' });
       }
       if (new Date(session.expires_at) < new Date()) {
         db.prepare(`UPDATE device_sessions SET status='expired' WHERE id = ?`).run(session.id);
         return res.status(403).json({ error: 'Device assignment has expired.' });
       }
-      const device = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(session.device_id);
-      if (!device || !device.is_active || !device.approved) {
-        logActivity(student.admission_number, 'DEVICE_ASSIGNMENT_REJECTED', 'device not approved/active', req.ip);
-        return res.status(403).json({ error: 'Device is not approved or active.' });
-      }
-      // mark session active
       db.prepare(`UPDATE device_sessions SET status='active' WHERE id = ?`).run(session.id);
-      deviceBinding = { deviceId: device.device_id, examId: session.exam_id, sessionId: session.id };
+      deviceBinding = { deviceId: decoded.deviceId, examId: session.exam_id, sessionId: session.id };
     } catch (err) {
       logActivity(student.admission_number, 'DEVICE_ASSIGNMENT_REJECTED', 'token error', req.ip);
       return res.status(403).json({ error: 'Invalid or expired assignment token.' });

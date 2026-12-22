@@ -10,7 +10,5 @@ export function RequireAdmin() {
 export function RequireStudent() {
   const token = getStudentToken();
   if (!token) return <Navigate to="/student/login" replace />;
-  const needsReset = localStorage.getItem('cbt_student_password_reset') === '1';
-  if (needsReset) return <Navigate to="/student/change-password" replace />;
   return <Outlet />;
 }

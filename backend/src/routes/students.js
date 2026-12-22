@@ -82,17 +82,18 @@ router.post('/', (req, res) => {
     return res.status(409).json({ error: 'A student with this admission number already exists.' });
   }
 
-  const tempPassword = generateTempPassword();
-  const passwordHash = bcrypt.hashSync(tempPassword, 10);
+  // No password needed for kiosk-only students. Store a stub hash so the
+  // column stays non-null; it will never match a real bcrypt compare.
+  const stubHash = '$2a$10$unusedstubhashfortelekioskstudentaccounts0000000000000';
   const result = db
     .prepare(
       `INSERT INTO students (admission_number, surname, first_name, other_name, class_id, password_hash, password_reset)
-       VALUES (?, ?, ?, ?, ?, ?, 1)`
+       VALUES (?, ?, ?, ?, ?, ?, 0)`
     )
-    .run(admission_number.trim(), surname.trim(), first_name.trim(), other_name?.trim() || null, class_id || null, passwordHash);
+    .run(admission_number.trim(), surname.trim(), first_name.trim(), other_name?.trim() || null, class_id || null, stubHash);
 
   logActivity('admin', 'STUDENT_CREATED', `${admission_number} - ${surname} ${first_name}`, req.ip);
-  res.status(201).json({ id: result.lastInsertRowid, message: 'Student added successfully.', temporaryPassword: tempPassword });
+  res.status(201).json({ id: result.lastInsertRowid, message: 'Student added successfully.' });
 });
 
 // Update student
@@ -235,9 +236,10 @@ router.post('/import', upload.single('file'), async (req, res) => {
       return cls.id;
     };
 
+    const stubHash = '$2a$10$unusedstubhashfortelekioskstudentaccounts0000000000000';
     const insertStmt = db.prepare(
       `INSERT INTO students (admission_number, surname, first_name, other_name, class_id, password_hash, password_reset)
-       VALUES (?, ?, ?, ?, ?, ?, 1)`
+       VALUES (?, ?, ?, ?, ?, ?, 0)`
     );
     const updateStmt = db.prepare(
       `UPDATE students SET surname = ?, first_name = ?, other_name = ?, class_id = ?, updated_at = datetime('now')
@@ -276,10 +278,7 @@ router.post('/import', upload.single('file'), async (req, res) => {
           updateStmt.run(surname, firstName, otherName || null, classId, admissionNumber);
           updated++;
         } else {
-          const tempPassword = generateTempPassword();
-          const passwordHash = bcrypt.hashSync(tempPassword, 10);
-          insertStmt.run(admissionNumber, surname, firstName, otherName || null, classId, passwordHash);
-          temporaryPasswords.push({ admission_number: admissionNumber, password: tempPassword });
+          insertStmt.run(admissionNumber, surname, firstName, otherName || null, classId, stubHash);
           created++;
         }
       }
@@ -290,7 +289,7 @@ router.post('/import', upload.single('file'), async (req, res) => {
     // Log only after the import transaction commits, so the audit event
     // reflects a durable change and not a transaction that later rolled back.
     logActivity('admin', 'STUDENTS_IMPORTED', `created=${created}, updated=${updated}, errors=${errors.length}`, req.ip);
-    res.json({ message: 'Import complete.', created, updated, errors, temporaryPasswords });
+    res.json({ message: 'Import complete.', created, updated, errors });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to process file. Ensure it is a valid Excel or CSV file.' });

@@ -6,7 +6,7 @@ interface StudentAuthContextType {
   student: Student | null;
   passwordReset: boolean;
   login: (admissionNumber: string, password: string, assignmentToken?: string) => Promise<void>;
-  changePassword: (newPassword: string) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -36,8 +36,8 @@ export function StudentAuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const changePassword = async (newPassword: string) => {
-    const res = await api.post('/auth/student/change-password', { newPassword });
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    const res = await api.post('/auth/student/change-password', { currentPassword, newPassword });
     if (res.data.token) {
       localStorage.setItem('cbt_student_token', res.data.token);
     }

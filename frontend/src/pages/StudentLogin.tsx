@@ -35,11 +35,15 @@ export default function StudentLogin() {
     setLoading(true);
     try {
       await login(admissionNumber, password, assignmentToken || undefined);
-      if (localStorage.getItem('cbt_student_password_reset') === '1') {
-        navigate('/student/change-password', { replace: true });
-      } else {
-        navigate('/student/dashboard', { replace: true });
-      }
+      // login() updates passwordReset state; read it from context after the call.
+      // We navigate inside a setTimeout so React has committed the state update.
+      setTimeout(() => {
+        if (localStorage.getItem('cbt_student_password_reset') === '1') {
+          navigate('/student/change-password', { replace: true });
+        } else {
+          navigate('/student/dashboard', { replace: true });
+        }
+      }, 0);
     } catch (err) {
       setError(apiErrorMessage(err));
     } finally {

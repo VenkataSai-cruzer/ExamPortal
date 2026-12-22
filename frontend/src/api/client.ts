@@ -12,7 +12,10 @@ export function getStudentToken() {
 }
 
 api.interceptors.request.use((config) => {
-  const isStudentRoute = config.url?.includes('/exam-session') || config.url?.includes('/auth/student');
+  const url = config.url || '';
+  const isStudentRoute =
+    url.includes('/exam-session') ||
+    url.includes('/auth/student');
   const token = isStudentRoute ? getStudentToken() : getAdminToken();
   if (token) {
     config.headers = config.headers || {};

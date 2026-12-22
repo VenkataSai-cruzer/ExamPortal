@@ -17,14 +17,14 @@ const studentLoginLimiter = createRateLimiter({
 const router = express.Router();
 
 // -------------------- ADMIN LOGIN --------------------
-router.post('/admin/login', adminLoginLimiter, (req, res) => {
+router.post('/admin/login', adminLoginLimiter, async (req, res) => {
   const { username, password, totpCode } = req.body;
   if (!username || !password) {
     return res.status(400).json({ error: 'Username and password are required.' });
   }
 
   const admin = db.prepare('SELECT * FROM admin WHERE username = ?').get(username.trim());
-  if (!admin || !bcrypt.compareSync(password, admin.password_hash)) {
+  if (!admin || !(await bcrypt.compare(password, admin.password_hash))) {
     logActivity(username || 'unknown', 'ADMIN_LOGIN_FAILED', '', req.ip);
     return res.status(401).json({ error: 'Invalid username or password.' });
   }
@@ -92,9 +92,9 @@ router.post('/admin/totp/enable', requireAdmin, (req, res) => {
   res.json({ ok: true, enabled: true });
 });
 
-router.post('/admin/totp/disable', requireAdmin, (req, res) => {
+router.post('/admin/totp/disable', requireAdmin, async (req, res) => {
   const admin = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.admin.id);
-  if (!req.body.password || !bcrypt.compareSync(req.body.password, admin.password_hash)) {
+  if (!req.body.password || !(await bcrypt.compare(req.body.password, admin.password_hash))) {
     return res.status(401).json({ error: 'Password confirmation required to disable 2FA.' });
   }
   db.prepare('UPDATE admin SET totp_enabled = 0, totp_secret_enc = NULL WHERE id = ?').run(req.admin.id);
@@ -103,7 +103,7 @@ router.post('/admin/totp/disable', requireAdmin, (req, res) => {
 });
 
 // Change admin password
-router.post('/admin/change-password', requireAdmin, (req, res) => {
+router.post('/admin/change-password', requireAdmin, async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   if (!currentPassword || !newPassword) {
     return res.status(400).json({ error: 'Current and new password are required.' });
@@ -113,11 +113,11 @@ router.post('/admin/change-password', requireAdmin, (req, res) => {
   }
 
   const admin = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.admin.id);
-  if (!bcrypt.compareSync(currentPassword, admin.password_hash)) {
+  if (!(await bcrypt.compare(currentPassword, admin.password_hash))) {
     return res.status(401).json({ error: 'Current password is incorrect.' });
   }
 
-  const newHash = bcrypt.hashSync(newPassword, 10);
+  const newHash = await bcrypt.hash(newPassword, 10);
   db.prepare(`UPDATE admin SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(
     newHash,
     req.admin.id
@@ -127,7 +127,7 @@ router.post('/admin/change-password', requireAdmin, (req, res) => {
 });
 
 // -------------------- STUDENT LOGIN --------------------
-router.post('/student/login', studentLoginLimiter, (req, res) => {
+router.post('/student/login', studentLoginLimiter, async (req, res) => {
   const { admissionNumber, password, assignmentToken } = req.body;
   if (!admissionNumber || !password) {
     return res.status(400).json({ error: 'Admission number and password are required.' });
@@ -137,7 +137,7 @@ router.post('/student/login', studentLoginLimiter, (req, res) => {
     .prepare('SELECT * FROM students WHERE admission_number = ?')
     .get(admissionNumber.trim());
 
-  if (!student || !bcrypt.compareSync(password, student.password_hash)) {
+  if (!student || !(await bcrypt.compare(password, student.password_hash))) {
     logActivity(admissionNumber, 'STUDENT_LOGIN_FAILED', '', req.ip);
     return res.status(401).json({ error: 'Invalid admission number or password.' });
   }
@@ -221,7 +221,7 @@ router.post('/student/login', studentLoginLimiter, (req, res) => {
 });
 
 // Student change password (used for forced first-login password change and voluntary change)
-router.post('/student/change-password', requireStudent, (req, res) => {
+router.post('/student/change-password', requireStudent, async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   if (!newPassword || newPassword.length < 6) {
     return res.status(400).json({ error: 'New password must be at least 6 characters.' });
@@ -232,11 +232,11 @@ router.post('/student/change-password', requireStudent, (req, res) => {
 
   // Current password is always required (including the forced first-login
   // change, where it is the temporary password the student just used).
-  if (!currentPassword || !bcrypt.compareSync(currentPassword, student.password_hash)) {
+  if (!currentPassword || !(await bcrypt.compare(currentPassword, student.password_hash))) {
     return res.status(401).json({ error: 'Current password is incorrect.' });
   }
 
-  const newHash = bcrypt.hashSync(newPassword, 10);
+  const newHash = await bcrypt.hash(newPassword, 10);
   db.prepare(
     `UPDATE students SET password_hash = ?, password_reset = 0, active_token = NULL, updated_at = datetime('now') WHERE id = ?`
   ).run(newHash, req.student.id);

@@ -143,7 +143,6 @@ export default function LiveMonitoring() {
   const toggleProjector = async () => {
     if (!projector) {
       setProjector(true);
-      try { await projectorRef.current?.requestFullscreen(); } catch { /* windowed fallback */ }
     } else {
       setProjector(false);
       try { await document.exitFullscreen(); } catch { /* already exited */ }
@@ -155,6 +154,12 @@ export default function LiveMonitoring() {
     document.addEventListener('fullscreenchange', onChange);
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
+
+  useEffect(() => {
+    if (projector && projectorRef.current) {
+      projectorRef.current.requestFullscreen().catch(() => {});
+    }
+  }, [projector]);
 
   const summary = snapshot?.summary;
 
@@ -233,7 +238,7 @@ export default function LiveMonitoring() {
 
       {error && <div className="card p-4 text-amber-700 bg-amber-50">{error}</div>}
 
-      {summary && summary.total > 0 && summary.in_progress === 0 && summary.submitted >= summary.total && (
+      {summary && summary.total > 0 && summary.in_progress === 0 && summary.submitted >= summary.total && examId !== null && (
         <div className="card p-4 flex flex-wrap items-center justify-between gap-3 bg-emerald-50 border-emerald-200">
           <div className="text-emerald-800 font-medium">
             Everyone has submitted. End the exam to close kiosk mode on all systems.
@@ -270,7 +275,7 @@ export default function LiveMonitoring() {
       )}
 
       <div className="grid lg:grid-cols-3 gap-5 items-start">
-        <div className="card overflow-auto lg:col-span-2">
+        <div className="card overflow-x-auto lg:col-span-2">
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-slate-50 text-slate-600">

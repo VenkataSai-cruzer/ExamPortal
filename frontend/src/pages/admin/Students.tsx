@@ -76,7 +76,7 @@ export default function Students() {
         await api.put(`/students/${editingId}`, payload);
         showToast('Student updated successfully.');
       } else {
-        const res = await api.post('/students', payload);
+        await api.post('/students', payload);
         showToast('Student added successfully.');
       }
       setModalOpen(false);

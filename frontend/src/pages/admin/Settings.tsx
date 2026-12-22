@@ -7,8 +7,6 @@ import { ClassItem, Subject, ActivityLogEntry } from '../../types';
 type Tab = 'profile' | 'faculty' | 'academic' | 'backup' | 'activity';
 
 export default function Settings() {
-  const { admin, updateAdmin } = useAdminAuth();
-  const { showToast } = useToast();
   const [tab, setTab] = useState<Tab>('profile');
 
   return (

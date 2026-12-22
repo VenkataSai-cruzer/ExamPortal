@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
-import { Subject, ClassItem, AcademicSession } from '../../types';
+import { Subject, ClassItem } from '../../types';
 
 interface SelectedQuestion { id: number; marks: number; }
 interface QuestionRow {
@@ -32,7 +32,6 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const [title, setTitle] = useState('');
   const [subject_id, setSubject_id] = useState('');
   const [class_id, setClass_id] = useState('');
-  const [session_id, setSession_id] = useState('');
   const [description, setDescription] = useState('');
   const [duration_minutes, setDuration_minutes] = useState(60);
   const [pass_mark_percent, setPass_mark_percent] = useState(50);
@@ -47,7 +46,6 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [sessions, setSessions] = useState<AcademicSession[]>([]);
   const [allQuestions, setAllQuestions] = useState<QuestionRow[]>([]);
   const [selected, setSelected] = useState<SelectedQuestion[]>([]);
   const [newQuestion, setNewQuestion] = useState<NewQuestion>(emptyNewQuestion);
@@ -86,7 +84,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   useEffect(() => {
     if (!open) return;
     setStep(1);
-    setTitle(''); setSubject_id(''); setClass_id(''); setSession_id(''); setDescription('');
+    setTitle(''); setSubject_id(''); setClass_id(''); setDescription('');
     setDuration_minutes(60); setPass_mark_percent(50); setNegative_marking(false);
     setInstructions(''); setScheduled_date(''); setScheduled_time('');
     setShuffle_questions(true); setShuffle_options(true);
@@ -98,15 +96,13 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
 
   async function loadMeta() {
     try {
-      const [subjRes, classRes, sessRes, qRes] = await Promise.all([
+      const [subjRes, classRes, qRes] = await Promise.all([
         api.get('/meta/subjects'),
         api.get('/meta/classes'),
-        api.get('/meta/sessions'),
         api.get('/questions?pageSize=200'),
       ]);
       setSubjects(subjRes.data.subjects || []);
       setClasses(classRes.data.classes || []);
-      setSessions(sessRes.data.sessions || []);
       setAllQuestions(qRes.data.questions || []);
     } catch (e) { /* handled on use */ }
   }
@@ -200,7 +196,6 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         title: title.trim(),
         subject_id: Number(subject_id),
         class_id: class_id ? Number(class_id) : null,
-        session_id: session_id ? Number(session_id) : null,
         scheduled_date,
         scheduled_time,
         duration_minutes: Number(duration_minutes),
@@ -288,13 +283,6 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                 ) : null;
               })()}
             </div>
-          </div>
-          <div>
-            <label className="label">Academic session (optional)</label>
-            <select className="input" value={session_id} onChange={(e) => setSession_id(e.target.value)}>
-              <option value="">None</option>
-              {sessions.map((s) => <option key={s.id} value={s.id}>{s.name}{s.term ? ` - ${s.term}` : ''}</option>)}
-            </select>
           </div>
           <div>
             <label className="label">Description</label>
@@ -465,7 +453,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         <div className="space-y-4">
           <div>
             <label className="label">Basic details</label>
-            <p className="text-sm text-slate-700">Name: {title} - Subject: {subjects.find((s) => s.id === Number(subject_id))?.name || subject_id} - Class: {class_id ? classes.find((c) => c.id === Number(class_id))?.name : 'All classes'} - Session: {session_id ? sessions.find((s) => s.id === Number(session_id))?.name : 'None'}</p>
+            <p className="text-sm text-slate-700">Name: {title} - Subject: {subjects.find((s) => s.id === Number(subject_id))?.name || subject_id} - Class: {class_id ? classes.find((c) => c.id === Number(class_id))?.name : 'All classes'}</p>
             <p className="text-sm text-slate-700 mt-1">Description: {description || ' - '}</p>
           </div>
           <div>

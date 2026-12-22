@@ -237,6 +237,17 @@ export default function Seating() {
     }
   };
 
+  const deletePlan = async (planId: number) => {
+    if (!confirm('Delete this draft seating plan?')) return;
+    try {
+      await api.delete(`/admin/seating/plans/${planId}`);
+      showToast('Plan deleted.');
+      api.get(`/admin/seating/plans?examId=${examId}`).then((r) => setPlans(r.data.plans));
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    }
+  };
+
   const publishedExams = exams.filter((e) => e.is_published);
 
   if (loading) return <div className="text-slate-400">Loading…</div>;
@@ -265,7 +276,7 @@ export default function Seating() {
           </div>
           <div>
             <label className="label">Class</label>
-            <select className="input" value={classId} onChange={(e) => setClassId(e.target.value)} disabled={!!exams.find((e) => e.id === Number(examId))?.class_id} title={exams.find((e) => e.id === Number(examId))?.class_id ? 'Class is locked to the selected exam\'s class to prevent mismatched assignments.' : ''}>
+            <select className="input" value={classId} onChange={(e) => setClassId(e.target.value)} disabled={!!exams.find((e) => e.id === Number(examId))?.class_id} title={exams.find((e) => e.id === Number(examId))?.class_id ? "Class is locked to the selected exam's class to prevent mismatched assignments." : ''}>
               <option value="">Select class</option>
               {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
             </select>
@@ -385,7 +396,7 @@ export default function Seating() {
             </div>
           </div>
 
-          <div className="overflow-auto">
+          <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-slate-600">
                 <tr>
@@ -426,7 +437,7 @@ export default function Seating() {
       )}
 
       {plans.length > 0 && (
-        <div className="card overflow-auto">
+        <div className="card overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-slate-600">
               <tr>
@@ -446,6 +457,9 @@ export default function Seating() {
                   <td className="p-3 text-xs">{p.created_at}</td>
                   <td className="p-3">
                     <button className="btn-ghost text-xs" onClick={() => viewPlan(p)}>View</button>
+                    {p.status === 'draft' && (
+                      <button className="btn-ghost text-xs text-red-600" onClick={() => deletePlan(p.id)}>Delete</button>
+                    )}
                   </td>
                 </tr>
               ))}

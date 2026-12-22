@@ -48,7 +48,7 @@ export default function Dashboard() {
     { label: 'Questions', value: summary?.totalQuestions, icon: 'file-text', to: '/admin/questions', color: 'brand' },
     { label: 'Published Exams', value: summary?.publishedExams, sub: `of ${summary?.totalExams ?? 0} total`, icon: 'calendar', to: '/admin/exams', color: 'brand' },
     { label: 'Completed Attempts', value: summary?.totalAttempts, icon: 'award', to: '/admin/results', color: 'success' },
-    { label: 'In Progress Now', value: summary?.inProgress, icon: 'clock', to: '/admin/results', color: 'warning', accent: true },
+    { label: 'In Progress Now', value: summary?.inProgress, icon: 'clock', to: '/admin/live', color: 'warning', accent: true },
     { label: 'Average Score', value: summary ? `${summary.averageScore}%` : undefined, icon: 'bar-chart', to: '/admin/reports', color: 'brand' },
   ];
 

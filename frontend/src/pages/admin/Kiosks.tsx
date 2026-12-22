@@ -192,7 +192,7 @@ export default function Kiosks() {
       {loading ? <div className="text-slate-400">Loading…</div> : (
         <>
           {tab === 'devices' && (
-            <div className="card overflow-auto">
+            <div className="card overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-slate-600">
                   <tr>
@@ -236,7 +236,7 @@ export default function Kiosks() {
           )}
 
           {tab === 'releases' && (
-            <div className="card overflow-auto">
+            <div className="card overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-slate-600">
                   <tr>
@@ -258,7 +258,7 @@ export default function Kiosks() {
                       <td className="p-3">{r.is_approved ? 'Yes' : 'No'}</td>
                       <td className="p-3 text-xs">{r.uploaded_at}</td>
                       <td className="p-3 flex gap-2">
-                        <button className="btn-ghost text-xs" onClick={() => approveRelease(r, !r.is_approved)}>{r.is_approved ? 'Unapprove' : 'Approve'}</button>
+                        <button className="btn-secondary text-xs" onClick={() => approveRelease(r, !r.is_approved)}>{r.is_approved ? 'Unapprove' : 'Approve'}</button>
                         <button className="btn-ghost text-xs text-red-600" onClick={() => deleteRelease(r)}>Delete</button>
                       </td>
                     </tr>
@@ -269,7 +269,7 @@ export default function Kiosks() {
           )}
 
           {tab === 'deployments' && (
-            <div className="card overflow-auto">
+            <div className="card overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-slate-600">
                   <tr>
@@ -291,8 +291,8 @@ export default function Kiosks() {
                       <td className="p-3 text-xs">{d.started_at}</td>
                       <td className="p-3 text-xs">{d.finished_at || '—'}</td>
                       <td className="p-3 flex gap-2">
-                        <button className="btn-ghost text-xs" onClick={() => markDeployment(d, 'healthy')}>Mark Healthy</button>
-                        <button className="btn-ghost text-xs" onClick={() => markDeployment(d, 'failed')}>Mark Failed</button>
+                        {d.status !== 'healthy' && <button className="btn-ghost text-xs" onClick={() => markDeployment(d, 'healthy')}>Mark Healthy</button>}
+                        {d.status !== 'failed' && <button className="btn-ghost text-xs" onClick={() => markDeployment(d, 'failed')}>Mark Failed</button>}
                         <button className="btn-ghost text-xs text-red-600" onClick={() => rollbackDeployment(d)}>Rollback</button>
                       </td>
                     </tr>

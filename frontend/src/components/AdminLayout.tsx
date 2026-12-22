@@ -7,7 +7,6 @@ import CommandPalette from './CommandPalette';
 const navItems = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: 'grid', group: 'main' },
   { to: '/admin/students', label: 'Students', icon: 'users', group: 'main' },
-  { to: '/admin/students/import', label: 'Student Import', icon: 'upload', group: 'main' },
   { to: '/admin/questions', label: 'Questions', icon: 'file-text', group: 'main' },
   { to: '/admin/exams', label: 'Exams', icon: 'calendar', group: 'main' },
   { to: '/admin/live', label: 'Live Monitoring', icon: 'activity', group: 'main' },

@@ -136,6 +136,7 @@ export default function Results() {
                 <th className="px-4 py-3 font-medium">Admission No.</th>
                 <th className="px-4 py-3 font-medium">Name</th>
                 <th className="px-4 py-3 font-medium">Class</th>
+                <th className="px-4 py-3 font-medium">Tab Switches</th>
                 <th className="px-4 py-3 font-medium">Score</th>
                 <th className="px-4 py-3 font-medium">%</th>
                 <th className="px-4 py-3 font-medium">Result</th>
@@ -145,15 +146,16 @@ export default function Results() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>
+                <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>
               ) : results.length === 0 ? (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">No submissions yet for this exam.</td></tr>
+                <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">No submissions yet for this exam.</td></tr>
               ) : (
                 results.map((r) => (
                   <tr key={r.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
                     <td className="px-4 py-3 font-mono text-slate-700">{r.admission_number}</td>
                     <td className="px-4 py-3 text-slate-800">{r.surname} {r.first_name}</td>
                     <td className="px-4 py-3 text-slate-500">{r.class_name || '—'}</td>
+                    <td className="px-4 py-3 text-center">{r.tab_switch_count ?? 0}</td>
                     <td className="px-4 py-3 text-slate-700">{r.correct_count}/{r.total_questions}</td>
                     <td className="px-4 py-3 font-medium text-slate-800">{r.percentage}%</td>
                     <td className="px-4 py-3">

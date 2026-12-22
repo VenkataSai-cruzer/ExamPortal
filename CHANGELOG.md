@@ -11,6 +11,17 @@ follow [Semantic Versioning](https://semver.org).
   as exam history and reject deletion with a clear error.
 - Sample import templates are served at `/samples/…` so the Settings
   wizard's "Download template" link works.
+- **Release-time exam snapshots** (`exam_snapshots` table,
+  `utils/examSnapshot.js`). Every exam now freezes its full question
+  set (text, options, correct key, marks, difficulty) the moment it is
+  published. Attempts store `snapshot_id` and are served and scored
+  exclusively from that frozen copy — later edits to the question bank
+  or exam config cannot change a running or finished attempt.
+  Legacy attempts (no `snapshot_id`) keep their existing live-table
+  scoring path byte-for-byte. Regrade and item-analysis also use
+  snapshot facts where available.
+- Shared `scoreAttempt` util consolidates scoring logic used by both
+  finalization and regrade so both always agree.
 - Live Monitoring with projector mode: per-student progress, flags,
   disconnect detection, live event feed.
 - Optional TLS (HTTPS) on the LAN with a certificate generation script.

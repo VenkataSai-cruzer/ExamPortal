@@ -1,5 +1,7 @@
 const db = require('../db/db');
 const { pointsFor } = require('./adaptive');
+const { snapshotForAttempt, questionSource, marksSource } = require('./examSnapshot');
+const { scoreAttempt } = require('./scoreAttempt');
 
 function finalizeAttempt(attemptId, auto) {
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(attemptId);
@@ -9,42 +11,25 @@ function finalizeAttempt(attemptId, auto) {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(attempt.exam_id);
   const answers = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ?').all(attempt.id);
 
-  // Per-question marks from exam_questions (default 1 when unset/0 for backward compat).
-  const marksByQuestion = {};
-  const eqRows = db.prepare('SELECT question_id, marks FROM exam_questions WHERE exam_id = ?').all(attempt.exam_id);
-  for (const r of eqRows) marksByQuestion[r.question_id] = r.marks && r.marks > 0 ? r.marks : 1;
-
-  let correct = 0, wrong = 0, skipped = 0;
-  let score = 0;
-  let totalMarks = 0;
-  for (const ans of answers) {
-    // Adaptive exams weight by difficulty reached (easy 1, medium 2, hard 3)
-    // instead of fixed per-question marks.
-    let qMarks = marksByQuestion[ans.question_id] || 1;
-    if (exam.adaptive) {
-      const dq = db.prepare('SELECT difficulty FROM questions WHERE id = ?').get(ans.question_id);
-      qMarks = pointsFor(dq ? dq.difficulty : 'medium');
-    }
-    totalMarks += qMarks;
-    if (!ans.selected_option) {
-      skipped++;
-      continue;
-    }
-    const question = db.prepare('SELECT correct_option FROM questions WHERE id = ?').get(ans.question_id);
-    if (question && question.correct_option === ans.selected_option) {
-      correct++;
-      score += qMarks;
-    } else {
-      wrong++;
-      if (exam.negative_marking) {
-        score -= qMarks;
-      }
-    }
-  }
-
-  const total = answers.length;
-  const percentage = totalMarks > 0 ? Math.round((score / totalMarks) * 10000) / 100 : 0;
-  const passed = percentage >= exam.pass_mark_percent ? 1 : 0;
+  // Snapshot-first scoring: an attempt bound to a release snapshot is
+  // scored against the frozen key/marks/config; legacy attempts keep
+  // reading the live tables exactly as before.
+  const snap = snapshotForAttempt(attempt);
+  const payload = snap ? snap.payload : null;
+  const metrics = scoreAttempt({
+    answers,
+    questionAt: questionSource(payload),
+    marksByQuestion: marksSource(payload, attempt.exam_id),
+    examCfg: payload
+      ? payload.exam
+      : {
+          adaptive: !!exam.adaptive,
+          negative_marking: !!exam.negative_marking,
+          pass_mark_percent: exam.pass_mark_percent,
+        },
+  });
+  const { correct, wrong, skipped, score, percentage, passed } = metrics;
+  const total = metrics.total;
   const newStatus = auto ? 'auto_submitted' : 'submitted';
 
   // Finalize inside an explicit transaction so the score/total/correct/wrong/

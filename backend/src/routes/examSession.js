@@ -5,6 +5,7 @@ const { logActivity } = require('../utils/activityLog');
 const { finalizeAttempt } = require('../utils/finalizeAttempt');
 const { recordExamEvent } = require('../utils/examEvents');
 const { nextDifficulty, higherDifficulty, pickNextQuestion } = require('../utils/adaptive');
+const { ensureSnapshot, snapshotForAttempt, questionSource, marksSource } = require('../utils/examSnapshot');
 const { isImportRunning } = require('../services/importActivity');
 
 const router = express.Router();
@@ -142,22 +143,32 @@ router.post('/:examId/start', (req, res) => {
     return res.json(buildAttemptPayload(attempt, exam));
   }
 
-  // New attempt: pick question pool, shuffle if configured
-  const pool = db.prepare('SELECT question_id FROM exam_questions WHERE exam_id = ?').all(exam.id).map((r) => r.question_id);
-  if (pool.length < exam.num_questions) {
+  // New attempt: draw from the release snapshot (immutable question set)
+  // so later bank edits cannot change what this student is scored against.
+  // Legacy fallback keeps the live pool for exams released before snapshots.
+  const snap = ensureSnapshot(exam.id);
+  const snapshotQuestions = snap ? snap.payload.questions : [];
+  const livePool = snapshotQuestions.length
+    ? []
+    : db.prepare('SELECT question_id FROM exam_questions WHERE exam_id = ?').all(exam.id).map((r) => r.question_id);
+  const poolCount = snapshotQuestions.length || livePool.length;
+  if (poolCount < exam.num_questions) {
     return res.status(400).json({ error: 'This exam does not have enough questions configured. Please contact your administrator.' });
   }
 
   let orderedIds;
   if (exam.adaptive) {
-    const poolWithDifficulty = db.prepare(
-      `SELECT q.id, q.difficulty FROM exam_questions eq JOIN questions q ON q.id = eq.question_id WHERE eq.exam_id = ?`
-    ).all(exam.id);
+    const poolWithDifficulty = snapshotQuestions.length
+      ? snapshotQuestions.map((q) => ({ id: q.id, difficulty: q.difficulty }))
+      : db.prepare(
+          `SELECT q.id, q.difficulty FROM exam_questions eq JOIN questions q ON q.id = eq.question_id WHERE eq.exam_id = ?`
+        ).all(exam.id);
     const first = pickNextQuestion(poolWithDifficulty, [], 'easy');
     if (!first) return res.status(400).json({ error: 'This exam does not have enough questions configured. Please contact your administrator.' });
     orderedIds = [first.id];
   } else {
-    const selected = exam.shuffle_questions ? shuffleArray(pool).slice(0, exam.num_questions) : pool.slice(0, exam.num_questions);
+    const ids = snapshotQuestions.length ? snapshotQuestions.map((q) => q.id) : livePool;
+    const selected = exam.shuffle_questions ? shuffleArray(ids).slice(0, exam.num_questions) : ids.slice(0, exam.num_questions);
     orderedIds = selected;
   }
 
@@ -167,10 +178,10 @@ router.post('/:examId/start', (req, res) => {
   const insertAttempt = db.transaction(() => {
     const result = db
       .prepare(
-        `INSERT INTO exam_attempts (exam_id, student_id, question_order, expires_at, status, device_id, device_session_id)
-         VALUES (?, ?, ?, ?, 'in_progress', ?, ?)`
+        `INSERT INTO exam_attempts (exam_id, student_id, question_order, expires_at, status, device_id, device_session_id, snapshot_id)
+         VALUES (?, ?, ?, ?, 'in_progress', ?, ?, ?)`
       )
-      .run(exam.id, req.student.id, JSON.stringify(orderedIds), expiresAt.toISOString(), binding.deviceId, binding.sessionId);
+      .run(exam.id, req.student.id, JSON.stringify(orderedIds), expiresAt.toISOString(), binding.deviceId, binding.sessionId, snap ? snap.id : null);
 
     const attemptId = result.lastInsertRowid;
     const insertAnswer = db.prepare('INSERT INTO attempt_answers (attempt_id, question_id) VALUES (?, ?)');
@@ -205,9 +216,15 @@ router.post('/:examId/start', (req, res) => {
 function buildAttemptPayload(attempt, exam) {
   const questionIds = JSON.parse(attempt.question_order);
   const optionOrderMap = attempt.option_order ? JSON.parse(attempt.option_order) : {};
+  // Snapshot-first question source: attempts bound to a release snapshot
+  // render exactly the frozen question text/options; legacy attempts fall
+  // back to the live rows they were always scored against.
+  const snap = snapshotForAttempt(attempt);
+  const qAt = questionSource(snap ? snap.payload : null);
 
   const questions = questionIds.map((qid) => {
-    const q = db.prepare('SELECT * FROM questions WHERE id = ?').get(qid);
+    const q = qAt(qid);
+    if (!q) return null;
     let options = [
       { key: 'A', text: q.option_a },
       { key: 'B', text: q.option_b },
@@ -234,7 +251,7 @@ function buildAttemptPayload(attempt, exam) {
       difficulty: q.difficulty || 'medium',
       locked: answer ? !!answer.locked : false,
     };
-  });
+  }).filter(Boolean);
 
   // Persist option order so it stays stable across refresh/resume
   if (exam.shuffle_options && !attempt.option_order) {
@@ -314,8 +331,12 @@ router.post('/attempt/:attemptId/answer', (req, res) => {
 
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(attempt.exam_id);
   if (exam && exam.adaptive && finalize) {
-    // Lock this answer, step difficulty, and serve the next question.
-    const question = db.prepare('SELECT * FROM questions WHERE id = ?').get(questionId);
+    // Snapshot-first: correctness and the next-question pool both come from
+    // the release snapshot, never from a question bank row that may have
+    // been edited after release.
+    const snap = snapshotForAttempt(attempt);
+    const qAt = questionSource(snap ? snap.payload : null);
+    const question = qAt(questionId);
     const wasCorrect = !!normalizedOption && question && question.correct_option === normalizedOption;
     const current = attempt.current_difficulty || 'easy';
     const next = nextDifficulty(current, wasCorrect);
@@ -330,9 +351,11 @@ router.post('/attempt/:attemptId/answer', (req, res) => {
     if (answeredCount >= exam.num_questions) {
       return res.json({ saved: true, adaptive: true, complete: true, currentDifficulty: next, difficultyReached: reached, answeredCount, totalQuestions: exam.num_questions });
     }
-    const poolWithDifficulty = db.prepare(
-      `SELECT q.id, q.difficulty FROM exam_questions eq JOIN questions q ON q.id = eq.question_id WHERE eq.exam_id = ?`
-    ).all(exam.id);
+    const poolWithDifficulty = snap
+      ? snap.payload.questions.map((q) => ({ id: q.id, difficulty: q.difficulty }))
+      : db.prepare(
+          `SELECT q.id, q.difficulty FROM exam_questions eq JOIN questions q ON q.id = eq.question_id WHERE eq.exam_id = ?`
+        ).all(exam.id);
     const nextQuestionRow = pickNextQuestion(poolWithDifficulty, servedIds, next);
     if (!nextQuestionRow) {
       return res.json({ saved: true, adaptive: true, complete: true, currentDifficulty: next, difficultyReached: reached, answeredCount, totalQuestions: exam.num_questions });
@@ -438,16 +461,15 @@ router.get('/attempt/:attemptId/review', (req, res) => {
   if (!resultsVisible) return res.status(403).json({ error: 'Results have not been published yet.' });
 
   const questionIds = JSON.parse(attempt.question_order || '[]');
-  const marksByQ = {};
-  db.prepare('SELECT question_id, marks FROM exam_questions WHERE exam_id = ?').all(attempt.exam_id).forEach((r) => {
-    marksByQ[r.question_id] = r.marks && r.marks > 0 ? r.marks : 1;
-  });
+  const snap = snapshotForAttempt(attempt);
+  const qAt = questionSource(snap ? snap.payload : null);
+  const marksByQ = marksSource(snap ? snap.payload : null, attempt.exam_id);
   const answers = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ?').all(attempt.id);
   const ansMap = {};
   for (const a of answers) ansMap[a.question_id] = a;
 
   const questions = questionIds.map((qid) => {
-    const q = db.prepare('SELECT * FROM questions WHERE id = ?').get(qid);
+    const q = qAt(qid);
     if (!q) return null;
     const ans = ansMap[qid];
     const maxMarks = marksByQ[qid] || 1;

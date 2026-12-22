@@ -3,6 +3,7 @@ const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { autoLaunchKiosks } = require('../utils/kioskLaunch');
+const { ensureSnapshot } = require('../utils/examSnapshot');
 const { assignedSubjectIds, canAccessSubject, requireExamAccess, requireSubjectAccess } = require('../utils/facultyScope');
 const { sanitizeText } = require('../utils/sanitize');
 
@@ -324,12 +325,14 @@ router.post('/:id/publish', (req, res) => {
   }
 
   // Publish is the single go-live action: publish + release + open
-  // kiosk mode directly on all student systems.
+  // kiosk mode directly on all student systems. The release snapshot is
+  // taken here so attempts are scored against this exact question set.
   db.transaction(() => {
     db.prepare(
       `UPDATE exams SET is_published = 1, published_at = datetime('now'),
        is_released = 1, released_at = datetime('now') WHERE id = ?`
     ).run(req.params.id);
+    ensureSnapshot(req.params.id);
   })();
   logActivity('admin', 'EXAM_PUBLISHED', `${exam.title} (ID ${req.params.id})`, req.ip);
 
@@ -363,6 +366,8 @@ router.post('/:id/release', (req, res) => {
 
   db.transaction(() => {
     db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now') WHERE id = ?`).run(req.params.id);
+    // Freeze the question set students will be scored against.
+    ensureSnapshot(req.params.id);
   })();
   logActivity('admin', 'EXAM_RELEASED', `${exam.title} (ID ${req.params.id})`, req.ip);
 

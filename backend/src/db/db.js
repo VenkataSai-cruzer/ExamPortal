@@ -144,6 +144,19 @@ try {
   addColumnIfMissing('exam_attempts', 'device_session_id', 'INTEGER');
 } catch (e) {}
 
+// Release-time exam snapshots (see utils/examSnapshot.js). Existing
+// databases gain the table and the attempt binding column; attempts created
+// before this change keep their legacy live-table scoring path.
+db.exec(`CREATE TABLE IF NOT EXISTS exam_snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  payload TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+try {
+  db.exec('CREATE INDEX IF NOT EXISTS idx_exam_snapshots_exam ON exam_snapshots(exam_id)');
+} catch (e) {}
+addColumnIfMissing('exam_attempts', 'snapshot_id', 'INTEGER');
+
 // Seed admin account on first run only. Password must be provided securely via env.
 if (isNewDb) {
   const adminUsername = (process.env.CBT_ADMIN_USERNAME || 'admin').trim();

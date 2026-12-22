@@ -143,6 +143,16 @@ CREATE TABLE IF NOT EXISTS exam_questions (
   marks         INTEGER NOT NULL DEFAULT 0,
   UNIQUE(exam_id, question_id)
 );
+-- Release-time snapshot of an exam's config + full question set.
+-- Attempts bind to a snapshot (exam_attempts.snapshot_id) so later edits to
+-- the question bank or exam config can never change a running/finished attempt.
+CREATE TABLE IF NOT EXISTS exam_snapshots (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  exam_id     INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  payload     TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_exam_snapshots_exam ON exam_snapshots(exam_id);
 
 -- ---------------------------------------------------------
 -- Exam Attempts (one per student per exam)
@@ -170,6 +180,7 @@ CREATE TABLE IF NOT EXISTS exam_attempts (
   difficulty_reached TEXT NOT NULL DEFAULT 'easy',
   device_id         TEXT,
   device_session_id INTEGER,
+  snapshot_id       INTEGER REFERENCES exam_snapshots(id) ON DELETE SET NULL,
   last_seen_at      TEXT,
   UNIQUE(exam_id, student_id)
 );

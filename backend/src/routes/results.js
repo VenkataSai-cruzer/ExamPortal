@@ -4,6 +4,8 @@ const PDFDocument = require('pdfkit');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
+const { snapshotForAttempt, questionSource, marksSource, applyKeyCorrection } = require('../utils/examSnapshot');
+const { scoreAttempt } = require('../utils/scoreAttempt');
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -202,16 +204,15 @@ router.get('/attempt/:attemptId/review', (req, res) => {
   const canSeeCorrect = req.admin.role === 'admin' || resultsVisible;
 
   const questionIds = JSON.parse(attempt.question_order || '[]');
-  const marksByQ = {};
-  db.prepare('SELECT question_id, marks FROM exam_questions WHERE exam_id = ?').all(attempt.exam_id).forEach((r) => {
-    marksByQ[r.question_id] = r.marks && r.marks > 0 ? r.marks : 1;
-  });
+  const snap = snapshotForAttempt(attempt);
+  const qAt = questionSource(snap ? snap.payload : null);
+  const marksByQ = marksSource(snap ? snap.payload : null, attempt.exam_id);
   const answers = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ?').all(attempt.id);
   const ansMap = {};
   for (const a of answers) ansMap[a.question_id] = a;
 
   const questions = questionIds.map((qid) => {
-    const q = db.prepare('SELECT * FROM questions WHERE id = ?').get(qid);
+    const q = qAt(qid);
     if (!q) return null;
     const ans = ansMap[qid];
     const maxMarks = marksByQ[qid] || 1;
@@ -267,23 +268,48 @@ router.get('/attempt/:attemptId/review', (req, res) => {
 router.get('/exam/:examId/item-analysis', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
-  const rows = db.prepare(
-    `SELECT q.id AS question_id, q.question_text, q.difficulty, q.correct_option,
-            COUNT(aa.id) AS served,
-            SUM(CASE WHEN aa.selected_option = q.correct_option THEN 1 ELSE 0 END) AS correct,
-            SUM(CASE WHEN aa.selected_option IS NULL THEN 1 ELSE 0 END) AS skipped,
-            SUM(CASE WHEN aa.selected_option = 'A' THEN 1 ELSE 0 END) AS opt_a,
-            SUM(CASE WHEN aa.selected_option = 'B' THEN 1 ELSE 0 END) AS opt_b,
-            SUM(CASE WHEN aa.selected_option = 'C' THEN 1 ELSE 0 END) AS opt_c,
-            SUM(CASE WHEN aa.selected_option = 'D' THEN 1 ELSE 0 END) AS opt_d
-     FROM exam_attempts att
-     JOIN attempt_answers aa ON aa.attempt_id = att.id
-     JOIN questions q ON q.id = aa.question_id
-     WHERE att.exam_id = ? AND att.status IN ('submitted','auto_submitted')
-     GROUP BY q.id
-     ORDER BY q.id`
+  const attempts = db.prepare(
+    "SELECT * FROM exam_attempts WHERE exam_id = ? AND status IN ('submitted','auto_submitted')"
   ).all(req.params.examId);
-  const items = rows.map((r) => {
+  const answerRows = db.prepare(
+    `SELECT aa.question_id, aa.selected_option FROM attempt_answers aa
+     JOIN exam_attempts a ON a.id = aa.attempt_id
+     WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted')`
+  ).all(req.params.examId);
+  // Question facts prefer each attempt's release snapshot (immutable key,
+  // difficulty, text); legacy attempts fall back to the live rows.
+  const facts = new Map();
+  const liveRows = db.prepare('SELECT id, question_text, difficulty, correct_option FROM questions').all();
+  const liveById = new Map(liveRows.map((q) => [q.id, q]));
+  for (const att of attempts) {
+    const snap = snapshotForAttempt(att);
+    if (!snap) continue;
+    for (const q of snap.payload.questions) {
+      if (!facts.has(q.id)) facts.set(q.id, { question_id: q.id, question_text: q.question_text, difficulty: q.difficulty, correct_option: q.correct_option });
+    }
+  }
+  for (const [qid, q] of liveById) {
+    if (!facts.has(qid)) facts.set(qid, { question_id: qid, question_text: q.question_text, difficulty: q.difficulty, correct_option: q.correct_option });
+  }
+  const agg = new Map();
+  const bucket = (qid) => {
+    if (!agg.has(qid)) {
+      const f = facts.get(qid) || { question_id: qid, question_text: '(missing)', difficulty: null, correct_option: null };
+      agg.set(qid, { ...f, served: 0, correct: 0, skipped: 0, opt_a: 0, opt_b: 0, opt_c: 0, opt_d: 0 });
+    }
+    return agg.get(qid);
+  };
+  for (const r of answerRows) {
+    const b = bucket(r.question_id);
+    b.served++;
+    if (r.selected_option === b.correct_option) b.correct++;
+    if (!r.selected_option) b.skipped++;
+    if (r.selected_option === 'A') b.opt_a++;
+    if (r.selected_option === 'B') b.opt_b++;
+    if (r.selected_option === 'C') b.opt_c++;
+    if (r.selected_option === 'D') b.opt_d++;
+  }
+  const items = [...agg.values()].map((r) => {
     const facility = r.served ? Math.round((r.correct / r.served) * 1000) / 10 : 0;
     return {
       ...r,
@@ -291,7 +317,7 @@ router.get('/exam/:examId/item-analysis', (req, res) => {
       flag: r.served >= 5 && facility < 20 ? 'very_hard_or_wrong_key'
         : r.served >= 5 && facility > 95 ? 'very_easy' : null,
     };
-  });
+  }).sort((a, b) => a.question_id - b.question_id);
   res.json({ exam: { id: exam.id, title: exam.title }, items });
 });
 
@@ -313,31 +339,28 @@ router.post('/exam/:examId/regrade', requireFacultyScope, (req, res) => {
   const regrade = db.transaction(() => {
     db.prepare('UPDATE questions SET correct_option = ?, updated_at = datetime(\'now\') WHERE id = ?')
       .run(String(correctOption).toUpperCase(), questionId);
+    // Correct every release snapshot for this exam too, so rescoring uses
+    // the corrected key even for attempts bound to the frozen question set.
+    applyKeyCorrection(req.params.examId, questionId, String(correctOption).toUpperCase());
     const attempts = db.prepare(
       "SELECT * FROM exam_attempts WHERE exam_id = ? AND status IN ('submitted','auto_submitted')"
     ).all(req.params.examId);
     let changed = 0;
     for (const attempt of attempts) {
       const answers = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ?').all(attempt.id);
-      const marksRows = db.prepare('SELECT question_id, marks FROM exam_questions WHERE exam_id = ?').all(attempt.exam_id);
-      const marksByQuestion = {};
-      for (const r of marksRows) marksByQuestion[r.question_id] = r.marks && r.marks > 0 ? r.marks : 1;
-      let correct = 0, wrong = 0, skipped = 0, score = 0, totalMarks = 0;
-      for (const ans of answers) {
-        const q = db.prepare('SELECT correct_option, difficulty FROM questions WHERE id = ?').get(ans.question_id);
-        const qMarks = exam.adaptive ? pointsFor(q ? q.difficulty : 'medium') : (marksByQuestion[ans.question_id] || 1);
-        totalMarks += qMarks;
-        if (!ans.selected_option) { skipped++; continue; }
-        if (q && q.correct_option === ans.selected_option) { correct++; score += qMarks; }
-        else { wrong++; if (exam.negative_marking) score -= qMarks; }
-      }
-      const percentage = totalMarks > 0 ? Math.round((score / totalMarks) * 10000) / 100 : 0;
-      const passed = percentage >= exam.pass_mark_percent ? 1 : 0;
-      if (score !== attempt.score || passed !== attempt.passed) changed++;
+      const snap = snapshotForAttempt(attempt);
+      const payload = snap ? snap.payload : null;
+      const m = scoreAttempt({
+        answers,
+        questionAt: questionSource(payload),
+        marksByQuestion: marksSource(payload, attempt.exam_id),
+        examCfg: payload ? payload.exam : { adaptive: !!exam.adaptive, negative_marking: !!exam.negative_marking, pass_mark_percent: exam.pass_mark_percent },
+      });
+      if (m.score !== attempt.score || m.passed !== attempt.passed) changed++;
       db.prepare(
-        `UPDATE exam_attempts SET score = ?, correct_count = ?, wrong_count = ?, skipped_count = ?,
+        `UPDATE exam_attempts SET score = ?, total_questions = ?, correct_count = ?, wrong_count = ?, skipped_count = ?,
          percentage = ?, passed = ? WHERE id = ?`
-      ).run(score, correct, wrong, skipped, percentage, passed, attempt.id);
+      ).run(m.score, m.total, m.correct, m.wrong, m.skipped, m.percentage, m.passed, attempt.id);
     }
     return { attempts: attempts.length, changed };
   });

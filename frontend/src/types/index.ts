@@ -23,6 +23,8 @@ export interface Student {
 export interface ClassItem {
   id: number;
   name: string;
+  student_count?: number;
+  question_count?: number;
 }
 
 export interface Subject {

@@ -10,7 +10,23 @@ router.use(requireAdmin);
 
 // ---------- Classes ----------
 router.get('/classes', (req, res) => {
-  res.json({ classes: db.prepare('SELECT * FROM classes ORDER BY name').all() });
+  const classes = db.prepare('SELECT * FROM classes ORDER BY name').all();
+  // Attach student + question counts so the UI can show "III CSE-A (30 students, 18 questions)"
+  const counts = db.prepare(`
+    SELECT c.id as class_id,
+      COUNT(DISTINCT s.id) as student_count,
+      COUNT(DISTINCT q.id) as question_count
+    FROM classes c
+    LEFT JOIN students s ON s.class_id = c.id AND s.active = 1
+    LEFT JOIN questions q ON q.class_id = c.id
+    GROUP BY c.id
+  `).all();
+  const countMap = Object.fromEntries(counts.map(r => [r.class_id, r]));
+  res.json({ classes: classes.map(c => ({
+    ...c,
+    student_count: countMap[c.id]?.student_count || 0,
+    question_count: countMap[c.id]?.question_count || 0,
+  }))});
 });
 router.post('/classes', (req, res) => {
   const name = sanitizeText(req.body.name);

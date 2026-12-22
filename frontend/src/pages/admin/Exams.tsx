@@ -1,6 +1,6 @@
 import { EmptyState, SkeletonRows } from '../../components/ui';
 import { useEffect, useState, FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
 import { Exam, Subject, ClassItem } from '../../types';
 import Modal from '../../components/Modal';
@@ -17,6 +17,7 @@ const emptyForm = {
 
 export default function Exams() {
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const [exams, setExams] = useState<Exam[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -204,6 +205,7 @@ export default function Exams() {
               </div>
               <div className="flex gap-2 shrink-0">
                 <Link to={`/admin/results?examId=${exam.id}`} className="btn-ghost text-xs">Results</Link>
+                <Link to={`/admin/seating?examId=${exam.id}`} className="btn-ghost text-xs">Seating</Link>
                 <button className="btn-ghost text-xs" onClick={() => openEdit(exam)}>Edit</button>
                 {exam.results_visibility === 'manual' && (
                   <button className="btn-ghost text-xs" onClick={() => setResultsPublishTarget(exam)}>
@@ -317,6 +319,7 @@ export default function Exams() {
         onClose={() => setWizardOpen(false)}
         onCreated={() => loadExams()}
         showToast={showToast}
+        onSetupSeating={(examId) => navigate(`/admin/seating?examId=${examId}`)}
       />
 
       <ConfirmDialog

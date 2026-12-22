@@ -19,6 +19,7 @@ interface WizardProps {
   onClose: () => void;
   onCreated: (id: number, published: boolean) => void;
   showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  onSetupSeating?: (examId: number) => void;
 }
 
 const emptyNewQuestion: NewQuestion = {
@@ -26,7 +27,7 @@ const emptyNewQuestion: NewQuestion = {
   correct_option: 'A', difficulty: 'medium',
 };
 
-export default function ExamCreationWizard({ open, onClose, onCreated, showToast }: WizardProps) {
+export default function ExamCreationWizard({ open, onClose, onCreated, showToast, onSetupSeating }: WizardProps) {
   const [step, setStep] = useState(1);
   const [title, setTitle] = useState('');
   const [subject_id, setSubject_id] = useState('');
@@ -53,6 +54,34 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const [showNewQuestion, setShowNewQuestion] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [createdExamId, setCreatedExamId] = useState<number | null>(null);
+  const [importingQuestions, setImportingQuestions] = useState(false);
+
+  async function importQuestionsCSV(file: File) {
+    setImportingQuestions(true);
+    setError('');
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      // Build query params for subject and class context
+      const params = new URLSearchParams();
+      if (subject_id) params.set('subjectId', subject_id);
+      if (class_id) params.set('classId', class_id);
+      const res = await api.post(`/questions/import?${params}`, form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const { created, errors } = res.data;
+      showToast(`${created} question${created !== 1 ? 's' : ''} imported.`);
+      if (errors?.length) showToast(`${errors.length} row(s) skipped — check format.`, 'error');
+      // Reload questions
+      const qRes = await api.get('/questions?pageSize=200');
+      setAllQuestions(qRes.data.questions || []);
+    } catch (e) {
+      setError(apiErrorMessage(e));
+    } finally {
+      setImportingQuestions(false);
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -62,6 +91,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     setInstructions(''); setScheduled_date(''); setScheduled_time('');
     setShuffle_questions(true); setShuffle_options(true);
     setSelected([]); setAllQuestions([]); setShowNewQuestion(false); setError('');
+    setCreatedExamId(null);
     loadMeta();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -188,10 +218,10 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       };
       const res = await api.post('/exams', payload);
       const id = res.data.id;
+      setCreatedExamId(id);
       // The exam is saved as a draft here; publishing is a separate explicit action.
       onCreated(id, false);
-      showToast('Exam saved as draft.');
-      onClose();
+      showToast('Exam saved as draft. Set up seating or publish when ready.');
     } catch (e) {
       setError(apiErrorMessage(e));
     } finally {
@@ -240,8 +270,23 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               <label className="label">Class/course (optional)</label>
               <select className="input" value={class_id} onChange={(e) => setClass_id(e.target.value)}>
                 <option value="">All classes</option>
-                {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {(c.student_count || c.question_count)
+                      ? ` — ${c.student_count ?? 0} students, ${c.question_count ?? 0} questions`
+                      : ''}
+                  </option>
+                ))}
               </select>
+              {class_id && (() => {
+                const cls = classes.find(c => c.id === Number(class_id));
+                return cls ? (
+                  <p className="text-xs text-slate-500 mt-1">
+                    {cls.student_count ?? 0} students · {cls.question_count ?? 0} questions in question bank
+                  </p>
+                ) : null;
+              })()}
             </div>
           </div>
           <div>
@@ -333,7 +378,18 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
             </div>
           </div>
           <div>
-            <button className="btn-ghost text-xs" onClick={() => setShowNewQuestion((v) => !v)}>New question</button>
+            <div className="flex gap-2 items-center">
+              <button className="btn-ghost text-xs" onClick={() => setShowNewQuestion((v) => !v)}>+ New question</button>
+              <label className="btn-ghost text-xs cursor-pointer">
+                {importingQuestions ? 'Importing…' : '↑ Import from CSV'}
+                <input
+                  type="file" accept=".csv" className="hidden"
+                  disabled={importingQuestions}
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) importQuestionsCSV(f); e.target.value = ''; }}
+                />
+              </label>
+              <span className="text-xs text-slate-400">CSV columns: subject, question_text, option_a–d, correct_answer (A/B/C/D), difficulty</span>
+            </div>
           </div>
 
           {showNewQuestion && (
@@ -427,7 +483,20 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           </div>
           <div className="flex justify-between gap-3">
             <button className="btn-ghost" onClick={() => setStep(3)}>Back</button>
-            <button className="btn-primary" onClick={handleSubmit}>Save as draft</button>
+            {createdExamId ? (
+              <div className="flex gap-3">
+                <button className="btn-ghost" onClick={onClose}>Close</button>
+                {onSetupSeating && (
+                  <button className="btn-primary" onClick={() => { onSetupSeating(createdExamId); onClose(); }}>
+                    Set up seating →
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button className="btn-primary" disabled={saving} onClick={handleSubmit}>
+                {saving ? 'Saving…' : 'Save as draft'}
+              </button>
+            )}
           </div>
         </div>
       )}

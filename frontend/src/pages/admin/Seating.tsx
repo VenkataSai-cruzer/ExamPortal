@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
 import { Exam, Student, ClassItem } from '../../types';
 import { useToast } from '../../context/ToastContext';
@@ -48,6 +49,7 @@ interface StartResult {
 
 export default function Seating() {
   const { showToast } = useToast();
+  const [searchParams] = useSearchParams();
   const [exams, setExams] = useState<Exam[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -55,6 +57,12 @@ export default function Seating() {
   const [plans, setPlans] = useState<SeatingPlan[]>([]);
 
   const [examId, setExamId] = useState('');
+
+  // Auto-select exam from URL ?examId=
+  useEffect(() => {
+    const id = searchParams.get('examId');
+    if (id) setExamId(id);
+  }, [searchParams]);
   const [classId, setClassId] = useState('');
   const [mode, setMode] = useState<'normal' | 'random'>('normal');
   const [selectedStudents, setSelectedStudents] = useState<number[]>([]);

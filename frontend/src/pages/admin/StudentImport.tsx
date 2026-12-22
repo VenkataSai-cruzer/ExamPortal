@@ -801,7 +801,7 @@ export default function StudentImport() {
                     </td>
                     <td className="px-3 py-2">
                       {row.excluded ? (
-                        <span className="text-xs rounded-full px-2 py-0.5 bg-slate-100 text-slate-600">Excluded</span>
+                        <span className="badge-neutral">Excluded</span>
                       ) : row.status === 'invalid' ? (
                         <span className="text-xs rounded-full px-2 py-0.5 bg-red-100 text-red-700">Invalid</span>
                       ) : (
@@ -814,8 +814,8 @@ export default function StudentImport() {
                       {row.errors.length === 0 && row.warnings.length === 0 && <span className="text-slate-400">—</span>}
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
-                      <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => beginEdit(row)} disabled={busy || row.excluded}>Edit</button>
-                      <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => toggleRow(row)} disabled={busy}>
+                      <button className="btn-ghost btn-sm text-xs" onClick={() => beginEdit(row)} disabled={busy || row.excluded}>Edit</button>
+                      <button className="btn-ghost btn-sm text-xs" onClick={() => toggleRow(row)} disabled={busy}>
                         {row.excluded ? 'Restore' : 'Exclude'}
                       </button>
                     </td>

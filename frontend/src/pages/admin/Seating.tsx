@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
 import { Exam, Student, ClassItem } from '../../types';
 import { useToast } from '../../context/ToastContext';
+import { SkeletonRows } from '../../components/ui';
 
 interface Device {
   id: number;
@@ -250,7 +251,7 @@ export default function Seating() {
 
   const publishedExams = exams.filter((e) => e.is_published);
 
-  if (loading) return <div className="text-slate-400">Loading…</div>;
+  if (loading) return <div className="space-y-5"><SkeletonRows rows={6} /></div>;
 
   return (
     <div className="space-y-5 animate-fade-in">
@@ -384,39 +385,39 @@ export default function Seating() {
             </div>
             <div className="flex gap-2">
               {activePlan.status === 'draft' && (
-                <button className="btn-primary text-xs" onClick={lockPlan} disabled={locking}>
+                <button className="btn-primary btn-sm" onClick={lockPlan} disabled={locking}>
                   {locking ? 'Locking…' : 'Lock Plan'}
                 </button>
               )}
               {activePlan.status === 'locked' && (
-                <button className="btn-primary text-xs" onClick={startKiosk} disabled={starting}>
+                <button className="btn-primary btn-sm" onClick={startKiosk} disabled={starting}>
                   {starting ? 'Starting…' : 'Start Kiosk'}
                 </button>
               )}
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-slate-600">
+          <div className="table-container">
+            <table className="table">
+              <thead>
                 <tr>
-                  <th className="text-left p-2">Seat</th>
-                  <th className="text-left p-2">Student</th>
-                  <th className="text-left p-2">Admission</th>
-                  <th className="text-left p-2">Device</th>
+                  <th>Seat</th>
+                  <th>Student</th>
+                  <th>Admission</th>
+                  <th>Device</th>
                 </tr>
               </thead>
               <tbody>
                 {activeAssignments.map((a) => (
-                  <tr key={a.id} className="border-t border-slate-100">
-                    <td className="p-2">{a.seat_position}</td>
-                    <td className="p-2">{a.surname} {a.first_name}</td>
-                    <td className="p-2 font-mono text-xs">{a.admission_number}</td>
-                    <td className="p-2 font-mono text-xs">{a.device_id}</td>
+                  <tr key={a.id}>
+                    <td>{a.seat_position}</td>
+                    <td>{a.surname} {a.first_name}</td>
+                    <td className="font-mono text-xs">{a.admission_number}</td>
+                    <td className="font-mono text-xs">{a.device_id}</td>
                   </tr>
                 ))}
                 {activeAssignments.length === 0 && (
-                  <tr><td colSpan={4} className="p-3 text-slate-400">No assignments.</td></tr>
+                  <tr><td colSpan={4} className="py-8 text-center text-slate-400">No assignments.</td></tr>
                 )}
               </tbody>
             </table>
@@ -437,29 +438,36 @@ export default function Seating() {
       )}
 
       {plans.length > 0 && (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-slate-600">
+        <div className="table-container">
+          <table className="table">
+            <thead>
               <tr>
-                <th className="text-left p-3">Plan ID</th>
-                <th className="text-left p-3">Mode</th>
-                <th className="text-left p-3">Status</th>
-                <th className="text-left p-3">Created</th>
-                <th className="text-left p-3">Actions</th>
+                <th>Plan ID</th>
+                <th>Mode</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
               {plans.map((p) => (
-                <tr key={p.id} className="border-t border-slate-100">
-                  <td className="p-3">#{p.id}</td>
-                  <td className="p-3">{p.mode}</td>
-                  <td className="p-3">{p.status}</td>
-                  <td className="p-3 text-xs">{p.created_at}</td>
-                  <td className="p-3">
-                    <button className="btn-ghost text-xs" onClick={() => viewPlan(p)}>View</button>
-                    {p.status === 'draft' && (
-                      <button className="btn-ghost text-xs text-red-600" onClick={() => deletePlan(p.id)}>Delete</button>
-                    )}
+                <tr key={p.id}>
+                  <td>#{p.id}</td>
+                  <td><span className="badge-neutral">{p.mode === 'random' ? 'Random' : 'Normal'}</span></td>
+                  <td>
+                    <span className={p.status === 'locked' ? 'badge-success' : 'badge-warning'}>
+                      <span className={p.status === 'locked' ? 'status-dot-green' : 'status-dot-amber'} aria-hidden="true" />
+                      {p.status}
+                    </span>
+                  </td>
+                  <td className="text-xs">{p.created_at}</td>
+                  <td className="text-right">
+                    <div className="flex justify-end gap-2">
+                      <button className="btn-ghost btn-sm" onClick={() => viewPlan(p)}>View</button>
+                      {p.status === 'draft' && (
+                        <button className="btn-ghost btn-sm text-red-600" onClick={() => deletePlan(p.id)}>Delete</button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

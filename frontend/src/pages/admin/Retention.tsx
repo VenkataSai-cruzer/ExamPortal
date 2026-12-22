@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
+import { SkeletonRows } from '../../components/ui';
 import { useToast } from '../../context/ToastContext';
 
 interface Policy { id: number; entity: string; retention_days: number; enabled: number; updated_at: string; }
@@ -47,7 +48,7 @@ export default function Retention() {
         <p className="page-subtitle">Configure retention policies, preview affected records, and run dry-run purge plans. No permanent deletion is performed.</p>
       </div>
 
-      {loading ? <div className="card p-8 text-center text-slate-400">Loading…</div> : (
+      {loading ? <SkeletonRows rows={5} /> : (
         <>
           <div className="card p-5">
             <h2 className="font-semibold text-slate-900 mb-3">Retention Policies</h2>
@@ -62,7 +63,7 @@ export default function Retention() {
                     onChange={(e) => setEditing({ ...editing, [p.entity]: Number(e.target.value) })}
                   />
                   <span className="text-xs text-slate-500">days</span>
-                  <button className="btn-secondary text-xs" onClick={() => savePolicy(p.entity)}>Save</button>
+                  <button className="btn-secondary btn-sm" onClick={() => savePolicy(p.entity)}>Save</button>
                   <span className="text-xs text-slate-400">enabled: {p.enabled ? 'yes' : 'no'}</span>
                 </div>
               ))}
@@ -91,7 +92,7 @@ export default function Retention() {
                 {policies.map((p) => <option key={p.entity} value={p.entity}>{p.entity}</option>)}
               </select>
               <input className="input max-w-xs" placeholder="Type CONFIRM" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
-              <button className="btn-secondary text-xs" onClick={runPlan}>Generate Plan</button>
+              <button className="btn-secondary btn-sm" onClick={runPlan}>Generate Plan</button>
             </div>
             {plan && (
               <div className="bg-slate-50 rounded-lg p-3 text-sm">

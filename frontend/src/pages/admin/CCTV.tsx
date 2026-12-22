@@ -164,7 +164,7 @@ export default function CCTV() {
       <div className="card p-4">
         <div className="flex items-center justify-between mb-2">
           <div className="font-semibold text-slate-900">AI Detection Alerts</div>
-          <span className={`badge ${frigateConfigured ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+          <span className={frigateConfigured ? 'badge-success' : 'badge-neutral'}>
             {frigateConfigured ? 'Frigate connected' : 'Frigate not configured'}
           </span>
         </div>
@@ -208,7 +208,7 @@ export default function CCTV() {
                   >
                     <div className="flex items-center justify-between">
                       <div className="font-medium text-slate-800 text-sm truncate">{c.name}</div>
-                      <span className={`badge ${c.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                      <span className={c.enabled ? 'badge-success' : 'badge-neutral'}>
                         {c.enabled ? 'Enabled' : 'Disabled'}
                       </span>
                     </div>
@@ -217,14 +217,14 @@ export default function CCTV() {
                       <div className="text-xs mt-1 text-slate-500">Test: {testResult[c.id]}</div>
                     )}
                     <div className="flex gap-2 mt-2">
-                      <button className="btn-ghost text-xs !px-2 !py-1" onClick={(e) => { e.stopPropagation(); handleTest(c); }} disabled={testingId === c.id}>
+                      <button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); handleTest(c); }} disabled={testingId === c.id}>
                         {testingId === c.id ? 'Testing…' : 'Test'}
                       </button>
-                      <button className="btn-ghost text-xs !px-2 !py-1" onClick={(e) => { e.stopPropagation(); toggleEnabled(c); }}>
+                      <button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); toggleEnabled(c); }}>
                         {c.enabled ? 'Disable' : 'Enable'}
                       </button>
-                      <button className="btn-ghost text-xs !px-2 !py-1" onClick={(e) => { e.stopPropagation(); openEdit(c); }}>Edit</button>
-                      <button className="btn-ghost text-xs !px-2 !py-1 text-red-600" onClick={(e) => { e.stopPropagation(); handleDelete(c); }}>Delete</button>
+                      <button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); openEdit(c); }}>Edit</button>
+                      <button className="btn-ghost btn-sm text-red-600" onClick={(e) => { e.stopPropagation(); handleDelete(c); }}>Delete</button>
                     </div>
                   </div>
                 ))}
@@ -245,7 +245,7 @@ export default function CCTV() {
                   <div className="font-semibold text-slate-900">{selected.name}</div>
                   <div className="text-xs text-slate-500">{selected.hall || 'Unassigned'} · {selected.host}</div>
                 </div>
-                <button className="btn-ghost text-xs" onClick={() => setSelectedId(selected.id)}>Refresh</button>
+                <button className="btn-ghost btn-sm" onClick={() => setSelectedId(selected.id)}>Refresh</button>
               </div>
               <div className="flex-1 bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center">
                 <img

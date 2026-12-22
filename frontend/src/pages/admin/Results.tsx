@@ -108,72 +108,70 @@ export default function Results() {
       </div>
 
       {stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 animate-slide-in-up">
           {[
-            { label: 'Attempts', value: stats.totalAttempts },
-            { label: 'Average', value: `${stats.average}%` },
-            { label: 'Highest', value: `${stats.highest}%` },
-            { label: 'Pass / Fail', value: `${stats.passCount} / ${stats.failCount}` },
+            { label: 'Attempts', value: stats.totalAttempts, accent: 'card-accent-blue' },
+            { label: 'Average', value: `${stats.average}%`, accent: 'card-accent-blue' },
+            { label: 'Highest', value: `${stats.highest}%`, accent: 'card-accent-green' },
+            { label: 'Pass / Fail', value: `${stats.passCount} / ${stats.failCount}`, accent: stats.failCount > 0 ? 'card-accent-amber' : 'card-accent-green' },
           ].map((s) => (
-            <div key={s.label} className="card p-4">
-              <div className="text-slate-500 text-xs font-medium">{s.label}</div>
-              <div className="text-xl font-bold text-slate-900 mt-1">{s.value}</div>
+            <div key={s.label} className={`stat-card ${s.accent}`}>
+              <div className="stat-label">{s.label}</div>
+              <div className="stat-value mt-1">{s.value}</div>
             </div>
           ))}
         </div>
       )}
 
       <div className="flex justify-end gap-2">
-        <button className="btn-secondary text-xs" onClick={() => exportFile('excel')} disabled={!examId}>Export Excel</button>
-        <button className="btn-secondary text-xs" onClick={() => exportFile('pdf')} disabled={!examId}>Export / Print PDF</button>
+        <button className="btn-secondary btn-sm" onClick={() => exportFile('excel')} disabled={!examId}>Export Excel</button>
+        <button className="btn-secondary btn-sm" onClick={() => exportFile('pdf')} disabled={!examId}>Export / Print PDF</button>
       </div>
 
-      <div className="card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-slate-50 text-slate-500 text-left border-b border-slate-200">
-                <th className="px-4 py-3 font-medium">Admission No.</th>
-                <th className="px-4 py-3 font-medium">Name</th>
-                <th className="px-4 py-3 font-medium">Class</th>
-                <th className="px-4 py-3 font-medium">Tab Switches</th>
-                <th className="px-4 py-3 font-medium">Score</th>
-                <th className="px-4 py-3 font-medium">%</th>
-                <th className="px-4 py-3 font-medium">Result</th>
-                <th className="px-4 py-3 font-medium">Submitted</th>
-                <th className="px-4 py-3 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
+      <div className="table-container">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Admission No.</th>
+              <th>Name</th>
+              <th>Class</th>
+              <th className="text-center">Tab Switches</th>
+              <th>Score</th>
+              <th>%</th>
+              <th>Result</th>
+              <th>Submitted</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
               {loading ? (
-                <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>
+                <tr><td colSpan={9} className="py-10 text-center text-slate-400">Loading…</td></tr>
               ) : results.length === 0 ? (
-                <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">No submissions yet for this exam.</td></tr>
+                <tr><td colSpan={9} className="py-10 text-center text-slate-400">No submissions yet for this exam.</td></tr>
               ) : (
                 results.map((r) => (
-                  <tr key={r.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono text-slate-700">{r.admission_number}</td>
-                    <td className="px-4 py-3 text-slate-800">{r.surname} {r.first_name}</td>
-                    <td className="px-4 py-3 text-slate-500">{r.class_name || '—'}</td>
-                    <td className="px-4 py-3 text-center">{r.tab_switch_count ?? 0}</td>
-                    <td className="px-4 py-3 text-slate-700">{r.correct_count}/{r.total_questions}</td>
-                    <td className="px-4 py-3 font-medium text-slate-800">{r.percentage}%</td>
-                    <td className="px-4 py-3">
-                      <span className={`badge ${r.passed ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
+                  <tr key={r.id}>
+                    <td className="font-mono text-slate-700">{r.admission_number}</td>
+                    <td className="text-slate-800">{r.surname} {r.first_name}</td>
+                    <td className="text-slate-500">{r.class_name || '—'}</td>
+                    <td className="text-center">{r.tab_switch_count ?? 0}</td>
+                    <td className="text-slate-700">{r.correct_count}/{r.total_questions}</td>
+                    <td className="font-medium text-slate-800">{r.percentage}%</td>
+                    <td>
+                      <span className={r.passed ? 'badge-success' : 'badge-danger'}>
                         {r.passed ? 'PASS' : 'FAIL'}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-slate-400 text-xs">{r.submitted_at}</td>
-                    <td className="px-4 py-3 text-right space-x-1">
-                      <button className="btn-ghost !px-2 !py-1.5 text-xs" onClick={() => setReviewAttemptId(r.id)}>Review</button>
-                      <button className="btn-ghost !px-2 !py-1.5 text-xs text-red-600" onClick={() => setDeleteTarget(r)}>Reset</button>
+                    <td className="text-slate-400 text-xs">{r.submitted_at}</td>
+                    <td className="text-right space-x-1">
+                      <button className="btn-ghost btn-sm" onClick={() => setReviewAttemptId(r.id)}>Review</button>
+                      <button className="btn-ghost btn-sm text-red-600" onClick={() => setDeleteTarget(r)}>Reset</button>
                     </td>
                   </tr>
                 ))
               )}
-            </tbody>
-          </table>
-        </div>
+          </tbody>
+        </table>
       </div>
 
       {absentees.length > 0 && (
@@ -181,7 +179,7 @@ export default function Results() {
           <h2 className="font-semibold text-slate-900 mb-3">Did Not Attempt ({absentees.length})</h2>
           <div className="flex flex-wrap gap-2">
             {absentees.map((a) => (
-              <span key={a.admission_number} className="badge bg-slate-100 text-slate-600">
+              <span key={a.admission_number} className="badge-neutral">
                 {a.admission_number} — {a.surname} {a.first_name}
               </span>
             ))}
@@ -215,7 +213,7 @@ export default function Results() {
                 <div key={q.question_id} className="border border-slate-200 rounded-lg p-3">
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <p className="text-sm font-medium text-slate-900">{idx + 1}. {q.question_text}</p>
-                    <span className={`badge ${q.status === 'correct' ? 'bg-emerald-50 text-emerald-700' : q.status === 'incorrect' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}>{q.status}</span>
+                    <span className={q.status === 'correct' ? 'badge-success' : q.status === 'incorrect' ? 'badge-danger' : 'badge-neutral'}>{q.status}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-1 text-xs mb-2">
                     {(['A', 'B', 'C', 'D'] as const).map((k) => (

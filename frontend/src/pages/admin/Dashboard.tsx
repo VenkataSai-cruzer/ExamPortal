@@ -44,19 +44,13 @@ export default function Dashboard() {
   }, []);
 
   const cards = [
-    { label: 'Students', value: summary?.totalStudents, icon: 'users', to: '/admin/students', color: 'brand' },
-    { label: 'Questions', value: summary?.totalQuestions, icon: 'file-text', to: '/admin/questions', color: 'brand' },
-    { label: 'Published Exams', value: summary?.publishedExams, sub: `of ${summary?.totalExams ?? 0} total`, icon: 'calendar', to: '/admin/exams', color: 'brand' },
-    { label: 'Completed Attempts', value: summary?.totalAttempts, icon: 'award', to: '/admin/results', color: 'success' },
-    { label: 'In Progress Now', value: summary?.inProgress, icon: 'clock', to: '/admin/live', color: 'warning', accent: true },
-    { label: 'Average Score', value: summary ? `${summary.averageScore}%` : undefined, icon: 'bar-chart', to: '/admin/reports', color: 'brand' },
+    { label: 'Students', value: summary?.totalStudents, icon: 'users', to: '/admin/students', accent: 'card-accent-blue', iconColor: 'bg-brand-50 text-brand-600' },
+    { label: 'Questions', value: summary?.totalQuestions, icon: 'file-text', to: '/admin/questions', accent: 'card-accent-purple', iconColor: 'bg-purple-50 text-purple-600' },
+    { label: 'Published Exams', value: summary?.publishedExams, sub: `of ${summary?.totalExams ?? 0} total`, icon: 'calendar', to: '/admin/exams', accent: 'card-accent-blue', iconColor: 'bg-brand-50 text-brand-600' },
+    { label: 'Completed Attempts', value: summary?.totalAttempts, icon: 'award', to: '/admin/results', accent: 'card-accent-green', iconColor: 'bg-emerald-50 text-emerald-600' },
+    { label: 'In Progress Now', value: summary?.inProgress, icon: 'clock', to: '/admin/live', accent: 'card-accent-amber', iconColor: 'bg-amber-50 text-amber-600', emphasize: true },
+    { label: 'Average Score', value: summary ? `${summary.averageScore}%` : undefined, icon: 'bar-chart', to: '/admin/reports', accent: 'card-accent-blue', iconColor: 'bg-brand-50 text-brand-600' },
   ];
-
-  const colorMap: Record<string, string> = {
-    brand: 'bg-brand-50 text-brand-600',
-    success: 'bg-emerald-50 text-emerald-600',
-    warning: 'bg-amber-50 text-amber-600',
-  };
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -123,18 +117,18 @@ export default function Dashboard() {
       </div>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 animate-slide-in-up">
         {cards.map((c) => (
-          <Link key={c.label} to={c.to} className="card p-5 hover:shadow-card-lg hover:-translate-y-0.5 transition-all duration-200 group">
+          <Link key={c.label} to={c.to} className={`stat-card card-hover block ${c.accent}`}>
             <div className="flex items-start justify-between">
-              <div>
-                <div className="text-slate-500 text-sm font-medium">{c.label}</div>
-                <div className={`text-3xl font-bold mt-2 ${c.accent ? 'text-amber-600' : 'text-slate-900'}`}>
-                  {c.value ?? <span className="inline-block w-12 h-7 bg-slate-100 rounded animate-pulse" />}
+              <div className="min-w-0">
+                <div className="stat-label">{c.label}</div>
+                <div className={`stat-value mt-1.5 ${c.emphasize && c.value ? 'text-amber-600' : ''}`}>
+                  {c.value ?? <span className="inline-block w-12 h-7 bg-slate-100 rounded animate-pulse align-middle" />}
                 </div>
                 {c.sub && <div className="text-xs text-slate-400 mt-1">{c.sub}</div>}
               </div>
-              <div className={`stat-icon ${colorMap[c.color]}`}>
+              <div className={`stat-icon ${c.iconColor}`}>
                 {iconMap[c.icon]}
               </div>
             </div>

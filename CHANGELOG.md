@@ -7,6 +7,10 @@ follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- Seating: delete a draft seating plan (audited); locked plans are kept
+  as exam history and reject deletion with a clear error.
+- Sample import templates are served at `/samples/…` so the Settings
+  wizard's "Download template" link works.
 - Live Monitoring with projector mode: per-student progress, flags,
   disconnect detection, live event feed.
 - Optional TLS (HTTPS) on the LAN with a certificate generation script.
@@ -19,6 +23,15 @@ follow [Semantic Versioning](https://semver.org).
 - Demo seed script (`scripts/seed-demo.js`), error boundary, 404 page.
 
 ### Fixed
+- Forced password change blocks all student APIs server-side again
+  (regression from the kiosk-only login rework); only change-password,
+  logout and profile endpoints stay reachable until it is done.
+- Tests: student suites mint temp passwords through the admin
+  reset-password endpoint, matching the kiosk-only account flow.
+- Admin CSS: invalid `bg-white/8` utility broke the Tailwind build.
+- Settings: removed the duplicate quick-add class row (the class wizard
+  is the single flow) and moved that wizard onto the shared Modal.
+- Toasts announce themselves to screen readers (status/alert roles).
 - Student kiosk build no longer silently produces the admin bundle.
 - Teacher accounts are no longer effectively admin accounts.
 - Backup download path traversal; database restore validation.

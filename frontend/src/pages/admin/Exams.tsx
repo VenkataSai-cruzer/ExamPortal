@@ -187,10 +187,10 @@ export default function Exams() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="font-semibold text-slate-900">{exam.title}</h3>
-                  <span className={`badge ${exam.is_published ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                  <span className={exam.is_published ? 'badge-success' : 'badge-neutral'}>
                     {exam.is_published ? 'Published' : 'Hidden'}
                   </span>
-                  <span className="badge bg-slate-100 text-slate-600">
+                  <span className={exam.results_published || exam.results_visibility === 'immediate' ? 'badge-primary' : 'badge-neutral'}>
                     Results: {exam.results_visibility === 'manual' ? (exam.results_published ? 'Published' : 'Hidden') : 'Immediate'}
                   </span>
                 </div>
@@ -204,32 +204,32 @@ export default function Exams() {
                 </div>
               </div>
               <div className="flex gap-2 shrink-0">
-                <Link to={`/admin/results?examId=${exam.id}`} className="btn-ghost text-xs">Results</Link>
-                <Link to={`/admin/seating?examId=${exam.id}`} className="btn-ghost text-xs">Seating</Link>
-                <button className="btn-ghost text-xs" onClick={() => openEdit(exam)}>Edit</button>
+                <Link to={`/admin/results?examId=${exam.id}`} className="btn-ghost btn-sm">Results</Link>
+                <Link to={`/admin/seating?examId=${exam.id}`} className="btn-ghost btn-sm">Seating</Link>
+                <button className="btn-ghost btn-sm" onClick={() => openEdit(exam)}>Edit</button>
                 {exam.results_visibility === 'manual' && (
-                  <button className="btn-ghost text-xs" onClick={() => setResultsPublishTarget(exam)}>
+                  <button className="btn-ghost btn-sm" onClick={() => setResultsPublishTarget(exam)}>
                     {exam.results_published ? 'Hide Results' : 'Publish Results'}
                   </button>
                 )}
                 <button
-                  className={exam.is_published ? 'btn-secondary text-xs' : 'btn-primary text-xs'}
+                  className={exam.is_published ? 'btn-warning btn-sm' : 'btn-primary btn-sm'}
                   onClick={() => setPublishTarget(exam)}
                 >
                   {exam.is_published ? 'Unpublish' : 'Publish'}
                 </button>
                 {exam.is_published && !exam.is_released && (
                   <button
-                    className="btn-primary text-xs"
+                    className="btn-primary btn-sm"
                     onClick={() => setReleaseTarget(exam)}
                   >
                     Start Exam
                   </button>
                 )}
                 {exam.is_published && exam.is_released && (
-                  <span className="badge bg-emerald-50 text-emerald-700 text-xs">Released</span>
+                  <span className="badge-success">Released</span>
                 )}
-                <button className="btn-ghost text-xs text-red-600" onClick={() => setDeleteTarget(exam)}>Delete</button>
+                <button className="btn-ghost btn-sm text-red-600" onClick={() => setDeleteTarget(exam)}>Delete</button>
               </div>
             </div>
           ))
@@ -242,7 +242,7 @@ export default function Exams() {
             <label className="label">Exam Title</label>
             <input className="input" placeholder="e.g. DBMS Mid-1 — III CSE" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="form-row">
             <div>
               <label className="label">Subject</label>
               <select className="input" value={form.subject_id} onChange={(e) => setForm({ ...form, subject_id: e.target.value })} required>
@@ -258,7 +258,7 @@ export default function Exams() {
               </select>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="form-row">
             <div>
               <label className="label">Date</label>
               <input type="date" className="input" value={form.scheduled_date} onChange={(e) => setForm({ ...form, scheduled_date: e.target.value })} required />
@@ -268,7 +268,7 @@ export default function Exams() {
               <input type="time" className="input" value={form.scheduled_time} onChange={(e) => setForm({ ...form, scheduled_time: e.target.value })} required />
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="form-row-3">
             <div>
               <label className="label">Duration (min)</label>
               <input type="number" min={1} className="input" value={form.duration_minutes} onChange={(e) => setForm({ ...form, duration_minutes: Number(e.target.value) })} required />

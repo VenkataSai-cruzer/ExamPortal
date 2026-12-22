@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, FormEvent } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { useToast } from '../../context/ToastContext';
+import Modal from '../../components/Modal';
 import { ClassItem, Subject, ActivityLogEntry } from '../../types';
 
 type Tab = 'profile' | 'faculty' | 'academic' | 'backup' | 'activity';
@@ -106,7 +107,7 @@ function FacultyTab() {
             <div className="flex items-center gap-2">
               <span className="font-medium text-slate-900">{member.full_name || member.username}</span>
               <span className="text-xs text-slate-400">@{member.username}</span>
-              <span className="badge">{member.role}</span>
+              <span className="badge-primary">{member.role}</span>
               {member.role !== 'admin' && !(member.subject_ids || []).length && (
                 <span className="text-xs text-amber-600">no subjects assigned — unrestricted</span>
               )}
@@ -283,7 +284,7 @@ function TwoFactorCard() {
     <div className="card p-5 space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold text-slate-900">Two-Factor Authentication</h2>
-        <span className={`badge ${enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+        <span className={enabled ? 'badge-success' : 'badge-neutral'}>
           {enabled === null ? '…' : enabled ? 'Enabled' : 'Disabled'}
         </span>
       </div>
@@ -325,7 +326,6 @@ function AcademicTab() {
   const { showToast } = useToast();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [newClass, setNewClass] = useState('');
   const [newSubject, setNewSubject] = useState('');
 
   // Combined "create class + import students" state
@@ -344,16 +344,6 @@ function AcademicTab() {
   };
   useEffect(load, []);
 
-  const addClass = async () => {
-    if (!newClass.trim()) return;
-    try {
-      await api.post('/meta/classes', { name: newClass.trim() });
-      setNewClass('');
-      load();
-    } catch (err) {
-      showToast(apiErrorMessage(err), 'error');
-    }
-  };
   const addSubject = async () => {
     if (!newSubject.trim()) return;
     try {
@@ -419,16 +409,9 @@ function AcademicTab() {
   return (
     <div className="space-y-5">
 
-      {/* Combined setup modal */}
-      {setupOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-5">
-
-            {/* Header */}
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-slate-900 text-lg">New Class + Import Students</h2>
-              <button onClick={() => setSetupOpen(false)} className="text-slate-400 hover:text-slate-600 text-xl leading-none">×</button>
-            </div>
+      {/* Combined setup wizard: one flow creates the class and imports its students */}
+      <Modal open={setupOpen} onClose={() => setSetupOpen(false)} title="New Class + Import Students" size="sm">
+            <div className="space-y-5">
 
             {/* Step indicators */}
             <ol className="flex gap-3 text-xs">
@@ -510,25 +493,21 @@ function AcademicTab() {
               </div>
             )}
 
-          </div>
-        </div>
-      )}
+            </div>
+      </Modal>
 
       <div className="grid lg:grid-cols-2 gap-5">
         <div className="card p-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-semibold text-slate-900">Classes</h2>
-            <button className="btn-primary text-xs" onClick={openSetup}>+ New class &amp; import students</button>
+            <h2 className="section-title">Classes</h2>
+            <button className="btn-primary btn-sm" onClick={openSetup}>+ New class &amp; import students</button>
           </div>
-          <div className="flex gap-2 mb-4">
-            <input className="input" placeholder="Quick add class name" value={newClass}
-              onChange={(e) => setNewClass(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && addClass()} />
-            <button className="btn-secondary shrink-0" onClick={addClass}>Add</button>
-          </div>
+          <p className="text-xs text-slate-400 mb-4">
+            Creating a class also lets you import its student list in one flow. Manage individual students on the Students page.
+          </p>
           <div className="flex flex-wrap gap-2">
             {classes.map((c) => (
-              <span key={c.id} className="badge bg-slate-100 text-slate-700 gap-2">
+              <span key={c.id} className="badge-neutral gap-2">
                 {c.name}
                 {(c.student_count || 0) > 0 && (
                   <span className="text-slate-400 text-xs">({c.student_count})</span>
@@ -549,7 +528,7 @@ function AcademicTab() {
           </div>
           <div className="flex flex-wrap gap-2">
             {subjects.map((s) => (
-              <span key={s.id} className="badge bg-slate-100 text-slate-700 gap-2">
+              <span key={s.id} className="badge-neutral gap-2">
                 {s.name}
                 <button onClick={() => removeSubject(s.id)} className="text-slate-400 hover:text-red-600">×</button>
               </span>
@@ -630,7 +609,7 @@ function BackupTab() {
                 <div className="font-mono text-slate-700">{b.name}</div>
                 <div className="text-xs text-slate-400">{(b.size / 1024).toFixed(0)} KB · {new Date(b.createdAt).toLocaleString()}</div>
               </div>
-              <button className="btn-ghost text-xs" onClick={() => downloadBackup(b.name)}>Download</button>
+              <button className="btn-ghost btn-sm" onClick={() => downloadBackup(b.name)}>Download</button>
             </div>
           ))}
         </div>

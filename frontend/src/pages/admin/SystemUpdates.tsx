@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
+import { SkeletonRows } from '../../components/ui';
 import { useToast } from '../../context/ToastContext';
 
 export default function SystemUpdates() {
@@ -38,7 +39,7 @@ export default function SystemUpdates() {
     catch (err) { showToast(apiErrorMessage(err), 'error'); }
   };
 
-  if (loading) return <div className="text-slate-400">Loading…</div>;
+  if (loading) return <div className="space-y-5"><SkeletonRows rows={5} /></div>;
 
   return (
     <div className="space-y-5 animate-fade-in">
@@ -62,8 +63,8 @@ export default function SystemUpdates() {
                 {r.release_notes && <div className="text-xs text-slate-600 mt-1">{r.release_notes}</div>}
               </div>
               <div className="flex gap-2">
-                <button className="btn-ghost text-xs" onClick={() => approve(r.release_id)}>Approve</button>
-                <button className="btn-primary text-xs" onClick={() => install(r.release_id)}>Install</button>
+                <button className="btn-ghost btn-sm" onClick={() => approve(r.release_id)}>Approve</button>
+                <button className="btn-primary btn-sm" onClick={() => install(r.release_id)}>Install</button>
               </div>
             </li>
           ))}

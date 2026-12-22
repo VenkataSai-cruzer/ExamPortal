@@ -170,43 +170,38 @@ export default function AdminLayout() {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-3 py-4 space-y-6 overflow-y-auto">
-          <div className="space-y-1">
-            {!sidebarCollapsed && <div className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-wider text-navy-400">Main</div>}
-            {mainNav.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end
-                onClick={() => setMobileMenuOpen(false)}
-                className={({ isActive }) =>
-                  `sidebar-nav-item ${isActive ? 'sidebar-nav-item-active' : 'sidebar-nav-item-inactive'} ${sidebarCollapsed ? 'justify-center px-0' : ''}`
-                }
-                title={sidebarCollapsed ? item.label : undefined}
-              >
-                {icons[item.icon]}
-                {!sidebarCollapsed && item.label}
-              </NavLink>
-            ))}
-          </div>
-          <div className="space-y-1">
-            {!sidebarCollapsed && <div className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-wider text-navy-400">System</div>}
-            {systemNav.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end
-                onClick={() => setMobileMenuOpen(false)}
-                className={({ isActive }) =>
-                  `sidebar-nav-item ${isActive ? 'sidebar-nav-item-active' : 'sidebar-nav-item-inactive'} ${sidebarCollapsed ? 'justify-center px-0' : ''}`
-                }
-                title={sidebarCollapsed ? item.label : undefined}
-              >
-                {icons[item.icon]}
-                {!sidebarCollapsed && item.label}
-              </NavLink>
-            ))}
-          </div>
+        <nav className="flex-1 px-3 py-4 overflow-y-auto space-y-1">
+          {mainNav.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end
+              onClick={() => setMobileMenuOpen(false)}
+              className={({ isActive }) =>
+                `sidebar-nav-item ${isActive ? 'sidebar-nav-item-active' : 'sidebar-nav-item-inactive'} ${sidebarCollapsed ? 'justify-center px-0' : ''}`
+              }
+              title={sidebarCollapsed ? item.label : undefined}
+            >
+              {icons[item.icon]}
+              {!sidebarCollapsed && item.label}
+            </NavLink>
+          ))}
+          <div className="my-3 border-t border-white/10" />
+          {systemNav.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end
+              onClick={() => setMobileMenuOpen(false)}
+              className={({ isActive }) =>
+                `sidebar-nav-item ${isActive ? 'sidebar-nav-item-active' : 'sidebar-nav-item-inactive'} ${sidebarCollapsed ? 'justify-center px-0' : ''}`
+              }
+              title={sidebarCollapsed ? item.label : undefined}
+            >
+              {icons[item.icon]}
+              {!sidebarCollapsed && item.label}
+            </NavLink>
+          ))}
         </nav>
 
         {/* User + Logout */}

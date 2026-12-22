@@ -28,14 +28,14 @@ export function EmptyState({ title, description, actionLabel, actionTo, onAction
   onAction?: () => void;
 }) {
   return (
-    <div className="card p-10 text-center">
-      <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mb-4">
+    <div className="card empty-state">
+      <div className="empty-state-icon">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
           <circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" />
         </svg>
       </div>
-      <h3 className="font-semibold text-slate-900">{title}</h3>
-      {description && <p className="text-sm text-slate-500 mt-1 max-w-sm mx-auto">{description}</p>}
+      <h3 className="empty-state-title">{title}</h3>
+      {description && <p className="empty-state-desc">{description}</p>}
       {actionLabel && actionTo && (
         <Link to={actionTo} className="btn-primary mt-5 inline-flex">{actionLabel}</Link>
       )}

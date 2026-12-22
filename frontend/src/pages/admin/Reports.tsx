@@ -44,33 +44,33 @@ export default function Reports() {
   const ReportTable = ({ rows, labelKey, title, onExport }: { rows: Row[]; labelKey: 'subject_name' | 'class_name'; title: string; onExport: () => void }) => (
     <div className="card overflow-hidden">
       <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
-        <h2 className="font-semibold text-slate-900">{title}</h2>
-        <button className="btn-secondary text-xs" onClick={onExport}>Export Excel</button>
+        <h2 className="section-title">{title}</h2>
+        <button className="btn-secondary btn-sm" onClick={onExport}>Export Excel</button>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="table">
           <thead>
-            <tr className="bg-slate-50 text-slate-500 text-left">
-              <th className="px-4 py-2.5 font-medium">{title.includes('Subject') ? 'Subject' : 'Class'}</th>
-              <th className="px-4 py-2.5 font-medium">Attempts</th>
-              <th className="px-4 py-2.5 font-medium">Average</th>
-              <th className="px-4 py-2.5 font-medium">Highest</th>
-              <th className="px-4 py-2.5 font-medium">Lowest</th>
-              <th className="px-4 py-2.5 font-medium">Pass / Fail</th>
+            <tr>
+              <th>{title.includes('Subject') ? 'Subject' : 'Class'}</th>
+              <th>Attempts</th>
+              <th>Average</th>
+              <th>Highest</th>
+              <th>Lowest</th>
+              <th>Pass / Fail</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">No data yet.</td></tr>
+              <tr><td colSpan={6} className="py-8 text-center text-slate-400">No data yet.</td></tr>
             ) : (
               rows.map((r, i) => (
-                <tr key={i} className="border-t border-slate-100">
-                  <td className="px-4 py-2.5 text-slate-800 font-medium">{r[labelKey]}</td>
-                  <td className="px-4 py-2.5 text-slate-600">{r.attempts}</td>
-                  <td className="px-4 py-2.5 text-slate-600">{r.average}%</td>
-                  <td className="px-4 py-2.5 text-slate-600">{r.highest}%</td>
-                  <td className="px-4 py-2.5 text-slate-600">{r.lowest}%</td>
-                  <td className="px-4 py-2.5 text-slate-600">{r.pass_count} / {r.fail_count}</td>
+                <tr key={i}>
+                  <td className="font-medium">{r[labelKey]}</td>
+                  <td className="text-slate-600">{r.attempts}</td>
+                  <td className="text-slate-600">{r.average}%</td>
+                  <td className="text-slate-600">{r.highest}%</td>
+                  <td className="text-slate-600">{r.lowest}%</td>
+                  <td className="text-slate-600">{r.pass_count} / {r.fail_count}</td>
                 </tr>
               ))
             )}
@@ -92,7 +92,7 @@ export default function Reports() {
 
       <div className="grid md:grid-cols-2 gap-5">
         <div className="card p-5">
-          <h2 className="font-semibold text-slate-900 mb-3">🏆 Top Performers</h2>
+          <h2 className="section-title mb-3">Top Performers</h2>
           <div className="space-y-2">
             {top.length === 0 && <p className="text-sm text-slate-400">No data yet.</p>}
             {top.map((r, i) => (
@@ -107,7 +107,7 @@ export default function Reports() {
           </div>
         </div>
         <div className="card p-5">
-          <h2 className="font-semibold text-slate-900 mb-3">Needs Attention</h2>
+          <h2 className="section-title mb-3">Needs Attention</h2>
           <div className="space-y-2">
             {bottom.length === 0 && <p className="text-sm text-slate-400">No data yet.</p>}
             {bottom.map((r, i) => (

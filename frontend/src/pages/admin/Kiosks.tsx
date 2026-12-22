@@ -1,6 +1,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
 import Modal from '../../components/Modal';
+import { SkeletonRows } from '../../components/ui';
 import { useToast } from '../../context/ToastContext';
 
 interface Device {
@@ -189,44 +190,51 @@ export default function Kiosks() {
         ))}
       </div>
 
-      {loading ? <div className="text-slate-400">Loading…</div> : (
+      {loading ? <SkeletonRows rows={4} /> : (
         <>
           {tab === 'devices' && (
-            <div className="card overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-slate-600">
+            <div className="table-container">
+              <table className="table">
+                <thead>
                   <tr>
-                    <th className="text-left p-3">Status</th>
-                    <th className="text-left p-3">Device ID</th>
-                    <th className="text-left p-3">Label / Hostname</th>
-                    <th className="text-left p-3">IP</th>
-                    <th className="text-left p-3">Version</th>
-                    <th className="text-left p-3">Last Heartbeat</th>
-                    <th className="text-left p-3">Actions</th>
+                    <th>Status</th>
+                    <th>Device ID</th>
+                    <th>Label / Hostname</th>
+                    <th>IP</th>
+                    <th>Version</th>
+                    <th>Last Heartbeat</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {devices.length === 0 && <tr><td colSpan={7} className="p-4 text-slate-400">No devices registered.</td></tr>}
+                  {devices.length === 0 && <tr><td colSpan={7} className="py-10 text-center text-slate-400">No devices registered.</td></tr>}
                   {devices.map((d) => (
-                    <tr key={d.id} className="border-t border-slate-100">
-                      <td className="p-3 space-y-1">
-                        <span className={`badge ${d.online ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                    <tr key={d.id}>
+                      <td className="space-y-1">
+                        <span className={d.online ? 'badge-success' : 'badge-neutral'}>
+                          <span className={d.online ? 'status-dot-green' : 'status-dot-grey'} aria-hidden="true" />
                           {d.online ? 'Online' : 'Offline'}
                         </span>
-                        <span className={`badge ml-1 ${d.approved ? (d.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700') : 'bg-amber-50 text-amber-700'}`}>
-                          {!d.is_active ? 'Inactive' : (d.approved ? 'Approved' : 'Pending')}
-                        </span>
+                        {!d.is_active ? (
+                          <span className="badge-warning">Inactive</span>
+                        ) : d.approved ? (
+                          <span className="badge-success"><span className="status-dot-green" aria-hidden="true" />Approved</span>
+                        ) : (
+                          <span className="badge-warning"><span className="status-dot-amber" aria-hidden="true" />Pending</span>
+                        )}
                       </td>
-                      <td className="p-3 font-mono text-xs">{d.device_id.slice(0,12)}…</td>
-                      <td className="p-3">{d.device_label || d.hostname || '—'}</td>
-                      <td className="p-3 font-mono text-xs">{d.ip_address || '—'}</td>
-                      <td className="p-3">{d.app_version || '—'}</td>
-                      <td className="p-3 text-xs">{d.last_heartbeat || 'never'}</td>
-                      <td className="p-3 flex gap-2">
-                        {!d.approved && <button className="btn-primary text-xs" onClick={() => approveDevice(d)}>Approve</button>}
-                        <button className="btn-ghost text-xs" onClick={() => setLabel(d)}>Label</button>
-                        <button className="btn-ghost text-xs" onClick={() => toggleActive(d)}>{d.is_active ? 'Deactivate' : 'Activate'}</button>
-                        <button className="btn-ghost text-xs text-red-600" onClick={() => deleteDevice(d)}>Delete</button>
+                      <td className="font-mono text-xs">{d.device_id.slice(0,12)}…</td>
+                      <td>{d.device_label || d.hostname || '—'}</td>
+                      <td className="font-mono text-xs">{d.ip_address || '—'}</td>
+                      <td>{d.app_version || '—'}</td>
+                      <td className="text-xs">{d.last_heartbeat || 'never'}</td>
+                      <td className="text-right">
+                        <div className="flex justify-end gap-2">
+                          {!d.approved && <button className="btn-primary btn-sm" onClick={() => approveDevice(d)}>Approve</button>}
+                          <button className="btn-ghost btn-sm" onClick={() => setLabel(d)}>Label</button>
+                          <button className="btn-ghost btn-sm" onClick={() => toggleActive(d)}>{d.is_active ? 'Deactivate' : 'Activate'}</button>
+                          <button className="btn-ghost btn-sm text-red-600" onClick={() => deleteDevice(d)}>Delete</button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -236,30 +244,34 @@ export default function Kiosks() {
           )}
 
           {tab === 'releases' && (
-            <div className="card overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-slate-600">
+            <div className="table-container">
+              <table className="table">
+                <thead>
                   <tr>
-                    <th className="text-left p-3">Version</th>
-                    <th className="text-left p-3">Filename</th>
-                    <th className="text-left p-3">Checksum</th>
-                    <th className="text-left p-3">Approved</th>
-                    <th className="text-left p-3">Uploaded</th>
-                    <th className="text-left p-3">Actions</th>
+                    <th>Version</th>
+                    <th>Filename</th>
+                    <th>Checksum</th>
+                    <th>Approved</th>
+                    <th>Uploaded</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {releases.length === 0 && <tr><td colSpan={6} className="p-4 text-slate-400">No releases.</td></tr>}
+                  {releases.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-slate-400">No releases.</td></tr>}
                   {releases.map((r) => (
-                    <tr key={r.id} className="border-t border-slate-100">
-                      <td className="p-3 font-medium">{r.version}</td>
-                      <td className="p-3 text-xs">{r.filename}</td>
-                      <td className="p-3 font-mono text-xs">{r.checksum.slice(0,12)}…</td>
-                      <td className="p-3">{r.is_approved ? 'Yes' : 'No'}</td>
-                      <td className="p-3 text-xs">{r.uploaded_at}</td>
-                      <td className="p-3 flex gap-2">
-                        <button className="btn-secondary text-xs" onClick={() => approveRelease(r, !r.is_approved)}>{r.is_approved ? 'Unapprove' : 'Approve'}</button>
-                        <button className="btn-ghost text-xs text-red-600" onClick={() => deleteRelease(r)}>Delete</button>
+                    <tr key={r.id}>
+                      <td className="font-medium">{r.version}</td>
+                      <td className="text-xs">{r.filename}</td>
+                      <td className="font-mono text-xs">{r.checksum.slice(0,12)}…</td>
+                      <td>
+                        <span className={r.is_approved ? 'badge-success' : 'badge-neutral'}>{r.is_approved ? 'Approved' : 'Not approved'}</span>
+                      </td>
+                      <td className="text-xs">{r.uploaded_at}</td>
+                      <td className="text-right">
+                        <div className="flex justify-end gap-2">
+                          <button className="btn-secondary btn-sm" onClick={() => approveRelease(r, !r.is_approved)}>{r.is_approved ? 'Unapprove' : 'Approve'}</button>
+                          <button className="btn-ghost btn-sm text-red-600" onClick={() => deleteRelease(r)}>Delete</button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -269,31 +281,35 @@ export default function Kiosks() {
           )}
 
           {tab === 'deployments' && (
-            <div className="card overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-slate-600">
+            <div className="table-container">
+              <table className="table">
+                <thead>
                   <tr>
-                    <th className="text-left p-3">Version</th>
-                    <th className="text-left p-3">Status</th>
-                    <th className="text-left p-3">Backup</th>
-                    <th className="text-left p-3">Started</th>
-                    <th className="text-left p-3">Finished</th>
-                    <th className="text-left p-3">Actions</th>
+                    <th>Version</th>
+                    <th>Status</th>
+                    <th>Backup</th>
+                    <th>Started</th>
+                    <th>Finished</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {deployments.length === 0 && <tr><td colSpan={6} className="p-4 text-slate-400">No deployments.</td></tr>}
+                  {deployments.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-slate-400">No deployments.</td></tr>}
                   {deployments.map((d) => (
-                    <tr key={d.id} className="border-t border-slate-100">
-                      <td className="p-3 font-medium">{d.version}</td>
-                      <td className="p-3">{d.status}</td>
-                      <td className="p-3 text-xs">{d.backup_ref || '—'}</td>
-                      <td className="p-3 text-xs">{d.started_at}</td>
-                      <td className="p-3 text-xs">{d.finished_at || '—'}</td>
-                      <td className="p-3 flex gap-2">
-                        {d.status !== 'healthy' && <button className="btn-ghost text-xs" onClick={() => markDeployment(d, 'healthy')}>Mark Healthy</button>}
-                        {d.status !== 'failed' && <button className="btn-ghost text-xs" onClick={() => markDeployment(d, 'failed')}>Mark Failed</button>}
-                        <button className="btn-ghost text-xs text-red-600" onClick={() => rollbackDeployment(d)}>Rollback</button>
+                    <tr key={d.id}>
+                      <td className="font-medium">{d.version}</td>
+                      <td>
+                        <span className={d.status === 'healthy' ? 'badge-success' : d.status === 'failed' ? 'badge-danger' : 'badge-warning'}>{d.status}</span>
+                      </td>
+                      <td className="text-xs">{d.backup_ref || '—'}</td>
+                      <td className="text-xs">{d.started_at}</td>
+                      <td className="text-xs">{d.finished_at || '—'}</td>
+                      <td className="text-right">
+                        <div className="flex justify-end gap-2">
+                          {d.status !== 'healthy' && <button className="btn-ghost btn-sm" onClick={() => markDeployment(d, 'healthy')}>Mark Healthy</button>}
+                          {d.status !== 'failed' && <button className="btn-ghost btn-sm" onClick={() => markDeployment(d, 'failed')}>Mark Failed</button>}
+                          <button className="btn-warning btn-sm" onClick={() => rollbackDeployment(d)}>Rollback</button>
+                        </div>
                       </td>
                     </tr>
                   ))}

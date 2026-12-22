@@ -129,40 +129,38 @@ export default function Students() {
         </select>
       </div>
 
-      <div className="card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-slate-50 text-slate-500 text-left border-b border-slate-200">
-                <th className="px-4 py-3 font-medium">Admission No.</th>
-                <th className="px-4 py-3 font-medium">Name</th>
-                <th className="px-4 py-3 font-medium">Class</th>
-                <th className="px-4 py-3 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
+      <div className="table-container">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Admission No.</th>
+              <th>Name</th>
+              <th>Class</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
               {loading ? (
-                <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>
+                <tr><td colSpan={4} className="py-10 text-center text-slate-400">Loading…</td></tr>
               ) : students.length === 0 ? (
-                <tr><td colSpan={4} className="px-4 py-8 text-center text-slate-400">No students found. Add one above or import a class list.</td></tr>
+                <tr><td colSpan={4} className="py-10 text-center text-slate-400">No students found. Add one above or import a class list.</td></tr>
               ) : (
                 students.map((s) => (
-                  <tr key={s.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono text-slate-700">{s.admission_number}</td>
-                    <td className="px-4 py-3 text-slate-800">{s.surname} {s.first_name} {s.other_name || ''}</td>
-                    <td className="px-4 py-3 text-slate-500">{s.class_name || '—'}</td>
-                    <td className="px-4 py-3 text-right">
+                  <tr key={s.id}>
+                    <td className="font-mono text-slate-700">{s.admission_number}</td>
+                    <td className="text-slate-800">{s.surname} {s.first_name} {s.other_name || ''}</td>
+                    <td className="text-slate-500">{s.class_name || '—'}</td>
+                    <td className="text-right">
                       <div className="flex justify-end gap-1">
-                        <button className="btn-ghost !px-2 !py-1.5 text-xs" onClick={() => openEdit(s)}>Edit</button>
-                        <button className="btn-ghost !px-2 !py-1.5 text-xs text-red-600" onClick={() => setDeleteTarget(s)}>Delete</button>
+                        <button className="btn-ghost btn-sm" onClick={() => openEdit(s)}>Edit</button>
+                        <button className="btn-ghost btn-sm text-red-600" onClick={() => setDeleteTarget(s)}>Delete</button>
                       </div>
                     </td>
                   </tr>
                 ))
               )}
-            </tbody>
-          </table>
-        </div>
+          </tbody>
+        </table>
       </div>
 
       {/* Add/Edit modal */}
@@ -172,7 +170,7 @@ export default function Students() {
             <label className="label">Admission Number</label>
             <input className="input" value={form.admission_number} onChange={(e) => setForm({ ...form, admission_number: e.target.value })} required />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="form-row">
             <div>
               <label className="label">Surname</label>
               <input className="input" value={form.surname} onChange={(e) => setForm({ ...form, surname: e.target.value })} required />

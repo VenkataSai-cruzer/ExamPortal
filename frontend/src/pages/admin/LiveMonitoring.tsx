@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import api, { getAdminToken } from '../../api/client';
+import Modal from '../../components/Modal';
 
 // Live monitoring + projector mode.
 // The teacher sees every student writing right now: progress, time left,
@@ -258,85 +259,76 @@ export default function LiveMonitoring() {
       )}
 
       {summary && (
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 animate-slide-in-up">
           {[
-            { label: 'Writing now', value: summary.in_progress },
-            { label: 'Submitted', value: summary.submitted },
-            { label: 'Total', value: summary.total },
-            { label: 'Flagged (tab switch)', value: summary.flagged },
-            { label: 'Disconnected?', value: summary.stale },
+            { label: 'Writing now', value: summary.in_progress, accent: 'card-accent-green', dot: 'status-dot-green' },
+            { label: 'Submitted', value: summary.submitted, accent: 'card-accent-blue', dot: 'status-dot-blue' },
+            { label: 'Total', value: summary.total, accent: 'card-accent-blue', dot: 'status-dot-blue' },
+            { label: 'Flagged (tab switch)', value: summary.flagged, accent: 'card-accent-amber', dot: 'status-dot-amber' },
+            { label: 'No signal', value: summary.stale, accent: 'card-accent-amber', dot: 'status-dot-amber' },
           ].map((c) => (
-            <div key={c.label} className="card p-4 text-center">
-              <div className="text-3xl font-bold">{c.value}</div>
-              <div className="text-slate-500 text-sm mt-1">{c.label}</div>
+            <div key={c.label} className={`stat-card ${c.accent}`}>
+              <div className="flex items-center gap-2"><span className={c.dot} aria-hidden="true" /><span className="stat-label">{c.label}</span></div>
+              <div className="stat-value mt-1.5">{c.value}</div>
             </div>
           ))}
         </div>
       )}
 
       <div className="grid lg:grid-cols-3 gap-5 items-start">
-        <div className="card overflow-x-auto lg:col-span-2">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-slate-50 text-slate-600">
-                <th className="text-left p-3">Student</th>
-                <th className="text-left p-3">Status</th>
-                <th className="text-left p-3">Progress</th>
-                <th className="text-left p-3">Time left</th>
-                <th className="text-left p-3">Flags</th>
-                <th className="text-left p-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(snapshot?.students || []).map((s) => (
-                <tr key={s.attempt_id} className="border-t border-slate-100">
-                  <td className="p-3">
-                    <div className="font-medium">{s.name}</div>
-                    <div className="text-slate-400 text-xs">{s.admission_number}</div>
-                  </td>
-                  <td className="p-3">
-                    {s.status === 'in_progress' ? (
-                      s.stale
-                        ? <span className="text-amber-600 font-medium">No signal</span>
-                        : <span className="text-emerald-600 font-medium">Writing</span>
-                    ) : (
-                      <span className="text-slate-500">Submitted</span>
-                    )}
-                  </td>
-                  <td className="p-3">
-                    {s.answered_count}/{s.total_questions ?? '—'} answered
-                    {s.flagged_count > 0 && <span className="text-slate-400"> · {s.flagged_count} marked</span>}
-                    {snapshot?.exam?.adaptive ? <span className="text-brand-700 capitalize"> · {s.current_difficulty} level</span> : null}
-                  </td>
-                  <td className="p-3 font-mono">{s.status === 'in_progress' ? formatTime(s.remaining_seconds) : '—'}</td>
-                  <td className="p-3">
-                    {s.tab_switch_count > 0
-                      ? <span className="text-amber-600 font-medium">{s.tab_switch_count} tab switch{s.tab_switch_count > 1 ? 'es' : ''}</span>
-                      : <span className="text-slate-400">None</span>}
-                  </td>
-                  <td className="p-3">
-                    {s.status === 'in_progress' ? (
-                      <div className="flex gap-1">
-                        <button className="btn-ghost text-xs !px-2 !py-1" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'warn' })}>Warn</button>
-                        <button className="btn-ghost text-xs !px-2 !py-1" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'extend' })}>+Time</button>
-                        <button className="btn-ghost text-xs !px-2 !py-1 text-red-600" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'force-submit' })}>Submit</button>
-                      </div>
-                    ) : <span className="text-slate-300">—</span>}
-                  </td>
-                </tr>
-              ))}
-              {snapshot && snapshot.students.length === 0 && (
-                <tr><td className="p-4 text-slate-400" colSpan={5}>No students have started this exam yet.</td></tr>
-              )}
-            </tbody>
-          </table>
+        {/* Student grid — one card per seat, colour-coded by state.
+            Colour is never the only signal: every state also has a text label. */}
+        <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          {(snapshot?.students || []).map((s) => {
+            const submitted = s.status !== 'in_progress';
+            const cardClass = submitted
+              ? 'student-card-submitted'
+              : s.stale
+                ? 'student-card-offline'
+                : s.tab_switch_count > 0
+                  ? 'student-card-flagged'
+                  : 'student-card-writing';
+            const dot = submitted ? 'status-dot-grey' : s.stale ? 'status-dot-amber' : s.tab_switch_count > 0 ? 'status-dot-amber' : 'status-dot-green';
+            const statusText = submitted ? 'Submitted' : s.stale ? 'No signal' : s.tab_switch_count > 0 ? 'Writing · flagged' : 'Writing';
+            return (
+              <div key={s.attempt_id} className={cardClass}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 truncate">{s.name}</div>
+                    <div className="text-slate-400 font-mono">{s.admission_number}</div>
+                  </div>
+                  <span className="badge-neutral shrink-0">
+                    <span className={dot} aria-hidden="true" />{statusText}
+                  </span>
+                </div>
+                <div className="mt-2 space-y-0.5">
+                  <div>{s.answered_count}/{s.total_questions ?? '—'} answered{s.flagged_count > 0 ? ` · ${s.flagged_count} marked` : ''}</div>
+                  {snapshot?.exam?.adaptive && <div className="capitalize">Level: {s.current_difficulty || '—'}</div>}
+                  <div className="font-mono">{submitted ? '—' : formatTime(s.remaining_seconds)} left</div>
+                  <div className={s.tab_switch_count > 0 ? 'text-amber-700 font-medium' : 'text-slate-400'}>
+                    {s.tab_switch_count > 0 ? `${s.tab_switch_count} tab switch${s.tab_switch_count > 1 ? 'es' : ''}` : 'No flags'}
+                  </div>
+                </div>
+                {!submitted && (
+                  <div className="flex flex-wrap gap-1.5 mt-3 pt-2 border-t border-slate-100">
+                    <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'warn' })}>Warn</button>
+                    <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'extend' })}>+ Time</button>
+                    <button className="btn-danger btn-sm" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'force-submit' })}>Submit</button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {snapshot && snapshot.students.length === 0 && (
+            <div className="card p-6 text-slate-400 text-sm sm:col-span-2 xl:col-span-3">No students have started this exam yet.</div>
+          )}
         </div>
 
         <div className="card p-4">
           <h2 className="font-semibold mb-3">Live feed</h2>
           <ul className="space-y-3 text-sm">
             {(snapshot?.events || []).slice(0, 30).map((e) => (
-              <li key={e.id} className={e.type === 'tab_switch' ? 'text-amber-700' : 'text-slate-600'}>
+              <li key={e.id} className={e.type === 'tab_switch' || e.type.startsWith('cctv_') ? 'text-amber-700' : 'text-slate-600'}>
                 <span className="font-medium">
                   {[e.surname, e.first_name].filter(Boolean).join(' ') || e.admission_number || 'Student'}
                 </span>{' '}
@@ -354,39 +346,49 @@ export default function LiveMonitoring() {
         </div>
       </div>
 
-      {control && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 px-4">
-          <div className="card p-6 max-w-md w-full">
-            <h3 className="font-semibold text-slate-900 capitalize">
-              {control.action === 'warn' ? 'Warn student' : control.action === 'extend' ? 'Grant extra time' : 'Force-submit exam'} — {control.name}
-            </h3>
+      <Modal
+        open={!!control}
+        onClose={() => setControl(null)}
+        title={
+          control
+            ? `${control.action === 'warn' ? 'Warn student' : control.action === 'extend' ? 'Grant extra time' : 'Force-submit exam'} — ${control.name}`
+            : ''
+        }
+        size="sm"
+      >
+        {control && (
+          <div className="space-y-4">
             {control.action === 'warn' && (
-              <div className="mt-3">
+              <div>
                 <label className="label">Message shown to student</label>
                 <input className="input" value={controlMessage} onChange={(e) => setControlMessage(e.target.value)} />
               </div>
             )}
             {control.action === 'extend' && (
-              <div className="mt-3">
+              <div>
                 <label className="label">Extra minutes</label>
                 <input className="input" type="number" min={1} max={120} value={controlMinutes}
                   onChange={(e) => setControlMinutes(Number(e.target.value))} />
               </div>
             )}
-            <div className="mt-3">
-              <label className="label">Reason (recorded in audit log) *</label>
+            <div>
+              <label className="label label-required">Reason (recorded in audit log)</label>
               <input className="input" value={controlReason} onChange={(e) => setControlReason(e.target.value)}
                 placeholder="e.g. Talking to neighbour / power cut in lab" />
             </div>
-            <div className="flex gap-2 mt-5">
-              <button className="btn-secondary flex-1" onClick={() => setControl(null)}>Cancel</button>
-              <button className="btn-primary flex-1" disabled={controlBusy || !controlReason.trim()} onClick={runControl}>
+            <div className="flex gap-2 justify-end">
+              <button className="btn-ghost" onClick={() => setControl(null)}>Cancel</button>
+              <button
+                className={control.action === 'force-submit' ? 'btn-danger' : 'btn-primary'}
+                disabled={controlBusy || !controlReason.trim()}
+                onClick={runControl}
+              >
                 {controlBusy ? 'Working…' : 'Confirm'}
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

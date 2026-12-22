@@ -19,17 +19,19 @@
   h1, h2, h3, h4, h5, h6 {
     @apply tracking-tight font-semibold text-slate-900;
   }
+  /* Thin, unobtrusive scrollbars everywhere */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { @apply bg-transparent; }
+  ::-webkit-scrollbar-thumb { @apply bg-slate-300 rounded-full; }
+  ::-webkit-scrollbar-thumb:hover { @apply bg-slate-400; }
 }
 
 @layer components {
   /* ---- Buttons ---- */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors transition-transform duration-150 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98];
-    will-change: transform;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] select-none;
   }
-  .btn:hover:not(:disabled) {
-    transform: translateY(-1px);
-  }
+  .btn:hover:not(:disabled) { transform: translateY(-1px); }
   .btn-primary {
     @apply btn bg-brand-600 text-white hover:bg-brand-700 shadow-sm hover:shadow-md;
   }
@@ -45,209 +47,179 @@
   .btn-success {
     @apply btn bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm;
   }
-  .btn-sm {
-    @apply px-3 py-1.5 text-xs;
+  .btn-warning {
+    @apply btn bg-amber-500 text-white hover:bg-amber-600 shadow-sm;
   }
-  .btn-lg {
-    @apply px-6 py-3 text-base;
-  }
-  .btn-icon {
-    @apply btn p-2;
-  }
+  .btn-sm { @apply px-3 py-1.5 text-xs; }
+  .btn-lg { @apply px-6 py-3 text-base; }
+  .btn-icon { @apply btn p-2; }
 
   /* ---- Cards ---- */
   .card {
     @apply bg-white rounded-xl border border-slate-200 shadow-card;
   }
   .card-hover {
-    @apply card transition-shadow duration-200 hover:shadow-card-lg;
+    @apply card transition-shadow duration-200 hover:shadow-card-lg cursor-pointer;
   }
-  .card-header {
-    @apply px-5 py-4 border-b border-slate-100;
-  }
-  .card-body {
-    @apply p-5;
-  }
-  .card-footer {
-    @apply px-5 py-3 border-t border-slate-100 bg-slate-50/50 rounded-b-xl;
-  }
+  .card-header { @apply px-5 py-4 border-b border-slate-100; }
+  .card-body   { @apply p-5; }
+  .card-footer { @apply px-5 py-3 border-t border-slate-100 bg-slate-50/50 rounded-b-xl; }
+
+  /* Accent cards — colored left border */
+  .card-accent-blue   { @apply card border-l-4 border-l-brand-500; }
+  .card-accent-green  { @apply card border-l-4 border-l-emerald-500; }
+  .card-accent-amber  { @apply card border-l-4 border-l-amber-500; }
+  .card-accent-red    { @apply card border-l-4 border-l-red-500; }
+  .card-accent-purple { @apply card border-l-4 border-l-purple-500; }
 
   /* ---- Inputs ---- */
   .input {
-    @apply w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition-colors bg-white;
+    @apply w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm placeholder:text-slate-400
+           focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition-colors bg-white;
   }
-  .input-sm {
-    @apply px-3 py-1.5 text-sm;
-  }
-  .input-error {
-    @apply border-red-400 focus:border-red-500 focus:ring-red-500/20;
-  }
-  .label {
-    @apply block text-sm font-medium text-slate-700 mb-1.5;
-  }
-  .label-required::after {
-    content: ' *';
-    @apply text-red-500;
-  }
+  .input-sm    { @apply px-3 py-1.5 text-sm; }
+  .input-error { @apply border-red-400 focus:border-red-500 focus:ring-red-500/20; }
+  .label       { @apply block text-sm font-medium text-slate-700 mb-1.5; }
+  .label-required::after { content: ' *'; @apply text-red-500; }
 
   /* ---- Badges ---- */
-  .badge {
-    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium;
-  }
-  .badge-primary {
-    @apply badge bg-brand-100 text-brand-700;
-  }
-  .badge-success {
-    @apply badge bg-emerald-100 text-emerald-700;
-  }
-  .badge-warning {
-    @apply badge bg-amber-100 text-amber-700;
-  }
-  .badge-danger {
-    @apply badge bg-red-100 text-red-700;
-  }
-  .badge-neutral {
-    @apply badge bg-slate-100 text-slate-600;
-  }
+  .badge         { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium; }
+  .badge-primary { @apply badge bg-brand-100 text-brand-700; }
+  .badge-success { @apply badge bg-emerald-100 text-emerald-700; }
+  .badge-warning { @apply badge bg-amber-100 text-amber-700; }
+  .badge-danger  { @apply badge bg-red-100 text-red-700; }
+  .badge-neutral { @apply badge bg-slate-100 text-slate-600; }
+  .badge-purple  { @apply badge bg-purple-100 text-purple-700; }
 
   /* ---- Tables ---- */
-  .table-container {
-    @apply overflow-x-auto rounded-xl border border-slate-200 bg-white;
-  }
-  .table {
-    @apply w-full text-sm;
-  }
-  .table thead {
-    @apply bg-slate-50;
-  }
+  .table-container { @apply overflow-x-auto rounded-xl border border-slate-200 bg-white; }
+  .table { @apply w-full text-sm; }
+  .table thead { @apply bg-slate-50; }
   .table th {
-    @apply px-4 py-3 text-left font-medium text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200;
+    @apply px-4 py-3 text-left font-semibold text-slate-500 text-xs uppercase tracking-wider
+           border-b border-slate-200;
   }
-  .table td {
-    @apply px-4 py-3 text-slate-700 border-b border-slate-100;
-  }
-  .table tbody tr {
-    @apply transition-colors hover:bg-slate-50/80;
-  }
-  .table tbody tr:last-child td {
-    @apply border-b-0;
-  }
+  .table td { @apply px-4 py-3 text-slate-700 border-b border-slate-100; }
+  .table tbody tr { @apply transition-colors hover:bg-brand-50/30; }
+  .table tbody tr:last-child td { @apply border-b-0; }
 
   /* ---- Modals ---- */
   .modal-overlay {
     @apply fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4;
   }
   .modal-container {
-    @apply bg-white rounded-2xl shadow-card-xl max-h-[90vh] overflow-y-auto;
+    @apply bg-white rounded-2xl shadow-card-xl max-h-[90vh] overflow-y-auto w-full;
   }
-  .modal-header {
-    @apply px-6 py-4 border-b border-slate-100 flex items-center justify-between;
-  }
-  .modal-body {
-    @apply p-6;
-  }
+  .modal-header { @apply px-6 py-4 border-b border-slate-100 flex items-center justify-between; }
+  .modal-body   { @apply p-6; }
   .modal-footer {
     @apply px-6 py-4 border-t border-slate-100 flex justify-end gap-3 bg-slate-50/50 rounded-b-2xl;
   }
 
   /* ---- Page Layout ---- */
-  .page-header {
-    @apply mb-6;
-  }
-  .page-title {
-    @apply text-2xl font-bold text-slate-900 tracking-tight;
-  }
-  .page-subtitle {
-    @apply text-sm text-slate-500 mt-1;
-  }
-  .section-title {
-    @apply text-lg font-semibold text-slate-900;
-  }
-  .section-subtitle {
-    @apply text-sm text-slate-500;
-  }
+  .page-header   { @apply mb-6; }
+  .page-title    { @apply text-2xl font-bold text-slate-900 tracking-tight; }
+  .page-subtitle { @apply text-sm text-slate-500 mt-0.5; }
+  .section-title    { @apply text-base font-semibold text-slate-900; }
+  .section-subtitle { @apply text-sm text-slate-500; }
 
   /* ---- Stat Cards ---- */
-  .stat-card {
-    @apply card p-5;
-  }
-  .stat-value {
-    @apply text-2xl font-bold text-slate-900;
-  }
-  .stat-label {
-    @apply text-sm text-slate-500 font-medium;
-  }
+  .stat-card  { @apply card p-5; }
+  .stat-value { @apply text-2xl font-bold text-slate-900 tabular-nums; }
+  .stat-label { @apply text-sm text-slate-500 font-medium; }
+  .stat-delta-up   { @apply text-xs font-medium text-emerald-600; }
+  .stat-delta-down { @apply text-xs font-medium text-red-500; }
   .stat-icon {
-    @apply w-10 h-10 rounded-lg flex items-center justify-center;
+    @apply w-10 h-10 rounded-xl flex items-center justify-center;
   }
 
   /* ---- Empty States ---- */
-  .empty-state {
-    @apply flex flex-col items-center justify-center py-12 text-center;
-  }
+  .empty-state      { @apply flex flex-col items-center justify-center py-16 text-center; }
   .empty-state-icon {
-    @apply w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center mb-4 text-slate-400;
+    @apply w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center mb-4 text-slate-400;
   }
-  .empty-state-title {
-    @apply text-lg font-semibold text-slate-700;
-  }
-  .empty-state-desc {
-    @apply text-sm text-slate-500 mt-1 max-w-sm;
-  }
+  .empty-state-title { @apply text-base font-semibold text-slate-700; }
+  .empty-state-desc  { @apply text-sm text-slate-500 mt-1 max-w-sm; }
 
   /* ---- Loading ---- */
   .loading-spinner {
-    @apply w-8 h-8 border-3 border-brand-200 border-t-brand-600 rounded-full animate-spin;
+    @apply w-8 h-8 border-[3px] border-brand-200 border-t-brand-600 rounded-full animate-spin;
   }
 
   /* ---- Divider ---- */
-  .divider {
-    @apply border-t border-slate-200 my-4;
-  }
+  .divider { @apply border-t border-slate-200 my-4; }
 
   /* ---- Sidebar ---- */
   .sidebar-nav-item {
-    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150;
+    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150
+           relative;
   }
   .sidebar-nav-item-active {
-    @apply bg-brand-600 text-white shadow-sm;
+    @apply bg-white/15 text-white;
+    box-shadow: inset 3px 0 0 theme('colors.brand.400');
   }
   .sidebar-nav-item-inactive {
-    @apply text-brand-200 hover:bg-white/10 hover:text-white;
+    @apply text-navy-200 hover:bg-white/10 hover:text-white;
   }
+
+  /* ---- Status dots ---- */
+  .status-dot        { @apply w-2 h-2 rounded-full inline-block; }
+  .status-dot-green  { @apply status-dot bg-emerald-500; }
+  .status-dot-amber  { @apply status-dot bg-amber-500; }
+  .status-dot-red    { @apply status-dot bg-red-500; }
+  .status-dot-blue   { @apply status-dot bg-brand-500; }
+  .status-dot-grey   { @apply status-dot bg-slate-400; }
+
+  /* ---- Live monitoring grid cards ---- */
+  .student-card {
+    @apply card p-3 text-xs transition-all duration-200;
+  }
+  .student-card-writing  { @apply student-card border-brand-200 bg-brand-50/40; }
+  .student-card-flagged  { @apply student-card border-amber-300 bg-amber-50/50; }
+  .student-card-submitted { @apply student-card border-emerald-200 bg-emerald-50/40 opacity-75; }
+  .student-card-offline  { @apply student-card border-slate-200 opacity-50; }
+
+  /* ---- Form groups ---- */
+  .form-row { @apply grid grid-cols-1 sm:grid-cols-2 gap-4; }
+  .form-row-3 { @apply grid grid-cols-1 sm:grid-cols-3 gap-4; }
 }
 
+/* ---- Animations ---- */
 @keyframes fade-in {
   from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  to   { opacity: 1; transform: translateY(0); }
 }
-.animate-fade-in {
-  animation: fade-in 0.2s ease-out;
-}
+.animate-fade-in { animation: fade-in 0.2s ease-out; }
 
 @keyframes slide-in-left {
   from { opacity: 0; transform: translateX(-8px); }
-  to { opacity: 1; transform: translateX(0); }
+  to   { opacity: 1; transform: translateX(0); }
 }
-.animate-slide-in-left {
-  animation: slide-in-left 0.15s ease-out;
+.animate-slide-in-left { animation: slide-in-left 0.15s ease-out; }
+
+@keyframes slide-in-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
+.animate-slide-in-up { animation: slide-in-up 0.2s ease-out; }
+
+@keyframes pulse-once {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.5; }
+}
+.animate-pulse-once { animation: pulse-once 0.6s ease-in-out; }
 
 /* ---- Modal animations ---- */
 @keyframes modal-backdrop-in {
   from { opacity: 0; }
-  to { opacity: 1; }
+  to   { opacity: 1; }
 }
 @keyframes modal-content-in {
   from { opacity: 0; transform: scale(0.96) translateY(8px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
+  to   { opacity: 1; transform: scale(1)    translateY(0);   }
 }
-.animate-modal-backdrop {
-  animation: modal-backdrop-in 0.15s ease-out;
-}
-.animate-modal-content {
-  animation: modal-content-in 0.2s ease-out;
-}
+.animate-modal-backdrop { animation: modal-backdrop-in 0.15s ease-out; }
+.animate-modal-content  { animation: modal-content-in  0.2s  ease-out; }
 
 /* ---- Reduced motion ---- */
 @media (prefers-reduced-motion: reduce) {
@@ -257,10 +229,8 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  .animate-fade-in,
-  .animate-slide-in-left,
-  .animate-modal-backdrop,
-  .animate-modal-content {
+  .animate-fade-in, .animate-slide-in-left, .animate-slide-in-up,
+  .animate-modal-backdrop, .animate-modal-content, .animate-pulse-once {
     animation: none !important;
   }
 }

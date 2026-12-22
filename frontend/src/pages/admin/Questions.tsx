@@ -8,6 +8,7 @@ import { useToast } from '../../context/ToastContext';
 const emptyForm = {
   subject_id: '', class_id: '', question_text: '', option_a: '', option_b: '', option_c: '', option_d: '',
   correct_option: 'A' as 'A' | 'B' | 'C' | 'D',
+  difficulty: 'medium' as 'easy' | 'medium' | 'hard',
 };
 
 export default function Questions() {
@@ -100,6 +101,7 @@ export default function Questions() {
       option_c: q.option_c,
       option_d: q.option_d,
       correct_option: q.correct_option,
+      difficulty: q.difficulty || 'medium',
     });
     setError('');
     setModalOpen(true);
@@ -311,12 +313,11 @@ export default function Questions() {
         </select>
       </div>
 
-      <div className="card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-slate-50 text-slate-500 text-left border-b border-slate-200">
-                <th className="px-4 py-3 w-8">
+      <div className="table-container">
+        <table className="table">
+          <thead>
+            <tr>
+                <th className="w-8">
                   <input
                     type="checkbox"
                     checked={allSelected}
@@ -326,43 +327,48 @@ export default function Questions() {
                     aria-label="Select all questions"
                   />
                 </th>
-                <th className="px-4 py-3 font-medium">Question</th>
-                <th className="px-4 py-3 font-medium">Subject</th>
-                <th className="px-4 py-3 font-medium">Class</th>
-                <th className="px-4 py-3 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
+                <th>Question</th>
+                <th>Subject</th>
+                <th>Class</th>
+                <th>Difficulty</th>
+                <th></th>
+            </tr>
+          </thead>
+          <tbody>
               {loading ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>
+                <tr><td colSpan={6} className="py-10 text-center text-slate-400">Loading…</td></tr>
               ) : questions.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">No questions found.</td></tr>
+                <tr><td colSpan={6} className="py-10 text-center text-slate-400">No questions found.</td></tr>
               ) : (
                 questions.map((q) => (
-                  <tr key={q.id} className={`border-b border-slate-100 last:border-0 hover:bg-slate-50 ${selected.has(q.id) ? 'bg-brand-50/50' : ''}`}>
-                    <td className="px-4 py-3">
+                  <tr key={q.id} className={selected.has(q.id) ? 'bg-brand-50/50' : undefined}>
+                    <td>
                       <input type="checkbox" checked={selected.has(q.id)} onChange={() => toggleSelect(q.id)} className="rounded border-slate-300" />
                     </td>
-                    <td className="px-4 py-3 text-slate-800 max-w-md truncate">{q.question_text}</td>
-                    <td className="px-4 py-3 text-slate-500">{q.subject_name}</td>
-                    <td className="px-4 py-3 text-slate-500">{q.class_name || 'Any'}</td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="max-w-md truncate">{q.question_text}</td>
+                    <td className="text-slate-500">{q.subject_name}</td>
+                    <td className="text-slate-500">{q.class_name || 'Any'}</td>
+                    <td>
+                      <span className={q.difficulty === 'easy' ? 'badge-success' : q.difficulty === 'hard' ? 'badge-purple' : 'badge-warning'}>
+                        {q.difficulty}
+                      </span>
+                    </td>
+                    <td className="text-right">
                       <div className="flex justify-end gap-1">
-                        <button className="btn-ghost !px-2 !py-1.5 text-xs" onClick={() => openEdit(q)}>Edit</button>
-                        <button className="btn-ghost !px-2 !py-1.5 text-xs text-red-600" onClick={() => setDeleteTarget(q)}>Delete</button>
+                        <button className="btn-ghost btn-sm" onClick={() => openEdit(q)}>Edit</button>
+                        <button className="btn-ghost btn-sm text-red-600" onClick={() => setDeleteTarget(q)}>Delete</button>
                       </div>
                     </td>
                   </tr>
                 ))
               )}
-            </tbody>
-          </table>
-        </div>
+          </tbody>
+        </table>
       </div>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit Question' : 'Add Question'} size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="form-row">
             <div>
               <label className="label">Subject</label>
               <select className="input" value={form.subject_id} onChange={(e) => setForm({ ...form, subject_id: e.target.value })} required>
@@ -382,7 +388,7 @@ export default function Questions() {
             <label className="label">Question Text</label>
             <textarea className="input" rows={2} value={form.question_text} onChange={(e) => setForm({ ...form, question_text: e.target.value })} required />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="form-row">
             {(['a', 'b', 'c', 'd'] as const).map((opt) => (
               <div key={opt}>
                 <label className="label">Option {opt.toUpperCase()}</label>
@@ -395,11 +401,19 @@ export default function Questions() {
               </div>
             ))}
           </div>
-          <div>
-            <label className="label">Correct Answer</label>
-            <select className="input" value={form.correct_option} onChange={(e) => setForm({ ...form, correct_option: e.target.value as any })}>
-              <option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option>
-            </select>
+          <div className="form-row">
+            <div>
+              <label className="label">Correct Answer</label>
+              <select className="input" value={form.correct_option} onChange={(e) => setForm({ ...form, correct_option: e.target.value as any })}>
+                <option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option>
+              </select>
+            </div>
+            <div>
+              <label className="label">Difficulty</label>
+              <select className="input" value={form.difficulty} onChange={(e) => setForm({ ...form, difficulty: e.target.value as 'easy' | 'medium' | 'hard' })}>
+                <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option>
+              </select>
+            </div>
           </div>
           {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
           <div className="flex justify-end gap-3 pt-2">
@@ -543,7 +557,7 @@ export default function Questions() {
             <div className="space-y-3 mt-4 border-t pt-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-medium text-sm">Generated Questions ({genQuestions.length}) — Review & Edit</h3>
-                <button className="btn-primary text-xs" onClick={handleSaveGenerated} disabled={genSaving}>
+                <button className="btn-primary btn-sm" onClick={handleSaveGenerated} disabled={genSaving}>
                   {genSaving ? 'Saving…' : 'Save All to Question Bank'}
                 </button>
               </div>

@@ -233,12 +233,12 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           <h2 className="text-xl font-bold text-slate-900">Create Exam - Wizard</h2>
           <p className="text-sm text-slate-500">Basic details -&gt; configuration -&gt; questions -&gt; review.</p>
         </div>
-        <button className="btn-ghost text-xs" onClick={onClose}>Close</button>
+        <button className="btn-ghost btn-sm" onClick={onClose}>Close</button>
       </div>
 
       <ol className="flex flex-wrap gap-2">
         {['Basic details', 'Configuration', 'Questions', 'Review'].map((label, i) => (
-          <li key={label} className={`badge ${i + 1 === step ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-500'}`}>
+          <li key={label} className={i + 1 === step ? 'badge-primary' : 'badge-neutral'}>
             {i + 1}. {label}
           </li>
         ))}
@@ -367,8 +367,8 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           </div>
           <div>
             <div className="flex gap-2 items-center">
-              <button className="btn-ghost text-xs" onClick={() => setShowNewQuestion((v) => !v)}>+ New question</button>
-              <label className="btn-ghost text-xs cursor-pointer">
+              <button className="btn-ghost btn-sm" onClick={() => setShowNewQuestion((v) => !v)}>+ New question</button>
+              <label className="btn-ghost btn-sm cursor-pointer">
                 {importingQuestions ? 'Importing…' : '↑ Import from CSV'}
                 <input
                   type="file" accept=".csv" className="hidden"
@@ -418,8 +418,8 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                 </select>
               </div>
               <div className="flex gap-2">
-                <button className="btn-primary text-xs" onClick={createQuestion}>Create Question</button>
-                <button className="btn-ghost text-xs" onClick={() => setShowNewQuestion(false)}>Cancel</button>
+                <button className="btn-primary btn-sm" onClick={createQuestion}>Create Question</button>
+                <button className="btn-ghost btn-sm" onClick={() => setShowNewQuestion(false)}>Cancel</button>
               </div>
             </div>
           )}
@@ -435,7 +435,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                       Mark
                       <input type="number" min={0} className="input w-20" value={s.marks} onChange={(e) => setMark(s.id, Number(e.target.value))} />
                     </label>
-                    <button className="btn-ghost text-xs text-red-600" onClick={() => removeQuestion(s.id)}>Remove</button>
+                    <button className="btn-ghost btn-sm text-red-600" onClick={() => removeQuestion(s.id)}>Remove</button>
                   </div>
                 );
               })}

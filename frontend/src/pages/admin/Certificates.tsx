@@ -144,63 +144,61 @@ export default function Certificates() {
           <input type="checkbox" checked={regenerate} onChange={(e) => setRegenerate(e.target.checked)} className="rounded border-slate-300" />
           Regenerate existing
         </label>
-        <button className="btn-primary text-xs" onClick={handleGenerate} disabled={generating || !examId}>
+        <button className="btn-primary btn-sm" onClick={handleGenerate} disabled={generating || !examId}>
           {generating ? 'Generating…' : 'Generate Certificates'}
         </button>
-        <button className="btn-secondary text-xs" onClick={downloadAll} disabled={!examId || certs.filter((c) => c.status === 'issued').length === 0}>
+        <button className="btn-secondary btn-sm" onClick={downloadAll} disabled={!examId || certs.filter((c) => c.status === 'issued').length === 0}>
           Download All (ZIP)
         </button>
       </div>
 
-      <div className="card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-slate-50 text-slate-500 text-left border-b border-slate-200">
-                <th className="px-4 py-3 font-medium">Cert No.</th>
-                <th className="px-4 py-3 font-medium">Student</th>
-                <th className="px-4 py-3 font-medium">Score</th>
-                <th className="px-4 py-3 font-medium">%</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium">Issued</th>
-                <th className="px-4 py-3 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
+      <div className="table-container">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Cert No.</th>
+              <th>Student</th>
+              <th>Score</th>
+              <th>%</th>
+              <th>Status</th>
+              <th>Issued</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
               {loading ? (
-                <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">Loading…</td></tr>
+                <tr><td colSpan={7} className="py-10 text-center text-slate-400">Loading…</td></tr>
               ) : certs.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">No certificates for this exam yet.</td></tr>
+                <tr><td colSpan={7} className="py-10 text-center text-slate-400">No certificates for this exam yet.</td></tr>
               ) : (
                 certs.map((c) => (
-                  <tr key={c.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono text-slate-700 text-xs">{c.certificate_number}</td>
-                    <td className="px-4 py-3 text-slate-800">{c.surname} {c.first_name} ({c.admission_number})</td>
-                    <td className="px-4 py-3 text-slate-700">{c.score}/{c.total_questions}</td>
-                    <td className="px-4 py-3 font-medium text-slate-800">{c.percentage}%</td>
-                    <td className="px-4 py-3">
-                      <span className={`badge ${c.status === 'issued' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
+                  <tr key={c.id}>
+                    <td className="font-mono text-xs">{c.certificate_number}</td>
+                    <td className="text-slate-800">{c.surname} {c.first_name} ({c.admission_number})</td>
+                    <td className="text-slate-700">{c.score}/{c.total_questions}</td>
+                    <td className="font-medium text-slate-800">{c.percentage}%</td>
+                    <td>
+                      <span className={c.status === 'issued' ? 'badge-success' : 'badge-danger'}>
                         {c.status.toUpperCase()}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-slate-400 text-xs">{c.issued_at}</td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="text-slate-400 text-xs">{c.issued_at}</td>
+                    <td className="text-right">
                       <div className="flex justify-end gap-1">
                         {c.status === 'issued' && (
-                          <button className="btn-ghost !px-2 !py-1.5 text-xs" onClick={() => downloadOne(c)}>Download</button>
+                          <button className="btn-ghost btn-sm" onClick={() => downloadOne(c)}>Download</button>
                         )}
-                        <button className="btn-ghost !px-2 !py-1.5 text-xs" onClick={() => handleReissue(c)}>Reissue</button>
+                        <button className="btn-ghost btn-sm" onClick={() => handleReissue(c)}>Reissue</button>
                         {c.status === 'issued' && (
-                          <button className="btn-ghost !px-2 !py-1.5 text-xs text-red-600" onClick={() => setRevokeTarget(c)}>Revoke</button>
+                          <button className="btn-ghost btn-sm text-red-600" onClick={() => setRevokeTarget(c)}>Revoke</button>
                         )}
                       </div>
                     </td>
                   </tr>
                 ))
               )}
-            </tbody>
-          </table>
-        </div>
+          </tbody>
+        </table>
       </div>
 
       <ConfirmDialog

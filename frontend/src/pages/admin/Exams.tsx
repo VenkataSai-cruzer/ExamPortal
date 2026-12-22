@@ -354,18 +354,61 @@ export default function Exams() {
         onCancel={() => setReleaseTarget(null)}
       />
 
+      {/* Publish checklist dialog */}
+      {publishTarget && !publishTarget.is_published && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-modal-backdrop">
+          <div className="bg-white rounded-2xl shadow-card-xl w-full max-w-md animate-modal-content" role="dialog" aria-modal="true" aria-label="Publish Exam">
+            <div className="px-6 py-4 border-b border-slate-100">
+              <h3 className="text-lg font-semibold text-slate-900">Publish "{publishTarget.title}"</h3>
+              <p className="text-sm text-slate-500 mt-0.5">Kiosk mode will open on all student PCs as soon as you confirm.</p>
+            </div>
+            <div className="px-6 py-4 space-y-2">
+              {!preflight ? (
+                <div className="flex items-center gap-2 text-slate-400 text-sm py-4 justify-center">
+                  <svg className="animate-spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 12a9 9 0 1 1-6.2-8.56" strokeLinecap="round" /></svg>
+                  Checking readiness…
+                </div>
+              ) : (() => {
+                const checks = [
+                  { label: `Question pool: ${preflight.questions} available, ${preflight.questionsNeeded} needed`, ok: preflight.questions >= preflight.questionsNeeded },
+                  { label: `Students: ${preflight.students} in this class`, ok: preflight.students > 0 },
+                  { label: `Seating: ${preflight.seating}`, ok: true },
+                  { label: `Kiosks approved: ${preflight.pcsApproved} device(s)`, ok: preflight.pcsApproved > 0 },
+                  { label: `Online now: ${preflight.pcsOnline} kiosk(s) will open immediately`, ok: preflight.pcsOnline > 0, warn: preflight.pcsOnline === 0 },
+                ];
+                return checks.map((c) => (
+                  <div key={c.label} className={`flex items-start gap-2.5 rounded-lg px-3 py-2 text-sm ${c.ok ? 'bg-emerald-50 text-emerald-800' : c.warn ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-800'}`}>
+                    {c.ok
+                      ? <svg className="shrink-0 mt-0.5" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M20 6 9 17l-5-5" /></svg>
+                      : c.warn
+                        ? <svg className="shrink-0 mt-0.5" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /></svg>
+                        : <svg className="shrink-0 mt-0.5" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                    }
+                    {c.label}
+                  </div>
+                ));
+              })()}
+            </div>
+            <div className="px-6 py-4 border-t border-slate-100 flex justify-end gap-3 bg-slate-50/50 rounded-b-2xl">
+              <button className="btn-ghost" onClick={() => setPublishTarget(null)}>Cancel</button>
+              <button
+                className="btn-primary"
+                disabled={!!preflight && preflight.questions < preflight.questionsNeeded}
+                onClick={() => publishTarget && togglePublish(publishTarget)}
+              >
+                Publish &amp; open kiosks
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfirmDialog
-        open={!!publishTarget}
-        title={publishTarget?.is_published ? 'Unpublish Exam' : 'Publish Exam'}
-        message={
-          publishTarget?.is_published
-            ? `Unpublish "${publishTarget?.title}"? Kiosk mode will close on all student systems.`
-            : preflight
-              ? `Publish "${publishTarget?.title}"? Kiosk mode opens directly on ${preflight.pcsOnline} of ${preflight.students} student systems (${preflight.seating}).${preflight.warnings.length ? ' ' + preflight.warnings.join(' ') : ''}`
-              : `Publish "${publishTarget?.title}"? Kiosk mode opens directly on all student systems.`
-        }
-        confirmLabel={publishTarget?.is_published ? 'Unpublish & close kiosks' : 'Publish & open kiosks'}
-        danger={!!publishTarget?.is_published}
+        open={!!publishTarget && !!publishTarget.is_published}
+        title="Unpublish Exam"
+        message={`Unpublish "${publishTarget?.title}"? Kiosk mode will close on all student systems.`}
+        confirmLabel="Unpublish & close kiosks"
+        danger
         onConfirm={() => publishTarget && togglePublish(publishTarget)}
         onCancel={() => setPublishTarget(null)}
       />

@@ -310,6 +310,20 @@ export default function ExamTaking() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, result]);
 
+  // ---------------- Keyboard navigation (arrow keys to move between questions) ----------------
+  useEffect(() => {
+    if (!session || result) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (session.adaptive) return;
+      if (e.key === 'ArrowRight' && current < questions.length - 1) setCurrent((c) => c + 1);
+      if (e.key === 'ArrowLeft' && current > 0) setCurrent((c) => c - 1);
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, result, current]);
+
   // ---------------- Heartbeat (keeps connection tracked, detects server-side expiry) ----------------
   useEffect(() => {
     if (!session || result) return;
@@ -529,11 +543,16 @@ export default function ExamTaking() {
 
   return (
     <div ref={containerRef} className="min-h-screen bg-slate-50 select-none" onCopy={(e) => e.preventDefault()} onPaste={(e) => e.preventDefault()}>
+      {/* Skip-to-content link for keyboard users */}
+      <a href="#question-panel" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:bg-white focus:rounded focus:shadow focus:text-brand-700 focus:text-sm focus:font-medium">
+        Skip to question
+      </a>
+
       {/* Top bar */}
-      <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-20">
+      <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-20" role="banner">
         <div className="min-w-0">
           <div className="font-semibold text-slate-900 truncate">{session.examTitle}</div>
-          <div className="text-xs text-slate-400">
+          <div className="text-xs text-slate-400" aria-live="polite" aria-atomic="true">
             Question {session.adaptive ? (session.answeredCount || 0) + 1 : current + 1} of {session.adaptive ? session.totalQuestions : questions.length}
             {session.adaptive && (
               <span className="ml-2 px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 font-semibold capitalize">
@@ -543,11 +562,17 @@ export default function ExamTaking() {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-slate-400 hidden sm:inline">
+          <span className="text-xs text-slate-400 hidden sm:inline" aria-live="polite">
             {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved' : saveStatus === 'failed' ? 'Save failed' : ''}
             {pendingCount > 0 ? ` (${pendingCount} pending)` : ''}
           </span>
-          <div className={`font-mono font-bold text-lg px-4 py-1.5 rounded-lg ${lowTime ? 'bg-red-50 text-red-600' : 'bg-brand-50 text-brand-700'}`}>
+          <div
+            className={`font-mono font-bold text-lg px-4 py-1.5 rounded-lg ${lowTime ? 'bg-red-50 text-red-600' : 'bg-brand-50 text-brand-700'}`}
+            role="timer"
+            aria-label={`Time remaining: ${mins} minutes ${secs} seconds`}
+            aria-live={lowTime ? 'assertive' : 'off'}
+            aria-atomic="true"
+          >
             {mins}:{secs}
           </div>
         </div>
@@ -560,40 +585,46 @@ export default function ExamTaking() {
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 grid lg:grid-cols-[1fr_260px] gap-6">
         {/* Question panel */}
-        <div className="card p-6">
+        <main id="question-panel" className="card p-6" role="main" aria-label={`Question ${current + 1}: ${q.question_text}`}>
           <div className="flex items-start justify-between gap-4 mb-5">
-            <p className="text-slate-900 font-medium leading-relaxed">{q.question_text}</p>
+            <p className="text-slate-900 font-medium leading-relaxed" id={`q-text-${q.id}`}>{q.question_text}</p>
             <button
               onClick={() => toggleFlag(q.id)}
+              aria-pressed={ans.flagged}
+              aria-label={ans.flagged ? 'Remove flag from this question' : 'Flag this question for review'}
               className={`shrink-0 btn ${ans.flagged ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'} !px-2.5 !py-1.5 text-xs`}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill={ans.flagged ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><path d="M4 22V15" /></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill={ans.flagged ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><path d="M4 22V15" /></svg>
               {ans.flagged ? 'Flagged' : 'Flag'}
             </button>
           </div>
 
-          <div className="space-y-2.5">
-            {q.options.map((opt) => (
-              <button
-                key={opt.key}
-                onClick={() => selectOption(q.id, opt.key)}
-                className={`w-full text-left px-4 py-3 rounded-lg border transition-colors flex items-center gap-3 ${
-                  ans.selected === opt.key ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${ans.selected === opt.key ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                  {opt.key}
-                </span>
-                <span className="text-sm text-slate-800">{opt.text}</span>
-              </button>
-            ))}
-          </div>
+          <fieldset aria-labelledby={`q-text-${q.id}`}>
+            <legend className="sr-only">Choose an answer</legend>
+            <div className="space-y-2.5">
+              {q.options.map((opt) => (
+                <button
+                  key={opt.key}
+                  onClick={() => selectOption(q.id, opt.key)}
+                  aria-pressed={ans.selected === opt.key}
+                  aria-label={`Option ${opt.key}: ${opt.text}`}
+                  className={`w-full text-left px-4 py-3 rounded-lg border transition-colors flex items-center gap-3 ${
+                    ans.selected === opt.key ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${ans.selected === opt.key ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'}`} aria-hidden="true">
+                    {opt.key}
+                  </span>
+                  <span className="text-sm text-slate-800">{opt.text}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
 
           <div className="flex items-center justify-between mt-6 pt-5 border-t border-slate-100">
             <button className="btn-secondary" disabled={current === 0 || !!session.adaptive} onClick={() => setCurrent((c) => c - 1)}>
               Previous
-            </button>
-            <div className="flex gap-2">
+            </button>            <div className="flex gap-2">
               <button
                 className="btn-ghost"
                 disabled={adaptiveBusy}
@@ -616,10 +647,10 @@ export default function ExamTaking() {
               )}
             </div>
           </div>
-        </div>
+        </main>
 
         {/* Palette */}
-        <div className="card p-5 h-fit lg:sticky lg:top-20">
+        <aside className="card p-5 h-fit lg:sticky lg:top-20" aria-label="Question navigator">
           <div className="flex justify-between text-xs text-slate-500 mb-3">
             <span>{answeredCount} answered</span>
             <span>{flaggedCount} flagged</span>
@@ -637,6 +668,8 @@ export default function ExamTaking() {
               <button
                 key={qq.id}
                 onClick={() => { if (!session.adaptive) setCurrent(idx); }}
+                aria-label={`Question ${idx + 1}: ${questionStatus(idx)}`}
+                aria-current={idx === current ? 'true' : undefined}
                 className={`w-9 h-9 rounded-lg text-xs font-semibold transition-colors ${statusStyles[questionStatus(idx)]}`}
               >
                 {idx + 1}
@@ -651,7 +684,7 @@ export default function ExamTaking() {
           <button className="btn-primary w-full" onClick={() => setSubmitConfirmOpen(true)}>
             Finish Exam
           </button>
-        </div>
+        </aside>
       </div>
 
       <ConfirmDialog

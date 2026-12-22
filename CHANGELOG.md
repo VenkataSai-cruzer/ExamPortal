@@ -22,6 +22,17 @@ follow [Semantic Versioning](https://semver.org).
   snapshot facts where available.
 - Shared `scoreAttempt` util consolidates scoring logic used by both
   finalization and regrade so both always agree.
+- **Publish checklist dialog** replaces the prose confirm message for
+  the Publish action. Five checks shown with pass/warn/fail icons:
+  question pool size, student count, seating mode, approved kiosks,
+  and online kiosks. The Publish button is disabled when the pool is
+  too small.
+- **Kiosk accessibility pass**: skip-to-content link, `role="main"`
+  question panel, timer with `role="timer"` and `aria-live`, answer
+  options with `aria-pressed` and descriptive `aria-label`, flag
+  button with `aria-pressed`, `<fieldset>`/`<legend>` grouping,
+  question-navigator `<aside>` with `aria-label`, keyboard arrow-key
+  navigation between questions, decorative SVGs marked `aria-hidden`.
 - Live Monitoring with projector mode: per-student progress, flags,
   disconnect detection, live event feed.
 - Optional TLS (HTTPS) on the LAN with a certificate generation script.

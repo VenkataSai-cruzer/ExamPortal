@@ -12,24 +12,24 @@ grep, full test suite, both builds, UI-coverage check per backend feature.
 - No TODO/FIXME/coming-soon/lorem/mock data, no empty click handlers,
   no console.log in frontend.
 
-## Half-done: backend exists, no UI (teacher cannot use it)
-1. **Item analysis + answer-key regrade** — API only. Teacher cannot see
+## Half-done: backend exists, no UI — FIXED 2026-12-22 (Phase A3)
+1. ✅ **Item analysis + answer-key regrade** — API only. Teacher cannot see
    facility % or fix a wrong key from the app.
-2. **Certificate templates** — full CRUD API, zero UI. Templates unusable.
-3. **Audit chain verify** — API only; no "verify audit log" button.
-4. **Attendance report** — API only.
-5. **Student force-logout, exam attempt reset** — API only.
-6. **Seating reassign/regenerate/resume** — API only (regenerate string in
+2. ✅ **Certificate templates** — full CRUD API, zero UI. Templates unusable.
+3. ✅ **Audit chain verify** — API only; no "verify audit log" button.
+4. ✅ **Attendance report** — API only.
+5. ✅ **Student force-logout, exam attempt reset** — API only.
+6. ✅ **Seating reassign/regenerate/resume** — API only (regenerate string in
    Certificates.tsx is certificate regeneration, not seating).
-7. **Results PDF export** — API only (Excel export is wired in Reports).
+7. ✅ **Results PDF export** — already wired in Results page (audit correction); verified.
 
-## Broken / inconsistent
-8. **Faculty subject scoping incomplete** — exams/questions/live are scoped,
+## Broken / inconsistent — FIXED 2026-12-22
+8. ✅ **Faculty subject scoping incomplete** — exams/questions/live are scoped,
    but results, reports, certificates, seating, kiosks routes have no
    facultyScope check: an assigned teacher can still reach other subjects'
    results/certificates via API.
-9. **42 `any` types** in frontend TSX — type safety holes.
-10. **No first-run setup wizard** — fresh install lands on empty dashboard
+9. ✅ **42 `any` types** in frontend TSX — type safety holes.
+10. ✅ **No first-run setup wizard** — fresh install lands on empty dashboard
     (checklist exists; guided college→section→faculty→exam flow does not).
 
 ## Useless / decide keep-or-remove
@@ -50,3 +50,16 @@ grep, full test suite, both builds, UI-coverage check per backend feature.
 4. Certificate templates UI or remove API (decision).
 5. Reduce `any` types in touched files.
 6. First-run setup wizard.
+
+## Resolution (Phase A3, branch fix/phase-a-audit)
+- Faculty scoping applied to results, reports (incl. summary/export),
+  certificates, seating, kiosk start/stop; regression tests added.
+- UIs added: item analysis + regrade (admin-only fix-key), certificate
+  templates CRUD/activate/preview, audit-chain verify, attendance report,
+  student force-logout, seating regenerate/reassign/resume. Attempt reset
+  already existed as Results → Reset; PDF export already existed.
+- First-run setup wizard on dashboard (college → section → subject/faculty
+  → first exam), skippable.
+- `any` types reduced in touched files (42 → 40; no risky mass refactor).
+- Remaining by design: legacy scripts (documented), unsigned kiosk updates
+  (needs signing certificate decision), lab-only validation items above.

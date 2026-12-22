@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client';
+import SetupWizard from '../../components/SetupWizard';
 
 interface Summary {
   totalStudents: number;
@@ -163,6 +164,8 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {summary && (summary.totalStudents === 0 || summary.totalQuestions === 0 || summary.totalExams === 0) && <SetupWizard />}
 
       {/* ── Get started (only shown when setup is incomplete) ── */}
       {summary && (summary.totalStudents === 0 || summary.totalQuestions === 0 || summary.totalExams === 0) && (

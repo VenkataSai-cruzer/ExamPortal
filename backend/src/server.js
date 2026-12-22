@@ -1,6 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const http = require('http');
+const https = require('https');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
@@ -33,9 +34,19 @@ const kiosksRoutes = require('./routes/kiosks');
 const kioskDeviceRoutes = require('./routes/kioskDevice');
 const seatingRoutes = require('./routes/seating');
 const releasesRoutes = require('./routes/releases');
+const liveRoutes = require('./routes/live');
 
 const app = express();
-const server = http.createServer(app);
+const { loadTlsOptions } = require('./utils/tls');
+const tlsOptions = loadTlsOptions();
+const server = tlsOptions ? https.createServer(tlsOptions, app) : http.createServer(app);
+const PROTOCOL = tlsOptions ? 'https' : 'http';
+if (tlsOptions) {
+  app.use((req, res, next) => {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    next();
+  });
+}
 function isAllowedOrigin(origin) {
   if (!origin) return true;
   if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
@@ -78,6 +89,7 @@ app.use('/api/admin/kiosks', kiosksRoutes);
 app.use('/api/kiosk', kioskDeviceRoutes);
 app.use('/api/admin/seating', seatingRoutes);
 app.use('/api/admin/releases', releasesRoutes);
+app.use('/api/admin/live', liveRoutes);
 
 // -------------------- Student import staging cleanup --------------------
 // Runs once after database initialization and then periodically. It only ever
@@ -118,7 +130,7 @@ app.get('/api/health', (req, res) => {
   } catch (e) {
     dbOk = false;
   }
-  res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, uptimeSeconds: Math.floor(process.uptime()) });
+  res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, uptimeSeconds: Math.floor(process.uptime()) });
 });
 
 // -------------------- Serve built frontend (production / Electron mode) --------------------
@@ -162,6 +174,7 @@ io.on('connection', (socket) => {
       });
 
       socket.join('students');
+      socket.join(`student:${student.id}`);
 
       io.to('admins').emit('admin:clientsUpdated', {
         count: clientTracker.getCount(),
@@ -220,7 +233,28 @@ io.on('connection', (socket) => {
         if (cmd.command === 'START_KIOSK') {
           let payloadObj = {};
           try { payloadObj = cmd.payload ? JSON.parse(cmd.payload) : {}; } catch (e) {}
-          io.to(socket.id).emit('kiosk:start', { commandId: cmd.id, ...payloadObj });
+          // Late PC: it missed the publish-time launch. The stored
+          // payload has no assignment token (by design), so mint a
+          // fresh session/token and open kiosk mode now, provided the
+          // exam is still published and the student has not submitted.
+          const exam = payloadObj.examId
+            ? db.prepare('SELECT * FROM exams WHERE id = ?').get(payloadObj.examId) : null;
+          const submitted = payloadObj.studentId && payloadObj.examId
+            ? db.prepare(`SELECT id FROM exam_attempts WHERE exam_id = ? AND student_id = ?
+                          AND status IN ('submitted','auto_submitted')`).get(payloadObj.examId, payloadObj.studentId)
+            : null;
+          const plan = exam
+            ? db.prepare(`SELECT * FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`).get(exam.id)
+            : null;
+          if (exam && exam.is_published && !submitted && plan) {
+            const { startKiosksForPlan } = require('./utils/kioskLaunch');
+            startKiosksForPlan({
+              examId: exam.id, planId: plan.id, io,
+              serverUrl: `${socket.handshake.secure ? 'https' : 'http'}://${socket.handshake.headers.host}`,
+              actorId: null, ip: socket.handshake.address, onlyDeviceId: dev.device_id,
+            });
+            db.prepare(`UPDATE device_commands SET status = 'acked', acked_at = datetime('now') WHERE id = ?`).run(cmd.id);
+          }
         } else if (cmd.command === 'STOP_EXAM') {
           let payloadObj = { examId: undefined };
           try { if (cmd.payload) payloadObj = JSON.parse(cmd.payload); } catch (e) {}
@@ -238,7 +272,7 @@ io.on('connection', (socket) => {
         let newStatus;
         if (payload && payload.status === 'failed') newStatus = 'failed';
         else newStatus = 'acked';
-        db.prepare(`UPDATE device_commands SET status = ?, acked_at = datetime('now') WHERE id = ?`).run(newStatus, cmdId);
+        db.prepare(`UPDATE device_commands SET status = ?, acked_at = datetime('now') WHERE id = ? AND device_id = ?`).run(newStatus, cmdId, socket.deviceId);
       }
       io.to('admins').emit('kiosk:ack', { deviceId: socket.deviceId, commandId: cmdId, status: payload && payload.status });
     } catch (err) {}
@@ -276,13 +310,22 @@ try {
   setTimeout(() => { releasesRoutes.checkGitHubReleases().catch(() => {}); }, 5000);
 } catch (e) { console.error('Release scheduler start failed:', e.message); }
 
+const { startDiscoveryResponder } = require('./utils/discovery');
+const { startFrigatePoller } = require('./utils/frigatePoller');
+startFrigatePoller(app);
+startDiscoveryResponder({ protocol: PROTOCOL, port: PORT });
+
 server.listen(PORT, '0.0.0.0', () => {
   const ips = getLocalIPs();
   console.log('');
   console.log('================================================================');
   console.log('  CBT Server is running');
-  console.log(`  Local:    http://localhost:${PORT}`);
-  ips.forEach((ip) => console.log(`  Network:  http://${ip}:${PORT}  <-- share this with students`));
+  console.log(`  Local:    ${PROTOCOL}://localhost:${PORT}`);
+  ips.forEach((ip) => console.log(`  Network:  ${PROTOCOL}://${ip}:${PORT}  <-- share this with students`));
+  if (!tlsOptions) {
+    console.log('  WARNING: running over plain HTTP. Passwords/tokens are visible on the LAN.');
+    console.log('           Enable TLS: node scripts/generate-lan-cert.js (see README).');
+  }
   console.log('================================================================');
   console.log('');
 });

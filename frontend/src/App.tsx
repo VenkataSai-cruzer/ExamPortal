@@ -1,4 +1,5 @@
-import { BrowserRouter, HashRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
 
 const STUDENT_ONLY = import.meta.env.VITE_STUDENT_ONLY === 'true';
 const Router = STUDENT_ONLY ? HashRouter : BrowserRouter;
@@ -7,6 +8,8 @@ import { StudentAuthProvider } from './context/StudentAuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { RequireAdmin, RequireStudent } from './components/ProtectedRoutes';
 import AdminLayout from './components/AdminLayout';
+import ErrorBoundary from './components/ErrorBoundary';
+import NotFound from './pages/NotFound';
 
 import RoleSelect from './pages/RoleSelect';
 import AdminLogin from './pages/AdminLogin';
@@ -26,18 +29,42 @@ import CCTV from './pages/admin/CCTV';
 import Kiosks from './pages/admin/Kiosks';
 import Seating from './pages/admin/Seating';
 import SystemUpdates from './pages/admin/SystemUpdates';
+import LiveMonitoring from './pages/admin/LiveMonitoring';
 
 import StudentDashboard from './pages/student/StudentDashboard';
 import ExamTaking from './pages/student/ExamTaking';
 import ResultReview from './pages/student/ResultReview';
 import ChangePassword from './pages/student/ChangePassword';
 
+// Titles are derived from the path so the student bundle never ships
+// admin section names.
+function titleForPath(pathname: string): string {
+  if (pathname === '/') return 'ExamPortal';
+  if (pathname.startsWith('/student/exam')) return 'Exam in Progress · ExamPortal';
+  if (pathname === '/student/login') return 'Student Sign In · ExamPortal';
+  if (pathname === '/student/dashboard') return 'My Exams · ExamPortal';
+  if (pathname === '/admin/login') return 'Faculty Sign In · ExamPortal';
+  const segment = pathname.split('/').filter(Boolean).pop() || '';
+  const label = segment.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return label ? `${label} · ExamPortal` : 'ExamPortal';
+}
+
+function DocumentTitle() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    document.title = titleForPath(pathname);
+  }, [pathname]);
+  return null;
+}
+
 export default function App() {
   return (
+    <ErrorBoundary>
     <ToastProvider>
       <AdminAuthProvider>
         <StudentAuthProvider>
           <Router>
+            <DocumentTitle />
             <Routes>
               {STUDENT_ONLY ? (
                 <>
@@ -48,7 +75,6 @@ export default function App() {
                   <Route element={<RequireStudent />}>
                     <Route path="/student/dashboard" element={<StudentDashboard />} />
                     <Route path="/student/exam/:examId" element={<ExamTaking />} />
-                    <Route path="/student/review/:attemptId" element={<ResultReview />} />
                     <Route path="/student/review/:attemptId" element={<ResultReview />} />
                   </Route>
                   <Route path="*" element={<Navigate to="/student/login" replace />} />
@@ -66,6 +92,7 @@ export default function App() {
                       <Route path="students/import" element={<StudentImport />} />
                       <Route path="questions" element={<Questions />} />
                       <Route path="exams" element={<Exams />} />
+                      <Route path="live" element={<LiveMonitoring />} />
                       <Route path="results" element={<Results />} />
                       <Route path="retention" element={<Retention />} />
                       <Route path="certificates" element={<Certificates />} />
@@ -78,7 +105,7 @@ export default function App() {
                     </Route>
                   </Route>
 
-                  <Route path="*" element={<Navigate to="/" replace />} />
+                  <Route path="*" element={<NotFound />} />
                 </>
               )}
             </Routes>
@@ -86,5 +113,6 @@ export default function App() {
         </StudentAuthProvider>
       </AdminAuthProvider>
     </ToastProvider>
+    </ErrorBoundary>
   );
 }

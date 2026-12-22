@@ -7,6 +7,7 @@ node_modules/
 .env.*
 !.env.example
 !**/.env.example
+!frontend/.env.student
 
 # Build output
 dist/
@@ -55,8 +56,10 @@ EOF
 *.p12
 *.pfx
 backend/config/release-keys/
+backend/certs/
 backend/.env
 backend/.env.*
+!backend/.env.example
 
 # Service/agent state and logs
 cbt-server-service.json
@@ -92,3 +95,4 @@ temp/
 
 # Local test result/output JSON files
 tests/manual/*.json
+deployment/cctv/storage/

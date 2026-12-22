@@ -1,9 +1,11 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../db/db');
-const { signToken, requireAdmin, requireStudent } = require('../middleware/auth');
+const { signToken, hashToken, requireAdmin, requireStudent } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { createRateLimiter } = require('../middleware/rateLimit');
+const { generateTotpSecret, verifyTotp, otpauthUrl } = require('../utils/totp');
+const { encrypt, decrypt } = require('../utils/cctvCrypto');
 
 const adminLoginLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyFn: (req) => `admin:${req.ip}` });
 const studentLoginLimiter = createRateLimiter({
@@ -15,20 +17,33 @@ const studentLoginLimiter = createRateLimiter({
 const router = express.Router();
 
 // -------------------- ADMIN LOGIN --------------------
-router.post('/admin/login', adminLoginLimiter, (req, res) => {
-  const { username, password } = req.body;
+router.post('/admin/login', adminLoginLimiter, async (req, res) => {
+  const { username, password, totpCode } = req.body;
   if (!username || !password) {
     return res.status(400).json({ error: 'Username and password are required.' });
   }
 
   const admin = db.prepare('SELECT * FROM admin WHERE username = ?').get(username.trim());
-  if (!admin || !bcrypt.compareSync(password, admin.password_hash)) {
+  if (!admin || !(await bcrypt.compare(password, admin.password_hash))) {
     logActivity(username || 'unknown', 'ADMIN_LOGIN_FAILED', '', req.ip);
     return res.status(401).json({ error: 'Invalid username or password.' });
   }
   if (!admin.active) {
     logActivity(username || 'unknown', 'ADMIN_LOGIN_FAILED_INACTIVE', '', req.ip);
     return res.status(403).json({ error: 'Account is deactivated.' });
+  }
+
+  // Two-factor: password alone is not enough when TOTP is enabled.
+  if (admin.totp_enabled && admin.totp_secret_enc) {
+    if (!totpCode) {
+      return res.json({ requiresTotp: true, message: 'Enter the 6-digit code from your authenticator app.' });
+    }
+    let secret = null;
+    try { secret = decrypt(admin.totp_secret_enc); } catch (e) {}
+    if (!secret || !verifyTotp(secret, totpCode)) {
+      logActivity(admin.username, 'ADMIN_LOGIN_TOTP_FAILED', '', req.ip);
+      return res.status(401).json({ error: 'Invalid two-factor code.' });
+    }
   }
 
   const token = signToken({ id: admin.id, role: admin.role, username: admin.username });
@@ -47,8 +62,48 @@ router.post('/admin/login', adminLoginLimiter, (req, res) => {
   });
 });
 
+// -------------------- ADMIN 2FA (TOTP) --------------------
+router.get('/admin/totp/status', requireAdmin, (req, res) => {
+  const admin = db.prepare('SELECT totp_enabled FROM admin WHERE id = ?').get(req.admin.id);
+  res.json({ enabled: !!(admin && admin.totp_enabled) });
+});
+
+router.post('/admin/totp/setup', requireAdmin, (req, res) => {
+  const secret = generateTotpSecret();
+  db.prepare('UPDATE admin SET totp_secret_enc = ?, totp_enabled = 0 WHERE id = ?')
+    .run(encrypt(secret), req.admin.id);
+  res.json({
+    secret,
+    otpauthUrl: otpauthUrl({ secret, username: req.admin.username }),
+    message: 'Add this secret to your authenticator app, then confirm with a code to enable 2FA.',
+  });
+});
+
+router.post('/admin/totp/enable', requireAdmin, (req, res) => {
+  const admin = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.admin.id);
+  if (!admin.totp_secret_enc) return res.status(400).json({ error: 'Run setup first.' });
+  let secret = null;
+  try { secret = decrypt(admin.totp_secret_enc); } catch (e) {}
+  if (!secret || !verifyTotp(secret, req.body.code)) {
+    return res.status(401).json({ error: 'Invalid code. Check your authenticator app and try again.' });
+  }
+  db.prepare('UPDATE admin SET totp_enabled = 1 WHERE id = ?').run(req.admin.id);
+  logActivity(req.admin.username, 'ADMIN_2FA_ENABLED', '', req.ip);
+  res.json({ ok: true, enabled: true });
+});
+
+router.post('/admin/totp/disable', requireAdmin, async (req, res) => {
+  const admin = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.admin.id);
+  if (!req.body.password || !(await bcrypt.compare(req.body.password, admin.password_hash))) {
+    return res.status(401).json({ error: 'Password confirmation required to disable 2FA.' });
+  }
+  db.prepare('UPDATE admin SET totp_enabled = 0, totp_secret_enc = NULL WHERE id = ?').run(req.admin.id);
+  logActivity(req.admin.username, 'ADMIN_2FA_DISABLED', '', req.ip);
+  res.json({ ok: true, enabled: false });
+});
+
 // Change admin password
-router.post('/admin/change-password', requireAdmin, (req, res) => {
+router.post('/admin/change-password', requireAdmin, async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   if (!currentPassword || !newPassword) {
     return res.status(400).json({ error: 'Current and new password are required.' });
@@ -58,11 +113,11 @@ router.post('/admin/change-password', requireAdmin, (req, res) => {
   }
 
   const admin = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.admin.id);
-  if (!bcrypt.compareSync(currentPassword, admin.password_hash)) {
+  if (!(await bcrypt.compare(currentPassword, admin.password_hash))) {
     return res.status(401).json({ error: 'Current password is incorrect.' });
   }
 
-  const newHash = bcrypt.hashSync(newPassword, 10);
+  const newHash = await bcrypt.hash(newPassword, 10);
   db.prepare(`UPDATE admin SET password_hash = ?, updated_at = datetime('now') WHERE id = ?`).run(
     newHash,
     req.admin.id
@@ -72,7 +127,7 @@ router.post('/admin/change-password', requireAdmin, (req, res) => {
 });
 
 // -------------------- STUDENT LOGIN --------------------
-router.post('/student/login', studentLoginLimiter, (req, res) => {
+router.post('/student/login', studentLoginLimiter, async (req, res) => {
   const { admissionNumber, password, assignmentToken } = req.body;
   if (!admissionNumber || !password) {
     return res.status(400).json({ error: 'Admission number and password are required.' });
@@ -82,7 +137,7 @@ router.post('/student/login', studentLoginLimiter, (req, res) => {
     .prepare('SELECT * FROM students WHERE admission_number = ?')
     .get(admissionNumber.trim());
 
-  if (!student || !bcrypt.compareSync(password, student.password_hash)) {
+  if (!student || !(await bcrypt.compare(password, student.password_hash))) {
     logActivity(admissionNumber, 'STUDENT_LOGIN_FAILED', '', req.ip);
     return res.status(401).json({ error: 'Invalid admission number or password.' });
   }
@@ -145,7 +200,7 @@ router.post('/student/login', studentLoginLimiter, (req, res) => {
 
   // Enforce single active session: overwrite the previous token
   db.prepare(`UPDATE students SET active_token = ?, active_login_at = datetime('now') WHERE id = ?`).run(
-    token,
+    hashToken(token),
     student.id
   );
 
@@ -166,7 +221,7 @@ router.post('/student/login', studentLoginLimiter, (req, res) => {
 });
 
 // Student change password (used for forced first-login password change and voluntary change)
-router.post('/student/change-password', requireStudent, (req, res) => {
+router.post('/student/change-password', requireStudent, async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   if (!newPassword || newPassword.length < 6) {
     return res.status(400).json({ error: 'New password must be at least 6 characters.' });
@@ -175,12 +230,13 @@ router.post('/student/change-password', requireStudent, (req, res) => {
   const student = db.prepare('SELECT * FROM students WHERE id = ?').get(req.student.id);
   if (!student) return res.status(404).json({ error: 'Student not found.' });
 
-  // If currentPassword is provided, verify it
-  if (currentPassword && !bcrypt.compareSync(currentPassword, student.password_hash)) {
+  // Current password is always required (including the forced first-login
+  // change, where it is the temporary password the student just used).
+  if (!currentPassword || !(await bcrypt.compare(currentPassword, student.password_hash))) {
     return res.status(401).json({ error: 'Current password is incorrect.' });
   }
 
-  const newHash = bcrypt.hashSync(newPassword, 10);
+  const newHash = await bcrypt.hash(newPassword, 10);
   db.prepare(
     `UPDATE students SET password_hash = ?, password_reset = 0, active_token = NULL, updated_at = datetime('now') WHERE id = ?`
   ).run(newHash, req.student.id);
@@ -188,9 +244,14 @@ router.post('/student/change-password', requireStudent, (req, res) => {
   logActivity(student.admission_number, 'STUDENT_PASSWORD_CHANGED', '', req.ip);
 
   // Re-issue token so the student stays logged in
-  const newToken = signToken({ id: student.id, role: 'student', admissionNumber: student.admission_number }, '6h');
+  const newPayload = { id: student.id, role: 'student', admissionNumber: student.admission_number };
+  // Preserve device/exam binding so a mid-exam password change keeps the session valid.
+  for (const claim of ['deviceId', 'examId', 'deviceSessionId']) {
+    if (req.student[claim] !== undefined) newPayload[claim] = req.student[claim];
+  }
+  const newToken = signToken(newPayload, '6h');
   db.prepare(`UPDATE students SET active_token = ?, active_login_at = datetime('now') WHERE id = ?`).run(
-    newToken,
+    hashToken(newToken),
     student.id
   );
 

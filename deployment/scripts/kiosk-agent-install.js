@@ -151,7 +151,9 @@ function createScheduledTask({ nodePath, agentPath, taskName = 'CBT Kiosk Agent'
 }
 
 function taskExists(taskName = 'CBT Kiosk Agent', execFileSyncImpl = execFileSync) {
-  if (process.platform !== 'win32') return false;
+  // The platform guard only applies to the real schtasks.exe; an injected
+  // implementation (tests) should run on any platform.
+  if (process.platform !== 'win32' && execFileSyncImpl === execFileSync) return false;
   try {
     execFileSyncImpl('schtasks.exe', ['/Query', '/TN', taskName], { stdio: 'ignore' });
     return true;

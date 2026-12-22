@@ -17,7 +17,7 @@ testDb.pragma('foreign_keys = ON');
 testDb.pragma('busy_timeout = 5000');
 
 testDb.exec(fs.readFileSync('src/db/schema.sql', 'utf8'));
-require('./src/db/previewSchema').ensurePreviewTables(testDb);
+require('../../src/db/previewSchema').ensurePreviewTables(testDb);
 
 testDb.prepare(
   `INSERT INTO admin (username, password_hash, role, active, full_name, school_name) VALUES (?, ?, 'admin', 1, ?, ?)`
@@ -31,14 +31,14 @@ testDb.prepare(
 const adminAId = testDb.prepare('SELECT id FROM admin WHERE username = ?').get('faculty-a').id;
 console.log('adminAId:', adminAId);
 
-const router = require('./src/routes/admin/studentImportPreview');
+const router = require('../../src/routes/admin/studentImportPreview');
 router.setDb(testDb);
 
 const app = express();
 app.use(express.json());
 app.use('/api/admin/students/import', router);
 
-const { signToken } = require('./src/middleware/auth');
+const { signToken } = require('../../src/middleware/auth');
 const tok = (role, id, active = 1) => signToken({ id, role, active });
 
 const token = tok('admin', adminAId);

@@ -20,7 +20,9 @@
 <body>
   <div class="card">
     <h1>CBT Student Kiosk</h1>
-    <p>Enter the examination server LAN address provided by your administrator.</p>
+    <p>Find the examination server automatically, or enter its LAN address manually.</p>
+    <button id="discover" type="button">Find Server Automatically</button>
+    <div class="err" id="discoverStatus" style="color:#475569"></div>
     <div class="row">
       <div>
         <label for="ip">Server IP Address</label>
@@ -38,6 +40,33 @@
     const ipInput = document.getElementById('ip');
     const portInput = document.getElementById('port');
     const btn = document.getElementById('save');
+    const discoverBtn = document.getElementById('discover');
+    const discoverStatus = document.getElementById('discoverStatus');
+    let discoveredProtocol = 'http';
+
+    async function discover() {
+      discoverBtn.disabled = true;
+      discoverStatus.textContent = 'Searching the network for the exam server…';
+      try {
+        const found = await window.kiosk.discoverServer();
+        if (found && found.length) {
+          const server = found[0];
+          const u = new URL(server.url);
+          discoveredProtocol = u.protocol.replace(':', '');
+          ipInput.value = u.hostname;
+          portInput.value = u.port || (u.protocol === 'https:' ? '443' : '80');
+          discoverStatus.textContent = `Found ${server.name} at ${server.url}. Press Save and Continue.`;
+        } else {
+          discoverStatus.textContent = 'No server found. Make sure the exam server is running on this network, or enter its address manually.';
+        }
+      } catch (e) {
+        discoverStatus.textContent = 'Discovery failed. Enter the server address manually.';
+      } finally {
+        discoverBtn.disabled = false;
+      }
+    }
+    discoverBtn.addEventListener('click', discover);
+    discover();
     const err = document.getElementById('err');
 
     (async () => {
@@ -63,7 +92,7 @@
       if (!port || isNaN(port) || Number(port) < 1 || Number(port) > 65535) { err.textContent = 'A valid port number is required.'; return; }
       btn.disabled = true;
       try {
-        await window.kiosk.saveConfig(`http://${ip}:${port}`);
+        await window.kiosk.saveConfig(`${discoveredProtocol}://${ip}:${port}`);
         window.close();
       } catch (e) {
         err.textContent = (e && e.message) || 'Failed to save configuration.';

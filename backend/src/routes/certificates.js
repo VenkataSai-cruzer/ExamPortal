@@ -2,10 +2,11 @@ const express = require('express');
 const crypto = require('crypto');
 const archiver = require('archiver');
 const db = require('../db/db');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { buildCertificatePdf } = require('../utils/certificatePdf');
 const { getPrimaryLocalIP } = require('../utils/network');
+const { signCertificate } = require('../utils/certSigning');
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -20,7 +21,7 @@ function getBaseUrl() {
 function generateCertNumber() {
   let num;
   do {
-    const rand = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const rand = crypto.randomBytes(10).toString('hex').toUpperCase();
     const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     num = `CERT-${date}-${rand}`;
   } while (db.prepare('SELECT 1 FROM certificates WHERE certificate_number = ?').get(num));
@@ -51,6 +52,7 @@ async function issueForAttempt(attempt, exam, admin, opts) {
     return { ok: false, reason: 'Attempt not submitted' };
   }
   if (!attempt.passed) return { ok: false, reason: 'Student did not pass' };
+  if (exam.is_practice) return { ok: false, reason: 'Practice exam — certificates are not issued' };
 
   const existing = db.prepare("SELECT * FROM certificates WHERE attempt_id = ? AND status = 'issued'").get(attempt.id);
   if (existing && !opts.regenerate) {
@@ -63,13 +65,26 @@ async function issueForAttempt(attempt, exam, admin, opts) {
   const template = opts.template || getActiveTemplate(exam);
   const templateId = template ? template.id : null;
   const certNumber = generateCertNumber();
-  const verifyUrl = `${getBaseUrl()}/verify/${certNumber}`;
   const issuerName = opts.issuerName || admin.full_name;
   const issuerDesignation = opts.issuerDesignation || admin.role || 'Administrator';
+  // Sign the certificate's key fields so later edits break verification.
+  const signed = signCertificate({
+    certificate_number: certNumber,
+    admission_number: student.admission_number,
+    student_name: [student.surname, student.first_name, student.other_name].filter(Boolean).join(' '),
+    exam_id: exam.id,
+    exam_title: exam.title,
+    score: attempt.score,
+    total_questions: attempt.total_questions,
+    percentage: attempt.percentage,
+    passed: attempt.passed ? 1 : 0,
+    issuer_name: issuerName,
+  });
+  const verifyUrl = `${getBaseUrl()}/verify/${certNumber}?s=${signed.signature}`;
 
   const insert = db.prepare(
-    `INSERT INTO certificates (certificate_number, attempt_id, exam_id, student_id, score, total_questions, percentage, passed, issued_by, issuer_name, issuer_designation, qr_payload, status, reissued_from, template_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued', ?, ?)`
+    `INSERT INTO certificates (certificate_number, attempt_id, exam_id, student_id, score, total_questions, percentage, passed, issued_by, issuer_name, issuer_designation, qr_payload, status, reissued_from, template_id, signature, signed_payload, signing_key_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued', ?, ?, ?, ?, ?)`
   ).run(
     certNumber,
     attempt.id,
@@ -84,7 +99,10 @@ async function issueForAttempt(attempt, exam, admin, opts) {
     issuerDesignation,
     verifyUrl,
     opts.reissuedFrom || null,
-    templateId
+    templateId,
+    signed.signature,
+    signed.payload,
+    signed.keyId
   );
 
   return { ok: true, certId: insert.lastInsertRowid, certNumber, templateId };
@@ -211,7 +229,7 @@ router.post('/:id/reissue', async (req, res) => {
 });
 
 // Revoke a certificate
-router.post('/:id/revoke', (req, res) => {
+router.post('/:id/revoke', requireFacultyScope, (req, res) => {
   const cert = db.prepare('SELECT * FROM certificates WHERE id = ?').get(req.params.id);
   if (!cert) return res.status(404).json({ error: 'Certificate not found.' });
   if (cert.status === 'revoked') return res.status(400).json({ error: 'Certificate is already revoked.' });

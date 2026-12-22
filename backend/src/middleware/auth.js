@@ -1,4 +1,6 @@
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
+const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 const dbAccess = require('../db/db');
 let _db;
 const _getDb = () => _db || dbAccess.currentDbHandle();
@@ -101,9 +103,13 @@ function requireSuperAdmin(req, res, next) {
     if (decoded.role !== 'admin') {
       return res.status(403).json({ error: 'Admin-only access required.' });
     }
-    const staff = _getDb().prepare('SELECT active FROM admin WHERE id = ?').get(decoded.id);
+    const staff = _getDb().prepare('SELECT active, role FROM admin WHERE id = ?').get(decoded.id);
     if (!staff || !staff.active) {
       return res.status(403).json({ error: 'Account is deactivated.' });
+    }
+    // DB role wins over the token claim, so demotion takes effect immediately.
+    if (staff.role !== 'admin') {
+      return res.status(403).json({ error: 'Admin-only access required.' });
     }
     req.admin = decoded;
     next();
@@ -125,9 +131,18 @@ function requireStudent(req, res, next) {
     }
 
     // Enforce single active login per student account
-    const student = _getDb().prepare('SELECT active_token FROM students WHERE id = ?').get(decoded.id);
-    if (!student || student.active_token !== token) {
+    const student = _getDb().prepare('SELECT active_token, password_reset FROM students WHERE id = ?').get(decoded.id);
+    if (!student || (student.active_token !== token && student.active_token !== hashToken(token))) {
       return res.status(401).json({ error: 'Session ended. You have been logged in from another device, or your session expired.' });
+    }
+
+    // Forced first-login password change is enforced here, not just in the UI:
+    // until it is done, only change-password/logout/me are reachable.
+    if (student.password_reset) {
+      const allowed = ['/student/change-password', '/student/logout', '/student/me'];
+      if (!allowed.includes(req.path)) {
+        return res.status(403).json({ error: 'Password change required before continuing.', password_reset: true });
+      }
     }
 
     req.student = decoded;
@@ -150,7 +165,7 @@ function authorizeFacultySocket(decoded) {
   return !!(staff && staff.active);
 }
 
-module.exports = { signToken, requireAdmin, requireFaculty, requireFacultyScope, requireSuperAdmin, requireStudent, authorizeFacultySocket, JWT_SECRET, getDb: _getDb, setDb: _setDb };
+module.exports = { signToken, hashToken, requireAdmin, requireFaculty, requireFacultyScope, requireSuperAdmin, requireStudent, authorizeFacultySocket, JWT_SECRET, getDb: _getDb, setDb: _setDb };
 // Algebraic note on the rebinding strategy: the auth module required the shared db
 // singleton, but live routes cache their own require result. Rather than mutating
 // require.cache entries, we expose getDb()/setDb() so every faculty guard routes

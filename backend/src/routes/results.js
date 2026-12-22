@@ -2,7 +2,7 @@ const express = require('express');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
 const db = require('../db/db');
-const { requireAdmin, requireSuperAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 
 const router = express.Router();
@@ -67,7 +67,7 @@ router.get('/exam/:examId', (req, res) => {
 });
 
 // Reset (delete) a result so student can be re-marked / retake
-router.delete('/attempt/:attemptId', (req, res) => {
+router.delete('/attempt/:attemptId', requireFacultyScope, (req, res) => {
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
   if (!attempt) return res.status(404).json({ error: 'Result not found.' });
   db.prepare('DELETE FROM exam_attempts WHERE id = ?').run(req.params.attemptId);
@@ -258,6 +258,93 @@ router.get('/attempt/:attemptId/review', (req, res) => {
     questions,
     can_see_correct: canSeeCorrect,
   });
+});
+
+
+// ---------------- Item analysis + regrade ----------------
+// How each question performed: facility (% correct) and option spread.
+// Questions almost everyone gets wrong (or right) are flagged for review.
+router.get('/exam/:examId/item-analysis', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  const rows = db.prepare(
+    `SELECT q.id AS question_id, q.question_text, q.difficulty, q.correct_option,
+            COUNT(aa.id) AS served,
+            SUM(CASE WHEN aa.selected_option = q.correct_option THEN 1 ELSE 0 END) AS correct,
+            SUM(CASE WHEN aa.selected_option IS NULL THEN 1 ELSE 0 END) AS skipped,
+            SUM(CASE WHEN aa.selected_option = 'A' THEN 1 ELSE 0 END) AS opt_a,
+            SUM(CASE WHEN aa.selected_option = 'B' THEN 1 ELSE 0 END) AS opt_b,
+            SUM(CASE WHEN aa.selected_option = 'C' THEN 1 ELSE 0 END) AS opt_c,
+            SUM(CASE WHEN aa.selected_option = 'D' THEN 1 ELSE 0 END) AS opt_d
+     FROM exam_attempts att
+     JOIN attempt_answers aa ON aa.attempt_id = att.id
+     JOIN questions q ON q.id = aa.question_id
+     WHERE att.exam_id = ? AND att.status IN ('submitted','auto_submitted')
+     GROUP BY q.id
+     ORDER BY q.id`
+  ).all(req.params.examId);
+  const items = rows.map((r) => {
+    const facility = r.served ? Math.round((r.correct / r.served) * 1000) / 10 : 0;
+    return {
+      ...r,
+      facility_percent: facility,
+      flag: r.served >= 5 && facility < 20 ? 'very_hard_or_wrong_key'
+        : r.served >= 5 && facility > 95 ? 'very_easy' : null,
+    };
+  });
+  res.json({ exam: { id: exam.id, title: exam.title }, items });
+});
+
+// Correct an answer key after the exam and regrade every submitted
+// attempt. Admin-only, reason mandatory, fully audit-logged. Certificates
+// already issued keep their signed values; reissue if scores change.
+router.post('/exam/:examId/regrade', requireFacultyScope, (req, res) => {
+  const { questionId, correctOption, reason } = req.body || {};
+  if (!reason || !String(reason).trim()) return res.status(400).json({ error: 'A reason is required.' });
+  if (!['A', 'B', 'C', 'D'].includes(String(correctOption || '').toUpperCase())) {
+    return res.status(400).json({ error: 'correctOption must be A, B, C, or D.' });
+  }
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  const question = db.prepare('SELECT * FROM questions WHERE id = ?').get(questionId);
+  if (!question) return res.status(404).json({ error: 'Question not found.' });
+
+  const { pointsFor } = require('../utils/adaptive');
+  const regrade = db.transaction(() => {
+    db.prepare('UPDATE questions SET correct_option = ?, updated_at = datetime(\'now\') WHERE id = ?')
+      .run(String(correctOption).toUpperCase(), questionId);
+    const attempts = db.prepare(
+      "SELECT * FROM exam_attempts WHERE exam_id = ? AND status IN ('submitted','auto_submitted')"
+    ).all(req.params.examId);
+    let changed = 0;
+    for (const attempt of attempts) {
+      const answers = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ?').all(attempt.id);
+      const marksRows = db.prepare('SELECT question_id, marks FROM exam_questions WHERE exam_id = ?').all(attempt.exam_id);
+      const marksByQuestion = {};
+      for (const r of marksRows) marksByQuestion[r.question_id] = r.marks && r.marks > 0 ? r.marks : 1;
+      let correct = 0, wrong = 0, skipped = 0, score = 0, totalMarks = 0;
+      for (const ans of answers) {
+        const q = db.prepare('SELECT correct_option, difficulty FROM questions WHERE id = ?').get(ans.question_id);
+        const qMarks = exam.adaptive ? pointsFor(q ? q.difficulty : 'medium') : (marksByQuestion[ans.question_id] || 1);
+        totalMarks += qMarks;
+        if (!ans.selected_option) { skipped++; continue; }
+        if (q && q.correct_option === ans.selected_option) { correct++; score += qMarks; }
+        else { wrong++; if (exam.negative_marking) score -= qMarks; }
+      }
+      const percentage = totalMarks > 0 ? Math.round((score / totalMarks) * 10000) / 100 : 0;
+      const passed = percentage >= exam.pass_mark_percent ? 1 : 0;
+      if (score !== attempt.score || passed !== attempt.passed) changed++;
+      db.prepare(
+        `UPDATE exam_attempts SET score = ?, correct_count = ?, wrong_count = ?, skipped_count = ?,
+         percentage = ?, passed = ? WHERE id = ?`
+      ).run(score, correct, wrong, skipped, percentage, passed, attempt.id);
+    }
+    return { attempts: attempts.length, changed };
+  });
+  const result = regrade();
+  logActivity(req.admin.username, 'ANSWER_KEY_REGRADE',
+    `exam=${req.params.examId} question=${questionId} new_key=${String(correctOption).toUpperCase()} changed=${result.changed} reason=${String(reason).trim()}`, req.ip);
+  res.json({ ok: true, ...result });
 });
 
 module.exports = router;

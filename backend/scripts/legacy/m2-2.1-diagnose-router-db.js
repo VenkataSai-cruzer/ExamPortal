@@ -9,7 +9,7 @@ const dbPath = path.join(tmpDir, 'cbt-m2-2.1-single.db');
 const tdb = new Database(dbPath, { readonly: false, fileMustExist: true });
 tdb.pragma('journal_mode = WAL');
 
-const db = require('./src/db/db');
+const db = require('../../src/db/db');
 db.__dbHandle = tdb;
 db.DB_PATH = dbPath;
 db.DATA_DIR = tmpDir;
@@ -23,7 +23,7 @@ if (previewRow) console.log('create sql:', previewRow.sql);
 
 if (!previewRow) {
   console.log('running ensurePreviewTables on tdb now...');
-  require('./src/db/previewSchema').ensurePreviewTables(tdb);
+  require('../../src/db/previewSchema').ensurePreviewTables(tdb);
 }
 
 const previewRowAfter = tdb.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name = 'student_import_previews'").get();
@@ -37,14 +37,14 @@ console.log(routerSrc.slice(0, 700));
 console.log('JWT_SECRET len:', (process.env.JWT_SECRET || '').length);
 
 console.log('router module keys BEFORE mounting:');
-const expRequire = require('./src/routes/admin/studentImportPreview');
+const expRequire = require('../../src/routes/admin/studentImportPreview');
 console.log('keys:', Object.keys(expRequire));
 console.log('router.db BEFORE mounting?', expRequire.db);
 
 console.log('verify tdb prepare === db.prepare after rebind?',
   db.prepare === tdb.prepare);
 
-const token = require('./src/middleware/auth').signToken({ id: 1, role: 'admin', active: 1 });
+const token = require('../../src/middleware/auth').signToken({ id: 1, role: 'admin', active: 1 });
 console.log('made token for admin 1, active=1');
 
 const express = require('express');

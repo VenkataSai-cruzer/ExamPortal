@@ -193,7 +193,7 @@ function createSetupWindow() {
       preload: path.join(__dirname, 'preload.js'),
       devTools: false,
     },
-    title: 'CBT Student Kiosk - Setup',
+    title: 'ExamPortal Student Kiosk - Setup',
   });
   Menu.setApplicationMenu(null);
   setupWindow.loadFile(path.join(__dirname, 'setup.html'));
@@ -210,7 +210,7 @@ function createSetupWindow() {
 }
 
 const BLOCKED_SHORTCUTS = new Set([
-  'F12', 'F5', 'F11',
+  'F12', 'F5', 'F11', 'PrintScreen', 'F1',
 ]);
 
 function isBlockedShortcut(input) {
@@ -237,7 +237,7 @@ function createKioskWindow() {
     fullscreen: true,
     frame: false,
     autoHideMenuBar: true,
-    alwaysOnTop: false,
+    alwaysOnTop: true,
     resizable: false,
     movable: false,
     minimizable: false,
@@ -251,7 +251,7 @@ function createKioskWindow() {
       devTools: false,
       preload: path.join(__dirname, 'preload.js'),
     },
-    title: 'CBT Student Kiosk',
+    title: 'ExamPortal Student Kiosk',
     backgroundColor: '#f8fafc',
   });
 
@@ -276,6 +276,12 @@ function createKioskWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  // No right-click menu in the exam window.
+  mainWindow.webContents.on('context-menu', (event) => event.preventDefault());
+
+  // Stay on top of other windows for the whole exam.
+  mainWindow.setAlwaysOnTop(true, 'screen-saver');
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (isBlockedShortcut(input)) {
@@ -408,6 +414,20 @@ if (!gotLock) {
 app.whenReady().then(() => {
   // Restrict permissions in the renderer.
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  // Lab TLS: when CBT_TLS_INSECURE=1 (set by the agent/installer only for a
+  // self-signed lab certificate), accept certificate errors for the
+  // configured server origin only. Prefer installing a trusted local CA
+  // (mkcert) and leaving this off.
+  if (process.env.CBT_TLS_INSECURE === '1') {
+    session.defaultSession.setCertificateVerifyProc((request, callback) => {
+      try {
+        const allowedHost = serverUrl ? new URL(serverUrl).hostname : null;
+        callback(request.hostname === allowedHost ? 0 : -2);
+      } catch (e) {
+        callback(-2);
+      }
+    });
+  }
 
   // NOTE: The kiosk must NOT auto-start with Windows. Launch is on-demand via the Background Kiosk Agent.
   // (No setLoginItemSettings here.)
@@ -431,6 +451,12 @@ app.on('before-quit', () => {
 ipcMain.handle('get-config', async () => {
   const cfg = loadConfig();
   return cfg ? { serverUrl: cfg } : null;
+});
+
+ipcMain.handle('discover-server', async () => {
+  const { discoverServers } = require('./discover');
+  const found = await discoverServers();
+  return found;
 });
 
 ipcMain.handle('save-config', async (_event, serverUrlInput) => {

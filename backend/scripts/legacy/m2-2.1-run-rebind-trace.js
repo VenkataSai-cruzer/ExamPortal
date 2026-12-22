@@ -8,7 +8,7 @@ const tdb = new Database(copyPath, { readonly: false, fileMustExist: true });
 tdb.pragma('journal_mode = WAL');
 tdb.pragma('foreign_keys = ON');
 
-const db = require('./src/db/db');
+const db = require('../../src/db/db');
 db.__dbHandle = tdb;
 db.DB_PATH = copyPath;
 db.DATA_DIR = tmpDir;
@@ -16,7 +16,7 @@ db.DATA_DIR = tmpDir;
 console.log('1) tdb prepared, tables present on tdb?',
   tdb.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'student_import_previews'").get());
 
-require('./src/db/previewSchema').ensurePreviewTables(tdb);
+require('../../src/db/previewSchema').ensurePreviewTables(tdb);
 console.log('2) after ensurePreviewTables, tables present on tdb?',
   tdb.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'student_import_previews'").get());
 
@@ -25,7 +25,7 @@ console.log('4) db.prepare === tdb.prepare?', db.prepare === tdb.prepare);
 console.log('5) admin 1 via db.prepare?',
   db.prepare('SELECT id, active FROM admin WHERE id = 1').get());
 
-const auth = require('./src/middleware/auth');
+const auth = require('../../src/middleware/auth');
 console.log('6) auth module keys:', Object.keys(auth));
 console.log('7) auth module exports .db?', auth.db);
 console.log('8) auth db === db?', auth.db === db);
@@ -37,7 +37,7 @@ if (auth.db) {
   console.log('10) auth.db is undefined; cannot check auth db.prepare');
 }
 
-const router = require('./src/routes/admin/studentImportPreview');
+const router = require('../../src/routes/admin/studentImportPreview');
 console.log('11) router module keys:', Object.keys(router));
 console.log('12) router.db?', router.db);
 console.log('13) router.db === tdb?', router.db === tdb);
@@ -49,7 +49,7 @@ app.use(express.json());
 app.use('/api/admin/students/import', router);
 console.log('15) mounted');
 
-const token = require('./src/middleware/auth').signToken({ id: 1, role: 'admin', active: 1 });
+const token = require('../../src/middleware/auth').signToken({ id: 1, role: 'admin', active: 1 });
 console.log('16) made token for admin 1, active=1');
 
 const supertest = require('supertest');

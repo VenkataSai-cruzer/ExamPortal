@@ -1,0 +1,139 @@
+const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
+const db = require('../db/db');
+const { JWT_SECRET } = require('../middleware/auth');
+const { logActivity } = require('./activityLog');
+
+// Opening kiosk mode on student PCs. One code path used by:
+//  - teacher pressing Publish (auto-launch on all systems), and
+//  - the manual Kiosks -> Start action with a chosen seating plan.
+
+function isOnline(dev) {
+  return dev && dev.last_heartbeat &&
+    (Date.now() - new Date(dev.last_heartbeat + 'Z').getTime()) < 45000;
+}
+
+function startKiosksForPlan({ examId, planId, io, serverUrl, actorId, ip, onlyDeviceId }) {
+  const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ? AND exam_id = ?').get(planId, examId);
+  if (!plan) return { error: 'Seating plan not found.', status: 404 };
+  if (plan.status !== 'locked') return { error: 'Seating plan must be locked.', status: 400 };
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(examId);
+  if (!exam) return { error: 'Exam not found.', status: 404 };
+
+  const assignments = db.prepare(`
+    SELECT sa.*, s.admission_number, s.surname, s.first_name
+    FROM seating_assignments sa JOIN students s ON s.id = sa.student_id
+    WHERE sa.plan_id = ?
+  `).all(planId);
+
+  const eligible = [];
+  const results = [];
+  for (const a of assignments) {
+    if (onlyDeviceId && a.device_id !== onlyDeviceId) continue;
+    const dev = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(a.device_id);
+    if (!dev || !dev.is_active || !dev.approved) {
+      results.push({ deviceId: a.device_id, studentId: a.student_id, status: 'unavailable', reason: 'Device not approved or deactivated.' });
+    } else if (!isOnline(dev)) {
+      results.push({ deviceId: a.device_id, studentId: a.student_id, status: 'offline', reason: 'Device offline.' });
+    } else {
+      eligible.push({ assignment: a, dev });
+    }
+  }
+
+  const expiresAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
+  const started = db.transaction(() => {
+    const out = [];
+    for (const { assignment: a } of eligible) {
+      const nonce = crypto.randomBytes(16).toString('hex');
+      const token = jwt.sign(
+        { deviceId: a.device_id, studentId: a.student_id, examId: Number(examId), nonce },
+        JWT_SECRET, { expiresIn: '4h' }
+      );
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+      db.prepare(
+        `INSERT INTO device_sessions (device_id, exam_id, student_id, assignment_token, status, expires_at, created_by)
+         VALUES (?,?,?,?, 'pending', ?, ?)`
+      ).run(a.device_id, examId, a.student_id, tokenHash, expiresAt, actorId);
+      const cmdRes = db.prepare(
+        `INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`
+      ).run(a.device_id, 'START_KIOSK', JSON.stringify({
+        examId, examTitle: exam.title, studentId: a.student_id, admission: a.admission_number,
+      }));
+      out.push({ deviceId: a.device_id, studentId: a.student_id, status: 'sent', assignmentToken: token, commandId: cmdRes.lastInsertRowid });
+    }
+    return out;
+  })();
+
+  for (const r of started) {
+    if (io) {
+      const a = assignments.find((x) => x.device_id === r.deviceId);
+      io.to(`device:${r.deviceId}`).emit('kiosk:start', {
+        commandId: r.commandId,
+        examId: exam.id,
+        examTitle: exam.title,
+        studentId: r.studentId,
+        admissionNumber: a.admission_number,
+        studentName: `${a.surname} ${a.first_name}`,
+        assignmentToken: r.assignmentToken,
+        serverUrl,
+      });
+    }
+  }
+  results.push(...started.map((r) => ({
+    deviceId: r.deviceId, studentId: r.studentId, status: r.status, assignmentToken: r.assignmentToken,
+  })));
+  logActivity('admin', 'KIOSK_START', `exam=${examId} plan=${planId} sent=${started.length}`, ip || '');
+  return { results, sent: started.length };
+}
+
+// Publish = go live on every system. Uses the locked seating plan if
+// the teacher made one; otherwise auto-assigns the exam's class to the
+// approved, online PCs (shuffled) and locks that plan.
+function autoLaunchKiosks({ exam, io, serverUrl, actorId, ip }) {
+  let plan = db.prepare(
+    `SELECT * FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`
+  ).get(exam.id);
+
+  if (!plan) {
+    const students = exam.class_id
+      ? db.prepare('SELECT id FROM students WHERE class_id = ? ORDER BY admission_number').all(exam.class_id)
+      : db.prepare('SELECT id FROM students ORDER BY admission_number').all();
+    const devices = db.prepare(
+      'SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1'
+    ).all().filter(isOnline);
+    if (!students.length || !devices.length) {
+      return {
+        launched: 0,
+        reason: !students.length ? 'No students in the exam class yet.' : 'No approved, online student PCs yet.',
+      };
+    }
+    // Shuffle devices so neighbours do not share a predictable pattern.
+    for (let i = devices.length - 1; i > 0; i--) {
+      const j = crypto.randomInt(i + 1);
+      [devices[i], devices[j]] = [devices[j], devices[i]];
+    }
+    const pairs = students.slice(0, devices.length);
+    plan = db.transaction(() => {
+      const planRes = db.prepare(
+        `INSERT INTO seating_plans (exam_id, mode, status, generated_by, locked_by, locked_at)
+         VALUES (?, 'random', 'locked', ?, ?, datetime('now'))`
+      ).run(exam.id, actorId, actorId);
+      const insert = db.prepare(
+        'INSERT INTO seating_assignments (plan_id, student_id, device_id, seat_position) VALUES (?,?,?,?)'
+      );
+      pairs.forEach((student, i) => insert.run(planRes.lastInsertRowid, student.id, devices[i].device_id, i + 1));
+      return db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(planRes.lastInsertRowid);
+    })();
+    logActivity('admin', 'SEATING_AUTO_CREATED',
+      `exam=${exam.id} plan=${plan.id} seats=${pairs.length}`, ip || '');
+  }
+
+  const result = startKiosksForPlan({ examId: exam.id, planId: plan.id, io, serverUrl, actorId, ip });
+  return {
+    launched: result.sent || 0,
+    planId: plan.id,
+    results: (result.results || []).map(({ assignmentToken, ...rest }) => rest),
+  };
+}
+
+module.exports = { startKiosksForPlan, autoLaunchKiosks, isOnline };

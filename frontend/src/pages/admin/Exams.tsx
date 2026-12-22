@@ -1,3 +1,4 @@
+import { EmptyState, SkeletonRows } from '../../components/ui';
 import { useEffect, useState, FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
@@ -11,7 +12,7 @@ const emptyForm = {
   title: '', subject_id: '', class_id: '', scheduled_date: '', scheduled_time: '',
   duration_minutes: 60, num_questions: 20, pass_mark_percent: 50,
   shuffle_questions: true, shuffle_options: true, instructions: '',
-  results_visibility: 'immediate',
+  results_visibility: 'manual',
 };
 
 export default function Exams() {
@@ -30,6 +31,7 @@ export default function Exams() {
 
   const [deleteTarget, setDeleteTarget] = useState<Exam | null>(null);
   const [publishTarget, setPublishTarget] = useState<Exam | null>(null);
+  const [preflight, setPreflight] = useState<any>(null);
   const [releaseTarget, setReleaseTarget] = useState<Exam | null>(null);
   const [resultsPublishTarget, setResultsPublishTarget] = useState<Exam | null>(null);
 
@@ -37,6 +39,13 @@ export default function Exams() {
     setLoading(true);
     api.get('/exams').then((res) => setExams(res.data.exams)).finally(() => setLoading(false));
   };
+
+  useEffect(() => {
+    if (publishTarget && !publishTarget.is_published) {
+      setPreflight(null);
+      api.get(`/exams/${publishTarget.id}/preflight`).then((res) => setPreflight(res.data)).catch(() => setPreflight(null));
+    }
+  }, [publishTarget]);
 
   useEffect(() => {
     loadExams();
@@ -67,7 +76,7 @@ export default function Exams() {
       shuffle_questions: exam.shuffle_questions,
       shuffle_options: exam.shuffle_options,
       instructions: exam.instructions || '',
-      results_visibility: exam.results_visibility || 'immediate',
+      results_visibility: exam.results_visibility || 'manual',
     });
     setError('');
     setModalOpen(true);
@@ -130,8 +139,8 @@ export default function Exams() {
         await api.post(`/exams/${exam.id}/unpublish`);
         showToast('Exam hidden from students.');
       } else {
-        await api.post(`/exams/${exam.id}/publish`);
-        showToast('Exam published! Students can now see it (waiting for you to start).');
+        const res = await api.post(`/exams/${exam.id}/publish`);
+        showToast(res.data.message || 'Exam published. Kiosk mode opened on student systems.');
       }
       loadExams();
     } catch (err) {
@@ -168,9 +177,9 @@ export default function Exams() {
 
       <div className="grid gap-4">
         {loading ? (
-          <div className="card p-8 text-center text-slate-400">Loading…</div>
+          <SkeletonRows rows={3} />
         ) : exams.length === 0 ? (
-          <div className="card p-8 text-center text-slate-400">No exams yet. Create your first one.</div>
+          <EmptyState title="No exams yet" description="Create your first exam and publish it — kiosk mode opens on all student systems automatically." />
         ) : (
           exams.map((exam) => (
             <div key={exam.id} className="card p-5 flex flex-wrap items-center gap-4 justify-between">
@@ -229,7 +238,7 @@ export default function Exams() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="label">Exam Title</label>
-            <input className="input" placeholder="e.g. Mathematics CBT — First Term" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+            <input className="input" placeholder="e.g. DBMS Mid-1 — III CSE" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -347,10 +356,12 @@ export default function Exams() {
         title={publishTarget?.is_published ? 'Unpublish Exam' : 'Publish Exam'}
         message={
           publishTarget?.is_published
-            ? `Hide "${publishTarget?.title}" from students? Anyone currently taking it can still finish their attempt.`
-            : `Publish "${publishTarget?.title}"? It will immediately become visible to students.`
+            ? `Unpublish "${publishTarget?.title}"? Kiosk mode will close on all student systems.`
+            : preflight
+              ? `Publish "${publishTarget?.title}"? Kiosk mode opens directly on ${preflight.pcsOnline} of ${preflight.students} student systems (${preflight.seating}).${preflight.warnings.length ? ' ' + preflight.warnings.join(' ') : ''}`
+              : `Publish "${publishTarget?.title}"? Kiosk mode opens directly on all student systems.`
         }
-        confirmLabel={publishTarget?.is_published ? 'Unpublish' : 'Publish'}
+        confirmLabel={publishTarget?.is_published ? 'Unpublish & close kiosks' : 'Publish & open kiosks'}
         danger={!!publishTarget?.is_published}
         onConfirm={() => publishTarget && togglePublish(publishTarget)}
         onCancel={() => setPublishTarget(null)}

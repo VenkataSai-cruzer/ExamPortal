@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useRef } from 'react';
 
 interface ModalProps {
   open: boolean;
@@ -16,11 +16,45 @@ const sizeClasses = {
 };
 
 export default function Modal({ open, onClose, title, children, size = 'md' }: ModalProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // Escape closes; focus moves into the dialog and returns on close;
+  // background scrolling is locked while open.
+  useEffect(() => {
+    if (!open) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    const first = panelRef.current?.querySelector<HTMLElement>(
+      'input, select, textarea, button:not([aria-label="Close"])'
+    );
+    (first || panelRef.current)?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+      previouslyFocused?.focus?.();
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-modal-backdrop">
-      <div className={`relative w-full ${sizeClasses[size]} bg-white rounded-2xl shadow-card-xl animate-modal-content max-h-[90vh] flex flex-col`}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-modal-backdrop"
+      onClick={onClose}
+    >
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        className={`relative w-full ${sizeClasses[size]} bg-white rounded-2xl shadow-card-xl animate-modal-content max-h-[90vh] flex flex-col outline-none`}
+      >
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
           <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
           <button

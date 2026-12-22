@@ -1,11 +1,24 @@
 const express = require('express');
 const db = require('../db/db');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
+const { autoLaunchKiosks } = require('../utils/kioskLaunch');
+const { assignedSubjectIds, canAccessSubject, requireExamAccess, requireSubjectAccess } = require('../utils/facultyScope');
 const { sanitizeText } = require('../utils/sanitize');
 
 const router = express.Router();
 router.use(requireAdmin);
+
+// Faculty subject scoping: a teacher assigned subjects can only touch
+// exams of those subjects (list is filtered, single-exam routes 403).
+router.use((req, res, next) => {
+  const match = req.path.match(/^\/(\d+)(\/|$)/);
+  if (match) {
+    const exam = db.prepare('SELECT id, subject_id FROM exams WHERE id = ?').get(match[1]);
+    if (exam && !requireExamAccess(req, res, exam)) return;
+  }
+  next();
+});
 
 function validateQuestionPool(questionIds, subjectId, classId) {
   if (!Array.isArray(questionIds) || questionIds.length === 0) return null;
@@ -40,6 +53,8 @@ function examRow(e) {
     is_released: !!e.is_released,
     released_at: e.released_at || null,
     results_published: !!e.results_published,
+    adaptive: !!e.adaptive,
+    is_practice: !!e.is_practice,
   };
 }
 
@@ -56,7 +71,9 @@ router.get('/', (req, res) => {
        ORDER BY e.scheduled_date DESC, e.scheduled_time DESC`
     )
     .all();
-  res.json({ exams: rows.map(examRow) });
+  const scope = assignedSubjectIds(req.admin);
+  const visible = scope === null ? rows : rows.filter((e) => scope.includes(e.subject_id));
+  res.json({ exams: visible.map(examRow) });
 });
 
 router.get('/:id', (req, res) => {
@@ -85,8 +102,11 @@ router.post('/', (req, res) => {
     question_marks, // optional map: question_id -> marks
     description,
     negative_marking,
+    adaptive,
+    is_practice,
   } = req.body;
 
+  if (subject_id && !requireSubjectAccess(req, res, subject_id)) return;
   if (!title || !subject_id || !scheduled_date || !scheduled_time || !duration_minutes || !num_questions) {
     return res.status(400).json({ error: 'title, subject_id, scheduled_date, scheduled_time, duration_minutes and num_questions are required.' });
   }
@@ -125,8 +145,8 @@ router.post('/', (req, res) => {
       .prepare(
         `INSERT INTO exams (title, subject_id, class_id, session_id, scheduled_date, scheduled_time, duration_minutes,
           num_questions, pass_mark_percent, shuffle_questions, shuffle_options, instructions, results_visibility,
-          description, negative_marking)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          description, negative_marking, adaptive, is_practice)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         sanitizeText(title),
@@ -141,9 +161,11 @@ router.post('/', (req, res) => {
         shuffle_questions === false ? 0 : 1,
         shuffle_options === false ? 0 : 1,
         sanitizeText(instructions) || null,
-        results_visibility === 'manual' ? 'manual' : 'immediate',
+        results_visibility === 'immediate' ? 'immediate' : 'manual',
         sanitizeText(description) || null,
-        negative_marking ? 1 : 0
+        negative_marking ? 1 : 0,
+        adaptive ? 1 : 0,
+        is_practice ? 1 : 0
       );
 
     const examId = result.lastInsertRowid;
@@ -186,13 +208,17 @@ router.put('/:id', (req, res) => {
   if (existing.is_published) {
     return res.status(400).json({ error: 'Unpublish the exam before editing it.' });
   }
+  const attemptCount = db.prepare('SELECT COUNT(*) as c FROM exam_attempts WHERE exam_id = ?').get(req.params.id).c;
+  if (attemptCount > 0) {
+    return res.status(409).json({ error: 'This exam already has student attempts and can no longer be edited. Duplicate it to make changes.' });
+  }
 
   const merged = { ...existing, ...req.body };
-  const resultsVisibility = (req.body.results_visibility === 'manual') ? 'manual' : (merged.results_visibility || 'immediate');
+  const resultsVisibility = ['manual','immediate'].includes(req.body.results_visibility) ? req.body.results_visibility : (merged.results_visibility || 'manual');
   db.prepare(
     `UPDATE exams SET title=?, subject_id=?, class_id=?, session_id=?, scheduled_date=?, scheduled_time=?,
      duration_minutes=?, num_questions=?, pass_mark_percent=?, shuffle_questions=?, shuffle_options=?, instructions=?,
-     results_visibility=?, description=?, negative_marking=?, updated_at=datetime('now') WHERE id=?`
+     results_visibility=?, description=?, negative_marking=?, adaptive=?, is_practice=?, updated_at=datetime('now') WHERE id=?`
   ).run(
     sanitizeText(merged.title),
     merged.subject_id,
@@ -209,6 +235,8 @@ router.put('/:id', (req, res) => {
     resultsVisibility,
     sanitizeText(merged.description) || null,
     merged.negative_marking ? 1 : 0,
+    merged.adaptive ? 1 : 0,
+    merged.is_practice ? 1 : 0,
     req.params.id
   );
 
@@ -255,6 +283,34 @@ router.delete('/:id', (req, res) => {
   res.json({ message: 'Exam deleted successfully.' });
 });
 
+// Preflight: what will happen if the teacher publishes right now.
+// Real exam systems never let you go live blind.
+router.get('/:id/preflight', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  const students = exam.class_id
+    ? db.prepare('SELECT COUNT(*) as c FROM students WHERE class_id = ?').get(exam.class_id).c
+    : db.prepare('SELECT COUNT(*) as c FROM students').get().c;
+  const devices = db.prepare('SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1').all();
+  const { isOnline } = require('../utils/kioskLaunch');
+  const online = devices.filter(isOnline).length;
+  const questions = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(exam.id).c;
+  const lockedPlan = db.prepare(
+    `SELECT id FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`
+  ).get(exam.id);
+  const warnings = [];
+  if (questions < exam.num_questions) warnings.push(`Question pool has ${questions}, exam needs ${exam.num_questions}.`);
+  if (!students) warnings.push('No students in this exam class yet.');
+  if (!online) warnings.push('No approved student PCs are online — kiosk mode will not open anywhere yet.');
+  else if (online < students) warnings.push(`Only ${online} of ${students} student PCs are online; the rest open automatically when they connect.`);
+  res.json({
+    students, pcsOnline: online, pcsApproved: devices.length,
+    questions, questionsNeeded: exam.num_questions,
+    seating: lockedPlan ? 'locked plan' : 'auto-assign on publish',
+    ready: warnings.length === 0, warnings,
+  });
+});
+
 // Publish - makes exam visible to students immediately
 router.post('/:id/publish', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
@@ -267,11 +323,35 @@ router.post('/:id/publish', (req, res) => {
     });
   }
 
+  // Publish is the single go-live action: publish + release + open
+  // kiosk mode directly on all student systems.
   db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_published = 1, published_at = datetime('now') WHERE id = ?`).run(req.params.id);
+    db.prepare(
+      `UPDATE exams SET is_published = 1, published_at = datetime('now'),
+       is_released = 1, released_at = datetime('now') WHERE id = ?`
+    ).run(req.params.id);
   })();
   logActivity('admin', 'EXAM_PUBLISHED', `${exam.title} (ID ${req.params.id})`, req.ip);
-  res.json({ message: 'Exam published. Students can now see it (waiting for teacher to start).' });
+
+  let kioskLaunch = { launched: 0 };
+  try {
+    const io = req.app.get('io');
+    if (io) io.to('students').emit('exam:released', { examId: exam.id, title: exam.title });
+    kioskLaunch = autoLaunchKiosks({
+      exam, io,
+      serverUrl: `${req.protocol}://${req.get('host')}`,
+      actorId: req.admin.id, ip: req.ip,
+    });
+  } catch (err) {
+    console.error('Kiosk auto-launch failed:', err);
+    kioskLaunch = { launched: 0, reason: 'Auto-launch failed; use Kiosks -> Start.' };
+  }
+  res.json({
+    message: kioskLaunch.launched
+      ? `Exam published. Kiosk mode opened on ${kioskLaunch.launched} student system(s).`
+      : `Exam published. ${kioskLaunch.reason || 'No student systems were opened yet.'}`,
+    kioskLaunch,
+  });
 });
 
 // Release (start) an exam: makes it available for students to begin. Server-authoritative.
@@ -279,7 +359,7 @@ router.post('/:id/release', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!exam.is_published) return res.status(400).json({ error: 'Publish the exam before releasing it.' });
-  if (exam.is_released) return res.status(400).json({ error: 'Exam has already been released.' });
+  if (exam.is_released) return res.json({ message: 'Exam already released. Students can begin.' });
 
   db.transaction(() => {
     db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now') WHERE id = ?`).run(req.params.id);
@@ -318,11 +398,34 @@ router.post('/:id/unrelease', (req, res) => {
 router.post('/:id/unpublish', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  const writing = db.prepare(
+    `SELECT COUNT(*) as c FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`
+  ).get(req.params.id).c;
+  if (writing > 0) {
+    return res.status(409).json({
+      error: `${writing} student(s) are writing this exam. End the exam from Live Monitoring before unpublishing.`,
+    });
+  }
   db.transaction(() => {
-    db.prepare('UPDATE exams SET is_published = 0 WHERE id = ?').run(req.params.id);
+    db.prepare('UPDATE exams SET is_published = 0, is_released = 0, released_at = NULL WHERE id = ?').run(req.params.id);
+    db.prepare(
+      `UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now')
+       WHERE exam_id = ? AND status IN ('pending','active')`
+    ).run(req.params.id);
   })();
+  // Close kiosk mode everywhere it was opened for this exam.
+  try {
+    const io = req.app.get('io');
+    const sessions = db.prepare('SELECT DISTINCT device_id FROM device_sessions WHERE exam_id = ?').all(req.params.id);
+    for (const sess of sessions) {
+      const cmd = db.prepare(
+        `INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`
+      ).run(sess.device_id, 'STOP_EXAM', JSON.stringify({ examId: exam.id }));
+      if (io) io.to(`device:${sess.device_id}`).emit('kiosk:stop', { commandId: cmd.lastInsertRowid, examId: exam.id });
+    }
+  } catch (err) { console.error('Kiosk close on unpublish failed:', err); }
   logActivity('admin', 'EXAM_UNPUBLISHED', `${exam.title} (ID ${req.params.id})`, req.ip);
-  res.json({ message: 'Exam hidden from students.' });
+  res.json({ message: 'Exam unpublished. Kiosk mode closed on student systems.' });
 });
 
 // Publish results for an exam (makes scores visible to students when manual mode)
@@ -352,7 +455,7 @@ router.post('/:id/unpublish-results', (req, res) => {
 // work and remain backward compatible.
 
 // Reset a specific student's attempt for an exam (admin override)
-router.post('/:id/reset-attempt/:studentId', (req, res) => {
+router.post('/:id/reset-attempt/:studentId', requireFacultyScope, (req, res) => {
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?').get(req.params.id, req.params.studentId);
   if (!attempt) return res.status(404).json({ error: 'No attempt found for this student on this exam.' });
   db.prepare('DELETE FROM exam_attempts WHERE id = ?').run(attempt.id);

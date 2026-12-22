@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const db = require('../db/db');
-const { requireAdmin, requireSuperAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 
 const router = express.Router();
@@ -225,7 +225,7 @@ router.get('/device-jobs', (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-router.post('/check', async (req, res) => {
+router.post('/check', requireFacultyScope, async (req, res) => {
   try {
     const result = await checkGitHubReleases();
     res.json(result);
@@ -246,7 +246,7 @@ router.get('/:id', (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-router.post('/:id/approve', requireSuperAdmin, (req, res) => {
+router.post('/:id/approve', requireFacultyScope, (req, res) => {
   try {
     const r = db.prepare('SELECT * FROM releases WHERE release_id = ?').get(req.params.id);
     if (!r) return res.status(404).json({ error: 'Release not found.' });
@@ -261,7 +261,7 @@ router.post('/:id/approve', requireSuperAdmin, (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-router.post('/:id/install', async (req, res) => {
+router.post('/:id/install', requireFacultyScope, async (req, res) => {
   try {
     const r = db.prepare('SELECT * FROM releases WHERE release_id = ?').get(req.params.id);
     if (!r) return res.status(404).json({ error: 'Release not found.' });
@@ -366,7 +366,7 @@ router.post('/:id/install', async (req, res) => {
   }
 });
 
-router.post('/:id/rollback', (req, res) => {
+router.post('/:id/rollback', requireFacultyScope, (req, res) => {
   try {
     const r = db.prepare('SELECT * FROM releases WHERE release_id = ?').get(req.params.id);
     if (!r) return res.status(404).json({ error: 'Release not found.' });

@@ -19,6 +19,17 @@ let deviceB, deviceTokenB;
 let planId;
 let assignmentToken;
 
+// Students must change their temporary password before exam APIs unlock
+// (enforced server-side); do that once during setup.
+async function completeForcedPasswordChange(admissionNumber, tempPassword) {
+  const login = await axios.post(`${BASE}/api/auth/student/login`, { admissionNumber, password: tempPassword });
+  const newPassword = 'student-pass-123';
+  await axios.post(`${BASE}/api/auth/student/change-password`,
+    { currentPassword: tempPassword, newPassword },
+    { headers: { Authorization: `Bearer ${login.data.token}` } });
+  return newPassword;
+}
+
 before(async () => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true });
   serverProc = spawn('node', ['src/server.js'], {
@@ -49,7 +60,7 @@ before(async () => {
   const students = (await axios.get(`${BASE}/api/students`, { headers: H })).data.students;
   const student = students.find((s) => s.admission_number === 'VIS001');
   studentId = student.id;
-  studentPassword = sr.data.temporaryPassword;
+  studentPassword = await completeForcedPasswordChange('VIS001', sr.data.temporaryPassword);
 
   const sr2 = await axios.post(`${BASE}/api/students`, {
     admission_number: 'VIS002', surname: 'Other', first_name: 'Student', class_id: otherClassId,
@@ -57,7 +68,7 @@ before(async () => {
   const students2 = (await axios.get(`${BASE}/api/students`, { headers: H })).data.students;
   const other = students2.find((s) => s.admission_number === 'VIS002');
   otherStudentId = other.id;
-  otherStudentPassword = sr2.data.temporaryPassword;
+  otherStudentPassword = await completeForcedPasswordChange('VIS002', sr2.data.temporaryPassword);
 
   const er = await axios.post(`${BASE}/api/exams`, {
     title: 'Visibility Exam', subject_id: subjectId, class_id: classId,
@@ -100,7 +111,7 @@ after(async () => {
   try { fs.rmSync(DATA_DIR, { recursive: true, force: true }); } catch (e) {}
 });
 
-test('published but unreleased exam is visible but not startable', async () => {
+test('publish releases the exam and makes it startable', async () => {
   const login = await axios.post(`${BASE}/api/auth/student/login`, {
     admissionNumber: 'VIS001', password: studentPassword, assignmentToken,
   });
@@ -111,15 +122,14 @@ test('published but unreleased exam is visible but not startable', async () => {
   assert.strictEqual(avail.status, 200);
   assert.strictEqual(avail.data.exams.length, 1);
   assert.strictEqual(avail.data.exams[0].id, examId);
-  assert.strictEqual(avail.data.exams[0].is_released, false);
+  assert.strictEqual(avail.data.exams[0].is_released, true, 'publish is the go-live trigger');
 
-  let status;
-  try { await axios.post(`${BASE}/api/exam-session/${examId}/start`, {}, { headers: Hs }); status = 200; }
-  catch (e) { status = e.response.status; }
-  assert.strictEqual(status, 403);
+  const start = await axios.post(`${BASE}/api/exam-session/${examId}/start`, {}, { headers: Hs });
+  assert.strictEqual(start.status, 200);
+  assert.ok(start.data.attemptId);
 });
 
-test('after release exam becomes startable', async () => {
+test('release after publish is idempotent and exam stays startable', async () => {
   await axios.post(`${BASE}/api/exams/${examId}/release`, {}, { headers: H });
   const login = await axios.post(`${BASE}/api/auth/student/login`, {
     admissionNumber: 'VIS001', password: studentPassword, assignmentToken,

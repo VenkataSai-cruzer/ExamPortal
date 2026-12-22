@@ -14,8 +14,10 @@ CREATE TABLE IF NOT EXISTS admin (
   role            TEXT NOT NULL DEFAULT 'admin',   -- 'admin' or 'teacher'
   active          INTEGER NOT NULL DEFAULT 1,      -- 1 = active, 0 = deactivated
   full_name       TEXT NOT NULL DEFAULT 'Administrator',
-  school_name     TEXT NOT NULL DEFAULT 'My School',
+  school_name     TEXT NOT NULL DEFAULT 'My College',
   school_logo     TEXT,                       -- base64 or file path
+  totp_secret_enc TEXT,
+  totp_enabled    INTEGER NOT NULL DEFAULT 0,
   created_at      TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -32,7 +34,7 @@ CREATE TABLE IF NOT EXISTS academic_sessions (
 );
 
 -- ---------------------------------------------------------
--- Classes (e.g. JSS1, SS2)
+-- Sections (e.g. III CSE-A, II ECE-B)
 -- ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS classes (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -45,6 +47,13 @@ CREATE TABLE IF NOT EXISTS classes (
 CREATE TABLE IF NOT EXISTS subjects (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
   name            TEXT NOT NULL UNIQUE
+);
+
+-- Faculty -> subject assignment (multi-faculty labs)
+CREATE TABLE IF NOT EXISTS faculty_subjects (
+  admin_id   INTEGER NOT NULL REFERENCES admin(id) ON DELETE CASCADE,
+  subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+  PRIMARY KEY (admin_id, subject_id)
 );
 
 -- ---------------------------------------------------------
@@ -109,11 +118,13 @@ CREATE TABLE IF NOT EXISTS exams (
   instructions        TEXT,
   description         TEXT,
   negative_marking    INTEGER NOT NULL DEFAULT 0,
+  adaptive            INTEGER NOT NULL DEFAULT 0,  -- 1 = adaptive difficulty (easy start, step up/down)
+  is_practice         INTEGER NOT NULL DEFAULT 0,  -- 1 = practice/dry-run, no certificates
   is_published        INTEGER NOT NULL DEFAULT 0,
   published_at        TEXT,
   is_released         INTEGER NOT NULL DEFAULT 0,
   released_at         TEXT,
-  results_visibility  TEXT NOT NULL DEFAULT 'immediate'
+  results_visibility  TEXT NOT NULL DEFAULT 'manual'
                       CHECK (results_visibility IN ('immediate','manual')),
   results_published   INTEGER NOT NULL DEFAULT 0,
   results_published_at TEXT,
@@ -155,6 +166,8 @@ CREATE TABLE IF NOT EXISTS exam_attempts (
   percentage        REAL,
   passed            INTEGER,
   tab_switch_count  INTEGER NOT NULL DEFAULT 0,
+  current_difficulty TEXT NOT NULL DEFAULT 'easy',
+  difficulty_reached TEXT NOT NULL DEFAULT 'easy',
   device_id         TEXT,
   device_session_id INTEGER,
   last_seen_at      TEXT,
@@ -162,6 +175,19 @@ CREATE TABLE IF NOT EXISTS exam_attempts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_attempts_exam ON exam_attempts(exam_id);
+
+-- Live monitoring event feed (teacher grid / projector mode).
+-- Append-only evidence for human review; never automatic punishment.
+CREATE TABLE IF NOT EXISTS exam_events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  exam_id     INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  attempt_id  INTEGER REFERENCES exam_attempts(id) ON DELETE CASCADE,
+  student_id  INTEGER REFERENCES students(id) ON DELETE CASCADE,
+  type        TEXT NOT NULL,
+  detail      TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_exam_events_exam ON exam_events(exam_id, id);
 CREATE INDEX IF NOT EXISTS idx_attempts_student ON exam_attempts(student_id);
 CREATE INDEX IF NOT EXISTS idx_attempts_status ON exam_attempts(status);
 CREATE INDEX IF NOT EXISTS idx_attempts_expires ON exam_attempts(expires_at, status);
@@ -177,6 +203,7 @@ CREATE TABLE IF NOT EXISTS attempt_answers (
   is_flagged      INTEGER NOT NULL DEFAULT 0,
   answered_at     TEXT,
   client_updated_at TEXT,
+  locked            INTEGER NOT NULL DEFAULT 0,  -- adaptive mode: answer finalised
   UNIQUE(attempt_id, question_id)
 );
 
@@ -202,6 +229,20 @@ CREATE TABLE IF NOT EXISTS cctv_cameras (
   updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- AI detection events from the CCTV sidecar (Frigate): person / cell phone.
+CREATE TABLE IF NOT EXISTS cctv_events (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  source        TEXT NOT NULL DEFAULT 'frigate',
+  external_id   TEXT,
+  camera        TEXT,
+  label         TEXT NOT NULL,
+  score         REAL,
+  exam_id       INTEGER REFERENCES exams(id) ON DELETE SET NULL,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(source, external_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cctv_events_created ON cctv_events(created_at);
+
 -- ---------------------------------------------------------
 -- Digital Certificates
 -- ---------------------------------------------------------
@@ -220,6 +261,9 @@ CREATE TABLE IF NOT EXISTS certificates (
   issuer_name         TEXT,
   issuer_designation  TEXT,
   qr_payload          TEXT,
+  signature           TEXT,  -- Ed25519 signature over signed_payload
+  signed_payload      TEXT,  -- canonical JSON that was signed
+  signing_key_id      TEXT,
   status              TEXT NOT NULL DEFAULT 'issued'
                       CHECK (status IN ('issued','revoked')),
   revoked_at          TEXT,
@@ -243,6 +287,8 @@ CREATE TABLE IF NOT EXISTS activity_log (
   action        TEXT NOT NULL,
   details       TEXT,
   ip_address    TEXT,
+  prev_hash     TEXT,  -- hash chain: tamper-evident audit log
+  entry_hash    TEXT,
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

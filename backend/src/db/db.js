@@ -58,7 +58,7 @@ function addColumnIfMissing(table, column, definition) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
 }
-addColumnIfMissing('exams', 'results_visibility', "TEXT NOT NULL DEFAULT 'immediate'");
+addColumnIfMissing('exams', 'results_visibility', "TEXT NOT NULL DEFAULT 'manual'");
 addColumnIfMissing('exams', 'results_published', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('exams', 'results_published_at', 'TEXT');
 addColumnIfMissing('exams', 'is_released', 'INTEGER NOT NULL DEFAULT 0');
@@ -80,12 +80,48 @@ addColumnIfMissing('exams', 'description', 'TEXT');
 addColumnIfMissing('exams', 'negative_marking', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('exam_questions', 'marks', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('attempt_answers', 'client_updated_at', 'TEXT');
+addColumnIfMissing('exams', 'adaptive', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('exams', 'is_practice', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('admin', 'totp_secret_enc', 'TEXT');
+addColumnIfMissing('admin', 'totp_enabled', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('activity_log', 'prev_hash', 'TEXT');
+addColumnIfMissing('activity_log', 'entry_hash', 'TEXT');
+addColumnIfMissing('exam_attempts', 'current_difficulty', "TEXT NOT NULL DEFAULT 'easy'");
+addColumnIfMissing('exam_attempts', 'difficulty_reached', "TEXT NOT NULL DEFAULT 'easy'");
+addColumnIfMissing('attempt_answers', 'locked', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('certificates', 'signature', 'TEXT');
+addColumnIfMissing('certificates', 'signed_payload', 'TEXT');
+addColumnIfMissing('certificates', 'signing_key_id', 'TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS faculty_subjects (
+  admin_id INTEGER NOT NULL REFERENCES admin(id) ON DELETE CASCADE,
+  subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+  PRIMARY KEY (admin_id, subject_id)
+)`);
+db.exec(`CREATE TABLE IF NOT EXISTS cctv_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL DEFAULT 'frigate',
+  external_id TEXT, camera TEXT, label TEXT NOT NULL, score REAL,
+  exam_id INTEGER REFERENCES exams(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(source, external_id))`);
 addColumnIfMissing('admin', 'role', "TEXT NOT NULL DEFAULT 'admin'");
 addColumnIfMissing('admin', 'active', 'INTEGER NOT NULL DEFAULT 1');
 
 // Backward compat: exams published before the release workflow existed are treated as released.
 db.prepare(`UPDATE exams SET is_released = 1, released_at = COALESCE(released_at, published_at, datetime('now')) WHERE is_published = 1 AND is_released = 0`).run();
 addColumnIfMissing('students', 'active', 'INTEGER NOT NULL DEFAULT 1');
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS exam_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    attempt_id INTEGER REFERENCES exam_attempts(id) ON DELETE CASCADE,
+    student_id INTEGER REFERENCES students(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    detail TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_exam_events_exam ON exam_events(exam_id, id)');
+} catch (e) {}
 
 // Certificate storage + templates
 addColumnIfMissing('certificates', 'template_id', 'INTEGER');
@@ -118,13 +154,13 @@ if (isNewDb) {
   const hash = bcrypt.hashSync(adminPassword, 10);
   db.prepare(
     `INSERT INTO admin (username, password_hash, full_name, school_name) VALUES (?, ?, ?, ?)`
-  ).run(adminUsername, hash, 'Administrator', 'My School');
+  ).run(adminUsername, hash, 'Administrator', 'My College');
 
   const insertClass = db.prepare(`INSERT OR IGNORE INTO classes (name) VALUES (?)`);
-  ['JSS1', 'JSS2', 'JSS3', 'SS1', 'SS2', 'SS3'].forEach((c) => insertClass.run(c));
+  ['I CSE-A', 'I CSE-B', 'II CSE-A', 'II CSE-B', 'III CSE-A', 'III CSE-B', 'IV CSE-A', 'IV CSE-B', 'III ECE-A', 'III EEE-A', 'III MECH-A', 'III CIVIL-A'].forEach((c) => insertClass.run(c));
 
   const insertSubject = db.prepare(`INSERT OR IGNORE INTO subjects (name) VALUES (?)`);
-  ['Mathematics', 'English Language', 'Basic Science', 'Computer Studies'].forEach((s) =>
+  ['Data Structures', 'DBMS', 'Operating Systems', 'Computer Networks', 'OOP through Java', 'Python Programming', 'Machine Learning', 'Engineering Mathematics', 'Digital Electronics', 'Signals and Systems'].forEach((s) =>
     insertSubject.run(s)
   );
 
@@ -150,4 +186,3 @@ function currentDbHandle() {
 module.exports.__dbHandle = dbHandle;
 module.exports.currentDbHandle = currentDbHandle;
 module.exports.setDbHandle = setDbHandle;
-

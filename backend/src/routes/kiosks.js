@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
 const db = require('../db/db');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('../middleware/auth');
@@ -45,7 +45,7 @@ router.get('/devices/:id', (req, res) => {
   res.json({ device: d, updates });
 });
 
-router.patch('/devices/:id', (req, res) => {
+router.patch('/devices/:id', requireFacultyScope, (req, res) => {
   const d = db.prepare('SELECT * FROM kiosk_devices WHERE id = ?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Device not found.' });
   const { device_label, is_active, registration_status, approved } = req.body || {};
@@ -60,7 +60,7 @@ router.patch('/devices/:id', (req, res) => {
   res.json({ message: 'Device updated.' });
 });
 
-router.delete('/devices/:id', (req, res) => {
+router.delete('/devices/:id', requireFacultyScope, (req, res) => {
   const d = db.prepare('SELECT * FROM kiosk_devices WHERE id = ?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Device not found.' });
   db.prepare('DELETE FROM kiosk_devices WHERE id = ?').run(req.params.id);
@@ -74,10 +74,12 @@ router.get('/releases', (req, res) => {
   res.json({ releases: rows });
 });
 
-router.post('/releases', upload.single('installer'), (req, res) => {
+router.post('/releases', requireFacultyScope, upload.single('installer'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Installer file is required.' });
   const version = (req.body.version || '').trim();
-  if (!version) return res.status(400).json({ error: 'Version is required.' });
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(version) || version.includes('..')) {
+    return res.status(400).json({ error: 'Version must be 1-32 characters: letters, digits, dot, dash, underscore.' });
+  }
   const notes = req.body.notes || null;
   const checksum = sha256Buffer(req.file.buffer);
   const filename = `CBT-Kiosk-${version}.exe`;
@@ -99,17 +101,20 @@ router.post('/releases', upload.single('installer'), (req, res) => {
   }
 });
 
-router.patch('/releases/:id', (req, res) => {
+router.patch('/releases/:id', requireFacultyScope, (req, res) => {
   const r = db.prepare('SELECT * FROM kiosk_releases WHERE id = ?').get(req.params.id);
   if (!r) return res.status(404).json({ error: 'Release not found.' });
   const { is_approved, notes } = req.body || {};
+  if (is_approved && r.uploaded_by === req.admin.id) {
+    return res.status(403).json({ error: 'The uploader cannot approve their own kiosk release. Another administrator must approve it.' });
+  }
   db.prepare(`UPDATE kiosk_releases SET is_approved = COALESCE(?, is_approved), notes = COALESCE(?, notes) WHERE id = ?`)
     .run(is_approved === undefined ? null : (is_approved ? 1 : 0), notes ?? null, req.params.id);
   logActivity('admin', 'KIOSK_RELEASE_UPDATED', `id=${req.params.id} approved=${is_approved}`, req.ip);
   res.json({ message: 'Release updated.' });
 });
 
-router.delete('/releases/:id', (req, res) => {
+router.delete('/releases/:id', requireFacultyScope, (req, res) => {
   const r = db.prepare('SELECT * FROM kiosk_releases WHERE id = ?').get(req.params.id);
   if (!r) return res.status(404).json({ error: 'Release not found.' });
   try { if (fs.existsSync(r.filepath)) fs.unlinkSync(r.filepath); } catch (_) {}
@@ -124,12 +129,14 @@ router.get('/deployments', (req, res) => {
   res.json({ deployments: rows });
 });
 
-router.post('/deployments', upload.single('package'), (req, res) => {
+router.post('/deployments', requireFacultyScope, upload.single('package'), (req, res) => {
   if (hasActiveExam()) {
     return res.status(409).json({ error: 'Cannot deploy while an examination is running.' });
   }
   const version = (req.body.version || '').trim();
-  if (!version) return res.status(400).json({ error: 'Version is required.' });
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(version) || version.includes('..')) {
+    return res.status(400).json({ error: 'Version must be 1-32 characters: letters, digits, dot, dash, underscore.' });
+  }
   const notes = req.body.release_notes || null;
 
   // Create verified DB backup (keep inside CBT_DATA_DIR so it survives updates)
@@ -165,7 +172,7 @@ router.post('/deployments', upload.single('package'), (req, res) => {
   });
 });
 
-router.patch('/deployments/:id', (req, res) => {
+router.patch('/deployments/:id', requireFacultyScope, (req, res) => {
   const d = db.prepare('SELECT * FROM deployments WHERE id = ?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Deployment not found.' });
   const { status, migration_status, health_result, rollback_status, error_message } = req.body || {};
@@ -174,7 +181,7 @@ router.patch('/deployments/:id', (req, res) => {
   res.json({ message: 'Deployment updated.' });
 });
 
-router.post('/deployments/:id/rollback', (req, res) => {
+router.post('/deployments/:id/rollback', requireFacultyScope, (req, res) => {
   const d = db.prepare('SELECT * FROM deployments WHERE id = ?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Deployment not found.' });
   if (!d.backup_ref) return res.status(400).json({ error: 'No backup reference for this deployment.' });
@@ -187,80 +194,15 @@ router.post('/deployments/:id/rollback', (req, res) => {
 router.post('/start', (req, res) => {
   const { examId, planId } = req.body || {};
   if (!examId || !planId) return res.status(400).json({ error: 'examId and planId are required.' });
-  const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ? AND exam_id = ?').get(planId, examId);
-  if (!plan) return res.status(404).json({ error: 'Seating plan not found.' });
-  if (plan.status !== 'locked') return res.status(400).json({ error: 'Seating plan must be locked.' });
-  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(examId);
-  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
-
-  const assignments = db.prepare(`
-    SELECT sa.*, s.admission_number, s.surname, s.first_name
-    FROM seating_assignments sa JOIN students s ON s.id = sa.student_id
-    WHERE sa.plan_id = ?
-  `).all(planId);
-
-  const io = req.app.get('io');
-  const results = [];
-  const expiresAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(); // 4h session
-
-  // Pre-flight: determine online/approved state per assignment so the
-  // transaction only touches devices that are eligible. This keeps the
-  // transaction small and avoids emitting tokens for unavailable devices.
-  const eligible = [];
-  const ineligible = [];
-  for (const a of assignments) {
-    const dev = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(a.device_id);
-    const online = dev && dev.last_heartbeat && (Date.now() - new Date(dev.last_heartbeat + 'Z').getTime()) < 45000;
-    if (!dev || !dev.is_active || !dev.approved) {
-      ineligible.push({ deviceId: a.device_id, studentId: a.student_id, status: 'unavailable', reason: 'Device not approved or deactivated.' });
-      continue;
-    }
-    if (!online) {
-      ineligible.push({ deviceId: a.device_id, studentId: a.student_id, status: 'offline', reason: 'Device offline.' });
-      continue;
-    }
-    eligible.push({ assignment: a, dev });
-  }
-  results.push(...ineligible);
-
-  // Create device sessions, assignment tokens, and device commands in one
-  // atomic transaction so a partial start cannot leave orphaned sessions or
-  // commands if something fails partway through.
-  const started = db.transaction(() => {
-    const out = [];
-    for (const { assignment: a, dev } of eligible) {
-      const nonce = crypto.randomBytes(16).toString('hex');
-      const token = jwt.sign({ deviceId: a.device_id, studentId: a.student_id, examId: Number(examId), nonce }, JWT_SECRET, { expiresIn: '4h' });
-      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-      db.prepare(`INSERT INTO device_sessions (device_id, exam_id, student_id, assignment_token, status, expires_at, created_by) VALUES (?,?,?,?, 'pending', ?, ?)`).run(a.device_id, examId, a.student_id, tokenHash, expiresAt, req.admin.id);
-
-      const cmdRes = db.prepare(`INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`).run(a.device_id, 'START_KIOSK', JSON.stringify({ examId, examTitle: exam.title, studentId: a.student_id, admission: a.admission_number }));
-      const commandId = cmdRes.lastInsertRowid;
-      out.push({ deviceId: a.device_id, studentId: a.student_id, status: 'sent', assignmentToken: token, commandId });
-    }
-    return out;
-  })();
-
-  results.push(...started.map((r) => ({ deviceId: r.deviceId, studentId: r.studentId, status: r.status, assignmentToken: r.assignmentToken })));
-
-  // Emit after commit so a successful response only happens when the DB
-  // changes are durable.
-  for (const r of started) {
-    if (io) {
-      io.to(`device:${r.deviceId}`).emit('kiosk:start', {
-        commandId: r.commandId,
-        examId: exam.id,
-        examTitle: exam.title,
-        studentId: r.studentId,
-        admissionNumber: assignments.find((a) => a.device_id === r.deviceId).admission_number,
-        studentName: `${assignments.find((a) => a.device_id === r.deviceId).surname} ${assignments.find((a) => a.device_id === r.deviceId).first_name}`,
-        assignmentToken: r.assignmentToken,
-        serverUrl: `${req.protocol}://${req.get('host')}`,
-      });
-    }
-  }
-  logActivity('admin', 'KIOSK_START', `exam=${examId} plan=${planId}`, req.ip);
-  res.json({ results });
+  const { startKiosksForPlan } = require('../utils/kioskLaunch');
+  const result = startKiosksForPlan({
+    examId, planId,
+    io: req.app.get('io'),
+    serverUrl: `${req.protocol}://${req.get('host')}`,
+    actorId: req.admin.id, ip: req.ip,
+  });
+  if (result.error) return res.status(result.status || 400).json({ error: result.error });
+  res.json({ results: result.results });
 });
 
 // ---------- Stop Exam ----------

@@ -3,6 +3,8 @@ const db = require('../db/db');
 const { requireStudent } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { finalizeAttempt } = require('../utils/finalizeAttempt');
+const { recordExamEvent } = require('../utils/examEvents');
+const { nextDifficulty, higherDifficulty, pickNextQuestion } = require('../utils/adaptive');
 const { isImportRunning } = require('../services/importActivity');
 
 const router = express.Router();
@@ -146,8 +148,18 @@ router.post('/:examId/start', (req, res) => {
     return res.status(400).json({ error: 'This exam does not have enough questions configured. Please contact your administrator.' });
   }
 
-  const selected = exam.shuffle_questions ? shuffleArray(pool).slice(0, exam.num_questions) : pool.slice(0, exam.num_questions);
-  const orderedIds = exam.shuffle_questions ? selected : selected; // already selected in order
+  let orderedIds;
+  if (exam.adaptive) {
+    const poolWithDifficulty = db.prepare(
+      `SELECT q.id, q.difficulty FROM exam_questions eq JOIN questions q ON q.id = eq.question_id WHERE eq.exam_id = ?`
+    ).all(exam.id);
+    const first = pickNextQuestion(poolWithDifficulty, [], 'easy');
+    if (!first) return res.status(400).json({ error: 'This exam does not have enough questions configured. Please contact your administrator.' });
+    orderedIds = [first.id];
+  } else {
+    const selected = exam.shuffle_questions ? shuffleArray(pool).slice(0, exam.num_questions) : pool.slice(0, exam.num_questions);
+    orderedIds = selected;
+  }
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + exam.duration_minutes * 60000);
@@ -186,6 +198,7 @@ router.post('/:examId/start', (req, res) => {
   attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(attemptId);
 
   logActivity(req.student.admissionNumber, 'EXAM_STARTED', `exam=${exam.id}`, req.ip);
+  recordExamEvent(req, { examId: exam.id, attemptId, studentId: req.student.id, type: 'exam_started' });
   res.json(buildAttemptPayload(attempt, exam));
 });
 
@@ -218,6 +231,8 @@ function buildAttemptPayload(attempt, exam) {
       options,
       selected_option: answer ? answer.selected_option : null,
       is_flagged: answer ? !!answer.is_flagged : false,
+      difficulty: q.difficulty || 'medium',
+      locked: answer ? !!answer.locked : false,
     };
   });
 
@@ -233,13 +248,18 @@ function buildAttemptPayload(attempt, exam) {
     expiresAt: attempt.expires_at,
     startedAt: attempt.started_at,
     instructions: exam.instructions,
+    adaptive: !!exam.adaptive,
+    currentDifficulty: attempt.current_difficulty || 'easy',
+    difficultyReached: attempt.difficulty_reached || 'easy',
+    totalQuestions: exam.adaptive ? exam.num_questions : questions.length,
+    answeredCount: questions.filter((q) => q.locked).length,
     questions,
   };
 }
 
 // Autosave a single answer
 router.post('/attempt/:attemptId/answer', (req, res) => {
-  const { questionId, selectedOption, isFlagged, isSkipped, clientUpdatedAt } = req.body;
+  const { questionId, selectedOption, isFlagged, isSkipped, clientUpdatedAt, finalize } = req.body;
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ? AND student_id = ?').get(req.params.attemptId, req.student.id);
   if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
   const binding = getDeviceBinding(req, attempt.exam_id);
@@ -256,9 +276,22 @@ router.post('/attempt/:attemptId/answer', (req, res) => {
 
   const existingAnswer = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ? AND question_id = ?').get(req.params.attemptId, questionId);
   if (!existingAnswer) return res.status(404).json({ error: 'Question not found in attempt.' });
+  if (existingAnswer.locked) return res.status(400).json({ error: 'This answer is locked and cannot be changed.' });
+
+  const normalizedOption = selectedOption === '' || selectedOption === undefined ? null : selectedOption;
+  if (normalizedOption !== null && !['A', 'B', 'C', 'D'].includes(normalizedOption)) {
+    return res.status(400).json({ error: 'Invalid selected option.' });
+  }
+  // Clamp the client clock: a far-future timestamp must not poison the
+  // stale-write guard and silently drop every later autosave.
+  const nowMs = Date.now();
+  const clientMs = Number(clientUpdatedAt);
+  const effectiveClientMs = Number.isFinite(clientMs) && clientMs > 0
+    ? Math.min(clientMs, nowMs + 5 * 60 * 1000)
+    : nowMs;
 
   // Prevent older delayed requests from overwriting newer answers.
-  if (existingAnswer.client_updated_at && clientUpdatedAt && Number(clientUpdatedAt) < Number(existingAnswer.client_updated_at)) {
+  if (existingAnswer.client_updated_at && effectiveClientMs < Number(existingAnswer.client_updated_at)) {
     return res.json({ saved: false, stale: true });
   }
 
@@ -268,16 +301,50 @@ router.post('/attempt/:attemptId/answer', (req, res) => {
      client_updated_at = ?
      WHERE attempt_id = ? AND question_id = ?`
   ).run(
-    selectedOption || null,
+    normalizedOption,
     isFlagged ? 1 : 0,
-    isSkipped ? 1 : 0,
-    selectedOption || null,
-    clientUpdatedAt ? String(clientUpdatedAt) : String(Date.now()),
+    isSkipped || normalizedOption === null ? 1 : 0,
+    normalizedOption,
+    String(effectiveClientMs),
     req.params.attemptId,
     questionId
   );
 
   db.prepare(`UPDATE exam_attempts SET last_seen_at = datetime('now') WHERE id = ?`).run(req.params.attemptId);
+
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(attempt.exam_id);
+  if (exam && exam.adaptive && finalize) {
+    // Lock this answer, step difficulty, and serve the next question.
+    const question = db.prepare('SELECT * FROM questions WHERE id = ?').get(questionId);
+    const wasCorrect = !!normalizedOption && question && question.correct_option === normalizedOption;
+    const current = attempt.current_difficulty || 'easy';
+    const next = nextDifficulty(current, wasCorrect);
+    const reached = higherDifficulty(attempt.difficulty_reached || 'easy', next);
+    db.prepare('UPDATE attempt_answers SET locked = 1 WHERE attempt_id = ? AND question_id = ?')
+      .run(req.params.attemptId, questionId);
+    db.prepare('UPDATE exam_attempts SET current_difficulty = ?, difficulty_reached = ? WHERE id = ?')
+      .run(next, reached, req.params.attemptId);
+
+    const servedIds = JSON.parse(attempt.question_order);
+    const answeredCount = db.prepare('SELECT COUNT(*) AS c FROM attempt_answers WHERE attempt_id = ? AND locked = 1').get(req.params.attemptId).c;
+    if (answeredCount >= exam.num_questions) {
+      return res.json({ saved: true, adaptive: true, complete: true, currentDifficulty: next, difficultyReached: reached, answeredCount, totalQuestions: exam.num_questions });
+    }
+    const poolWithDifficulty = db.prepare(
+      `SELECT q.id, q.difficulty FROM exam_questions eq JOIN questions q ON q.id = eq.question_id WHERE eq.exam_id = ?`
+    ).all(exam.id);
+    const nextQuestionRow = pickNextQuestion(poolWithDifficulty, servedIds, next);
+    if (!nextQuestionRow) {
+      return res.json({ saved: true, adaptive: true, complete: true, currentDifficulty: next, difficultyReached: reached, answeredCount, totalQuestions: exam.num_questions });
+    }
+    servedIds.push(nextQuestionRow.id);
+    db.prepare('UPDATE exam_attempts SET question_order = ? WHERE id = ?').run(JSON.stringify(servedIds), req.params.attemptId);
+    db.prepare('INSERT OR IGNORE INTO attempt_answers (attempt_id, question_id) VALUES (?, ?)').run(req.params.attemptId, nextQuestionRow.id);
+    const freshAttempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
+    const payload = buildAttemptPayload(freshAttempt, exam);
+    const nextQuestion = payload.questions.find((q) => q.id === nextQuestionRow.id);
+    return res.json({ saved: true, adaptive: true, complete: false, currentDifficulty: next, difficultyReached: reached, answeredCount, totalQuestions: exam.num_questions, nextQuestion });
+  }
 
   res.json({ saved: true });
 });
@@ -295,6 +362,10 @@ router.post('/attempt/:attemptId/heartbeat', (req, res) => {
 
   if (tabSwitch) {
     db.prepare('UPDATE exam_attempts SET tab_switch_count = tab_switch_count + 1 WHERE id = ?').run(req.params.attemptId);
+    recordExamEvent(req, {
+      examId: attempt.exam_id, attemptId: attempt.id, studentId: req.student.id,
+      type: 'tab_switch', detail: 'Student left the exam window',
+    });
   }
   db.prepare(`UPDATE exam_attempts SET last_seen_at = datetime('now') WHERE id = ?`).run(req.params.attemptId);
 
@@ -319,6 +390,10 @@ router.post('/attempt/:attemptId/submit', (req, res) => {
 
   if (wasInProgress) {
     logActivity(req.student.admissionNumber, auto ? 'EXAM_AUTO_SUBMITTED' : 'EXAM_SUBMITTED', `exam=${attempt.exam_id} score=${updatedAttempt.correct_count}/${updatedAttempt.total_questions}`, req.ip);
+    recordExamEvent(req, {
+      examId: attempt.exam_id, attemptId: attempt.id, studentId: req.student.id,
+      type: auto ? 'exam_auto_submitted' : 'exam_submitted',
+    });
   }
 
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(updatedAttempt.exam_id);

@@ -3,8 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const db = require('../db/db');
-const { requireAdmin } = require('../middleware/auth');
-const { logActivity } = require('../utils/activityLog');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
+const { logActivity, verifyActivityChain } = require('../utils/activityLog');
 const { getLocalIPs, getPrimaryLocalIP } = require('../utils/network');
 const clientTracker = require('../utils/clientTracker');
 
@@ -27,7 +27,7 @@ router.get('/server-status', (req, res) => {
 });
 
 // -------------------- School profile --------------------
-router.put('/profile', (req, res) => {
+router.put('/profile', requireFacultyScope, (req, res) => {
   const { full_name, school_name } = req.body;
   const admin = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.admin.id);
   db.prepare(`UPDATE admin SET full_name = ?, school_name = ?, updated_at = datetime('now') WHERE id = ?`).run(
@@ -39,7 +39,7 @@ router.put('/profile', (req, res) => {
   res.json({ message: 'Profile updated.' });
 });
 
-router.post('/logo', upload.single('logo'), (req, res) => {
+router.post('/logo', requireFacultyScope, upload.single('logo'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No logo file uploaded.' });
   if (!req.file.mimetype || !req.file.mimetype.startsWith('image/')) {
     return res.status(400).json({ error: 'Logo must be an image file.' });
@@ -54,9 +54,14 @@ router.post('/logo', upload.single('logo'), (req, res) => {
 });
 
 // -------------------- Activity log --------------------
-router.get('/activity-log', (req, res) => {
+router.get('/activity-log/verify', requireFacultyScope, (req, res) => {
+  res.json(verifyActivityChain());
+});
+
+router.get('/activity-log', requireFacultyScope, (req, res) => {
   const { limit = 100 } = req.query;
-  const rows = db.prepare('SELECT * FROM activity_log ORDER BY created_at DESC LIMIT ?').all(Number(limit));
+  const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 1000);
+  const rows = db.prepare('SELECT * FROM activity_log ORDER BY created_at DESC LIMIT ?').all(safeLimit);
   res.json({ log: rows });
 });
 
@@ -66,7 +71,7 @@ const { DATA_DIR: ADMIN_DATA_DIR } = db;
 const BACKUP_DIR = path.join(ADMIN_DATA_DIR, 'backups');
 if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
 
-router.post('/backup', (req, res) => {
+router.post('/backup', requireFacultyScope, (req, res) => {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupPath = path.join(BACKUP_DIR, `cbt-backup-${timestamp}.db`);
 
@@ -86,7 +91,7 @@ router.post('/backup', (req, res) => {
   }
 });
 
-router.get('/backups', (req, res) => {
+router.get('/backups', requireFacultyScope, (req, res) => {
   const files = fs
     .readdirSync(BACKUP_DIR)
     .filter((f) => f.endsWith('.db'))
@@ -98,26 +103,68 @@ router.get('/backups', (req, res) => {
   res.json({ backups: files });
 });
 
-router.get('/backups/:filename/download', (req, res) => {
-  const filePath = path.join(BACKUP_DIR, req.params.filename);
-  if (!fs.existsSync(filePath) || !req.params.filename.endsWith('.db')) {
+router.get('/backups/:filename/download', requireFacultyScope, (req, res) => {
+  const safeName = path.basename(req.params.filename);
+  const filePath = path.join(BACKUP_DIR, safeName);
+  if (!safeName.endsWith('.db') || !filePath.startsWith(BACKUP_DIR + path.sep) || !fs.existsSync(filePath)) {
     return res.status(404).json({ error: 'Backup not found.' });
   }
   res.download(filePath);
 });
 
 // Restore: replace live DB with an uploaded backup file. Requires app restart to take effect cleanly.
-router.post('/restore', upload.single('backup'), (req, res) => {
+router.post('/restore', requireFacultyScope, upload.single('backup'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No backup file uploaded.' });
   if (!req.file.originalname.toLowerCase().endsWith('.db')) {
     return res.status(400).json({ error: 'Backup file must be a .db file.' });
   }
 
+  // Validate before staging: must be a real SQLite database, pass an
+  // integrity check, and contain the expected core tables. A renamed or
+  // crafted file must never silently replace the live database.
+  const header = req.file.buffer.subarray(0, 16).toString('utf8');
+  if (!header.startsWith('SQLite format 3')) {
+    return res.status(400).json({ error: 'Backup file is not a valid SQLite database.' });
+  }
+  const os = require('os');
+  const tmpPath = path.join(os.tmpdir(), `cbt-restore-check-${Date.now()}.db`);
+  try {
+    fs.writeFileSync(tmpPath, req.file.buffer);
+    const Database = require('better-sqlite3');
+    const check = new Database(tmpPath, { readonly: true });
+    try {
+      const integrity = check.pragma('integrity_check', { simple: true });
+      if (integrity !== 'ok') {
+        return res.status(400).json({ error: 'Backup database failed its integrity check.' });
+      }
+      const tables = new Set(
+        check.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
+      );
+      for (const required of ['admin', 'students', 'exams', 'exam_attempts']) {
+        if (!tables.has(required)) {
+          return res.status(400).json({ error: `Backup is missing the "${required}" table; refusing to restore.` });
+        }
+      }
+    } finally {
+      check.close();
+    }
+  } catch (err) {
+    console.error(err);
+    return res.status(400).json({ error: 'Backup file could not be validated as a database.' });
+  } finally {
+    try { fs.unlinkSync(tmpPath); } catch (e) {}
+  }
+
   try {
     const { DB_PATH } = require('../db/db');
+    // Keep a safety copy of the current database before any restore.
+    if (fs.existsSync(DB_PATH)) {
+      const safety = path.join(BACKUP_DIR, `cbt-pre-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+      fs.copyFileSync(DB_PATH, safety);
+    }
     const restorePath = DB_PATH + '.restore-pending';
     fs.writeFileSync(restorePath, req.file.buffer);
-    logActivity('admin', 'DATABASE_RESTORE_STAGED', restorePath, req.ip);
+    logActivity(req.admin.username || 'admin', 'DATABASE_RESTORE_STAGED', restorePath, req.ip);
     res.json({
       message:
         'Backup uploaded and staged successfully. Please restart the server for the restore to take effect (this prevents data corruption while the app is running).',
@@ -163,7 +210,7 @@ router.get('/retention/policies', (req, res) => {
   res.json({ policies: db.prepare('SELECT * FROM retention_policies ORDER BY entity').all() });
 });
 
-router.put('/retention/policies/:entity', (req, res) => {
+router.put('/retention/policies/:entity', requireFacultyScope, (req, res) => {
   const { retention_days, enabled } = req.body || {};
   const existing = db.prepare('SELECT * FROM retention_policies WHERE entity = ?').get(req.params.entity);
   if (!existing) return res.status(404).json({ error: 'Policy not found.' });
@@ -177,7 +224,7 @@ router.put('/retention/policies/:entity', (req, res) => {
   res.json({ message: 'Policy updated.' });
 });
 
-router.post('/retention/plan', (req, res) => {
+router.post('/retention/plan', requireFacultyScope, (req, res) => {
   const activeExams = db.prepare(`SELECT COUNT(*) as c FROM exam_attempts WHERE status = 'in_progress'`).get().c;
   if (activeExams > 0) {
     return res.status(409).json({ error: 'Cannot plan purge while an exam is in progress.' });

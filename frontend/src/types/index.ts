@@ -106,6 +106,8 @@ export interface AttemptQuestion {
   options: { key: 'A' | 'B' | 'C' | 'D'; text: string }[];
   selected_option: string | null;
   is_flagged: boolean;
+  difficulty?: 'easy' | 'medium' | 'hard';
+  locked?: boolean;
 }
 
 export interface AttemptSession {
@@ -115,6 +117,11 @@ export interface AttemptSession {
   expiresAt: string;
   startedAt: string;
   instructions: string | null;
+  adaptive?: boolean;
+  currentDifficulty?: 'easy' | 'medium' | 'hard';
+  difficultyReached?: 'easy' | 'medium' | 'hard';
+  totalQuestions?: number;
+  answeredCount?: number;
   questions: AttemptQuestion[];
 }
 

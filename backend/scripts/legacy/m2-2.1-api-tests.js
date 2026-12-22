@@ -8,8 +8,8 @@ const path = require('path');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 
-const { ensurePreviewTables } = require('./src/db/previewSchema');
-const { signToken } = require('./src/middleware/auth');
+const { ensurePreviewTables } = require('../../src/db/previewSchema');
+const { signToken } = require('../../src/middleware/auth');
 
 const livePath = 'C:/cbt-data/cbt.db';
 
@@ -25,7 +25,7 @@ async function main() {
   }
 
 // Override the live db module's handle for this test process only.
-const liveDb = require('./src/db/db');
+const liveDb = require('../../src/db/db');
 // Replace the open connection exported by db.js with our disposable copy.
 // Routes re-require db from this module, so mutating the exported singleton is enough.
 const testDb = new Database(dbPath, { readonly: false, fileMustExist: true });
@@ -53,7 +53,7 @@ liveDb.DATA_DIR = path.dirname(dbPath);
 // used here is the one already exported by the running server module, so supertest
 // never calls `server.listen`. To avoid a race with re-require of server.js in this
 // process, we reuse the in-memory singleton already loaded by the running server.
-const app = require('./src/server').app;
+const app = require('../../src/server').app;
 
 // Helper tokens.
 function facultyToken(role = 'admin', id = 1) {
@@ -67,7 +67,7 @@ function nonFacultyToken() {
 }
 
 const base = '/api/admin/students/import';
-const JWT_SECRET = require('./src/middleware/auth').JWT_SECRET;
+const JWT_SECRET = require('../../src/middleware/auth').JWT_SECRET;
 
 async function runCase(label, fn) {
   try {
@@ -190,7 +190,7 @@ const persistId = restartPreview.body.preview_id;
 // Simulate restart by clearing the require cache for server and re-requireing it
 // with the same overridden db singleton.
 delete require.cache[require.resolve('./src/server')];
-const freshApp = require('./src/server').app;
+const freshApp = require('../../src/server').app;
 const restartRead = await request(freshApp).get(`${base}/preview/${persistId}`).set('Authorization', `Bearer ${facultyToken('admin', 1)}`);
 results.push({
   label: 'persistence across simulated restart',

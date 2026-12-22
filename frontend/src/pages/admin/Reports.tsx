@@ -43,7 +43,7 @@ export default function Reports() {
 
   const ReportTable = ({ rows, labelKey, title, onExport }: { rows: Row[]; labelKey: 'subject_name' | 'class_name'; title: string; onExport: () => void }) => (
     <div className="card overflow-hidden">
-      <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
         <h2 className="section-title">{title}</h2>
         <button className="btn-secondary btn-sm" onClick={onExport}>Export Excel</button>
       </div>
@@ -66,11 +66,11 @@ export default function Reports() {
               rows.map((r, i) => (
                 <tr key={i}>
                   <td className="font-medium">{r[labelKey]}</td>
-                  <td className="text-slate-600">{r.attempts}</td>
-                  <td className="text-slate-600">{r.average}%</td>
-                  <td className="text-slate-600">{r.highest}%</td>
-                  <td className="text-slate-600">{r.lowest}%</td>
-                  <td className="text-slate-600">{r.pass_count} / {r.fail_count}</td>
+                  <td className="text-slate-600 tabular-nums">{r.attempts}</td>
+                  <td className="text-slate-600 tabular-nums">{r.average}%</td>
+                  <td className="text-slate-600 tabular-nums">{r.highest}%</td>
+                  <td className="text-slate-600 tabular-nums">{r.lowest}%</td>
+                  <td className="text-slate-600 tabular-nums">{r.pass_count} / {r.fail_count}</td>
                 </tr>
               ))
             )}
@@ -81,7 +81,7 @@ export default function Reports() {
   );
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="page-section">
       <div>
         <h1 className="page-title">Reports</h1>
         <p className="page-subtitle">Performance breakdowns across subjects and classes.</p>
@@ -90,33 +90,33 @@ export default function Reports() {
       <ReportTable rows={bySubject} labelKey="subject_name" title="Subject Report" onExport={() => exportReport('by-subject')} />
       <ReportTable rows={byClass} labelKey="class_name" title="Class Report" onExport={() => exportReport('by-class')} />
 
-      <div className="grid md:grid-cols-2 gap-5">
-        <div className="card p-5">
-          <h2 className="section-title mb-3">Top Performers</h2>
-          <div className="space-y-2">
-            {top.length === 0 && <p className="text-sm text-slate-400">No data yet.</p>}
+      <div className="grid md:grid-cols-2 gap-3">
+        <div className="card p-2">
+          <h2 className="section-title px-2 pt-2 pb-2">Top Performers</h2>
+          <div className="border-t border-slate-100">
+            {top.length === 0 && <p className="text-sm text-slate-400 px-2 py-3">No data yet.</p>}
             {top.map((r, i) => (
-              <div key={i} className="flex items-center justify-between text-sm py-1.5 border-b border-slate-100 last:border-0">
-                <div>
+              <div key={i} className="flex items-center justify-between gap-3 text-sm px-2 py-2.5 border-b border-slate-100 last:border-0">
+                <div className="min-w-0">
                   <span className="font-medium text-slate-800">{r.surname} {r.first_name}</span>
-                  <span className="text-slate-400 text-xs ml-2">{r.exam_title}</span>
+                  <span className="text-slate-500 text-xs ml-2">{r.exam_title}</span>
                 </div>
-                <span className="font-semibold text-emerald-700">{r.percentage}%</span>
+                <span className="font-semibold text-success-700 tabular-nums shrink-0">{r.percentage}%</span>
               </div>
             ))}
           </div>
         </div>
-        <div className="card p-5">
-          <h2 className="section-title mb-3">Needs Attention</h2>
-          <div className="space-y-2">
-            {bottom.length === 0 && <p className="text-sm text-slate-400">No data yet.</p>}
+        <div className="card p-2">
+          <h2 className="section-title px-2 pt-2 pb-2">Needs Attention</h2>
+          <div className="border-t border-slate-100">
+            {bottom.length === 0 && <p className="text-sm text-slate-400 px-2 py-3">No data yet.</p>}
             {bottom.map((r, i) => (
-              <div key={i} className="flex items-center justify-between text-sm py-1.5 border-b border-slate-100 last:border-0">
-                <div>
+              <div key={i} className="flex items-center justify-between gap-3 text-sm px-2 py-2.5 border-b border-slate-100 last:border-0">
+                <div className="min-w-0">
                   <span className="font-medium text-slate-800">{r.surname} {r.first_name}</span>
-                  <span className="text-slate-400 text-xs ml-2">{r.exam_title}</span>
+                  <span className="text-slate-500 text-xs ml-2">{r.exam_title}</span>
                 </div>
-                <span className="font-semibold text-red-600">{r.percentage}%</span>
+                <span className="font-semibold text-danger-700 tabular-nums shrink-0">{r.percentage}%</span>
               </div>
             ))}
           </div>

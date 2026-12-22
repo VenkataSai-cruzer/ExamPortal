@@ -25,8 +25,8 @@ export default class ErrorBoundary extends Component<Props, State> {
   render() {
     if (!this.state.hasError) return this.props.children;
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-        <div className="card p-8 max-w-md text-center">
+      <div className="min-h-screen flex items-center justify-center px-4" style={{ backgroundColor: '#f4f5f8' }}>
+        <div className="card p-6 max-w-md text-center">
           <h1 className="text-lg font-semibold text-slate-900">Something went wrong</h1>
           <p className="text-sm text-slate-500 mt-2">
             The page hit an unexpected error. Your saved answers are safe on the server.

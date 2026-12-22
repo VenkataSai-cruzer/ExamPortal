@@ -272,10 +272,11 @@ router.get('/exam/:examId/item-analysis', (req, res) => {
     "SELECT * FROM exam_attempts WHERE exam_id = ? AND status IN ('submitted','auto_submitted')"
   ).all(req.params.examId);
   const answerRows = db.prepare(
-    `SELECT aa.question_id, aa.selected_option FROM attempt_answers aa
+    `SELECT aa.attempt_id, aa.question_id, aa.selected_option FROM attempt_answers aa
      JOIN exam_attempts a ON a.id = aa.attempt_id
      WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted')`
   ).all(req.params.examId);
+  const attemptScores = new Map(attempts.map((a) => [a.id, Number(a.score) || 0]));
   // Question facts prefer each attempt's release snapshot (immutable key,
   // difficulty, text); legacy attempts fall back to the live rows.
   const facts = new Map();
@@ -295,25 +296,54 @@ router.get('/exam/:examId/item-analysis', (req, res) => {
   const bucket = (qid) => {
     if (!agg.has(qid)) {
       const f = facts.get(qid) || { question_id: qid, question_text: '(missing)', difficulty: null, correct_option: null };
-      agg.set(qid, { ...f, served: 0, correct: 0, skipped: 0, opt_a: 0, opt_b: 0, opt_c: 0, opt_d: 0 });
+      agg.set(qid, { ...f, served: 0, correct: 0, skipped: 0, opt_a: 0, opt_b: 0, opt_c: 0, opt_d: 0, pairs: [] });
     }
     return agg.get(qid);
   };
   for (const r of answerRows) {
     const b = bucket(r.question_id);
     b.served++;
-    if (r.selected_option === b.correct_option) b.correct++;
+    const isCorrect = r.selected_option === b.correct_option;
+    if (isCorrect) b.correct++;
     if (!r.selected_option) b.skipped++;
     if (r.selected_option === 'A') b.opt_a++;
     if (r.selected_option === 'B') b.opt_b++;
     if (r.selected_option === 'C') b.opt_c++;
     if (r.selected_option === 'D') b.opt_d++;
+    // Item score (1 = correct, 0 = not) against the attempt's total score,
+    // used for the point-biserial discrimination index.
+    const total = attemptScores.get(r.attempt_id);
+    if (total !== undefined) b.pairs.push([isCorrect ? 1 : 0, total]);
   }
-  const items = [...agg.values()].map((r) => {
+  // Pearson correlation between item score and total score. Returns null when
+  // the sample is too small or either value has no variance (for example, a
+  // question every student got right).
+  const discriminationIndex = (pairs) => {
+    const n = pairs.length;
+    if (n < 5) return null;
+    let sx = 0; let sy = 0; let sxx = 0; let syy = 0; let sxy = 0;
+    for (const [x, y] of pairs) {
+      sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+    }
+    const denom = Math.sqrt((n * sxx - sx * sx) * (n * syy - sy * sy));
+    if (!denom) return null;
+    return Math.round(((n * sxy - sx * sy) / denom) * 100) / 100;
+  };
+  const discriminationLabel = (idx) => {
+    if (idx === null) return null;
+    if (idx >= 0.4) return 'very_good';
+    if (idx >= 0.3) return 'good';
+    if (idx >= 0.2) return 'fair';
+    return 'poor';
+  };
+  const items = [...agg.values()].map(({ pairs, ...r }) => {
     const facility = r.served ? Math.round((r.correct / r.served) * 1000) / 10 : 0;
+    const discrimination = discriminationIndex(pairs);
     return {
       ...r,
       facility_percent: facility,
+      discrimination,
+      discrimination_label: discriminationLabel(discrimination),
       flag: r.served >= 5 && facility < 20 ? 'very_hard_or_wrong_key'
         : r.served >= 5 && facility > 95 ? 'very_easy' : null,
     };

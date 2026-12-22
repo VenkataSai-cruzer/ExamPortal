@@ -21,8 +21,8 @@ export default function ConfirmDialog({
 }: ConfirmDialogProps) {
   return (
     <Modal open={open} onClose={onCancel} title={title} size="sm">
-      <p className="text-sm text-slate-600 mb-6">{message}</p>
-      <div className="flex justify-end gap-3">
+      <p className="text-sm text-slate-600 mb-4">{message}</p>
+      <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
         <button className="btn-ghost" onClick={onCancel}>
           Cancel
         </button>

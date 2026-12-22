@@ -274,7 +274,7 @@ export default function Questions() {
   };
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="page-section">
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Question Bank</h1>
@@ -287,15 +287,15 @@ export default function Questions() {
             </button>
           )}
           <button className="btn-secondary" onClick={() => { setImportOpen(true); setImportResult(null); }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5M12 15V3" /></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5M12 15V3" /></svg>
             Import
           </button>
           <button className="btn-secondary" onClick={openGenerate}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2a10 10 0 1 0 10 10" /><path d="M12 6v6l4 2" /><path d="M22 2l-4 4 4 4" /></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10" /><path d="M12 6v6l4 2" /><path d="M22 2l-4 4 4 4" /></svg>
             Generate
           </button>
           <button className="btn-primary" onClick={openAdd}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14" /></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             Add Question
           </button>
         </div>
@@ -356,7 +356,7 @@ export default function Questions() {
                     <td className="text-right">
                       <div className="flex justify-end gap-1">
                         <button className="btn-ghost btn-sm" onClick={() => openEdit(q)}>Edit</button>
-                        <button className="btn-ghost btn-sm text-red-600" onClick={() => setDeleteTarget(q)}>Delete</button>
+                        <button className="btn-ghost btn-sm text-danger-700" onClick={() => setDeleteTarget(q)}>Delete</button>
                       </div>
                     </td>
                   </tr>
@@ -415,7 +415,7 @@ export default function Questions() {
               </select>
             </div>
           </div>
-          {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+          {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" className="btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>
             <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
@@ -433,10 +433,10 @@ export default function Questions() {
           </p>
           <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" className="input" />
           {importResult && (
-            <div className="text-sm bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg px-3 py-2">
+            <div className="text-sm bg-success-50 border border-success-500/30 text-success-700 rounded-lg px-3 py-2">
               Imported {importResult.created} question(s).
               {importResult.errors.length > 0 && (
-                <div className="mt-1 text-amber-700">{importResult.errors.length} row(s) skipped: {importResult.errors.slice(0, 3).join('; ')}</div>
+                <div className="mt-1 text-warning-700">{importResult.errors.length} row(s) skipped: {importResult.errors.slice(0, 3).join('; ')}</div>
               )}
             </div>
           )}
@@ -462,7 +462,7 @@ export default function Questions() {
                 <div className="font-medium text-sm">OpenAI MCQ Generation</div>
                 <div className="text-xs text-slate-500 mt-1">Online — requires OpenAI API key</div>
                 {genStatus && !genStatus.openai.available && (
-                  <div className="text-xs text-amber-600 mt-1">{genStatus.openai.reason}</div>
+                  <div className="text-xs text-warning-700 mt-1">{genStatus.openai.reason}</div>
                 )}
               </button>
               <button
@@ -475,7 +475,7 @@ export default function Questions() {
               </button>
             </div>
             {genMode === 'openai' && genStatus && !genStatus.openai.available && (
-              <div className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2">
+              <div className="text-sm text-warning-700 bg-warning-50 border border-warning-500/30 rounded-lg px-3 py-2 mt-2">
                 OpenAI generation is unavailable because no valid OpenAI API key is configured. Switch to Offline Cloze Generation to generate questions without an API key.
               </div>
             )}
@@ -507,7 +507,7 @@ export default function Questions() {
               </button>
             </div>
             {pdfInfo && (
-              <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mt-2">
+              <div className="text-xs text-success-700 bg-success-50 border border-success-500/30 rounded-lg px-3 py-2 mt-2">
                 Extracted {pdfInfo.characters} characters from {pdfInfo.pages} page(s) of "{pdfInfo.filename}". Review and edit the text below before generating.
               </div>
             )}
@@ -539,7 +539,7 @@ export default function Questions() {
             </div>
           </div>
 
-          {genError && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{genError}</div>}
+          {genError && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{genError}</div>}
 
           <div className="flex justify-end gap-3">
             <button type="button" className="btn-ghost" onClick={() => setGenOpen(false)}>Close</button>
@@ -565,7 +565,7 @@ export default function Questions() {
                 <div key={idx} className="border border-slate-200 rounded-lg p-3 space-y-2 bg-slate-50">
                   <div className="flex justify-between items-start">
                     <span className="text-xs text-slate-400 font-mono">Q{idx + 1} ({q._source === 'cloze' ? 'Cloze' : 'OpenAI'})</span>
-                    <button className="text-xs text-red-600 hover:underline" onClick={() => removeGenQuestion(idx)}>Remove</button>
+                    <button className="text-xs text-danger-700 hover:underline" onClick={() => removeGenQuestion(idx)}>Remove</button>
                   </div>
                   <textarea
                     className="input text-sm"

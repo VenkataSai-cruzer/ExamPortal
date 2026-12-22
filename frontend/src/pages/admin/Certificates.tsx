@@ -126,7 +126,7 @@ export default function Certificates() {
   };
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="page-section">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Certificates</h1>
@@ -139,7 +139,7 @@ export default function Certificates() {
         </div>
       </div>
 
-      <div className="card p-5 flex flex-wrap items-center gap-3">
+      <div className="card p-3 flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" checked={regenerate} onChange={(e) => setRegenerate(e.target.checked)} className="rounded border-slate-300" />
           Regenerate existing
@@ -190,7 +190,7 @@ export default function Certificates() {
                         )}
                         <button className="btn-ghost btn-sm" onClick={() => handleReissue(c)}>Reissue</button>
                         {c.status === 'issued' && (
-                          <button className="btn-ghost btn-sm text-red-600" onClick={() => setRevokeTarget(c)}>Revoke</button>
+                          <button className="btn-ghost btn-sm text-danger-700" onClick={() => setRevokeTarget(c)}>Revoke</button>
                         )}
                       </div>
                     </td>
@@ -210,7 +210,7 @@ export default function Certificates() {
         onCancel={() => { setRevokeTarget(null); setRevokeReason(''); }}
       />
       {revokeTarget && (
-        <div className="card p-4 max-w-md">
+        <div className="card p-3 max-w-md">
           <label className="label">Revocation reason</label>
           <input className="input" value={revokeReason} onChange={(e) => setRevokeReason(e.target.value)} placeholder="Revoked by staff" />
         </div>

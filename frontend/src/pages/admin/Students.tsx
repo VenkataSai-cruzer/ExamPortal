@@ -101,7 +101,7 @@ export default function Students() {
   };
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="page-section">
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Students</h1>
@@ -109,11 +109,11 @@ export default function Students() {
         </div>
         <div className="flex gap-2">
           <button className="btn-secondary" onClick={() => navigate('/admin/students/import')}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5M12 15V3" /></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5M12 15V3" /></svg>
             Import
           </button>
           <button className="btn-primary" onClick={openAdd}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14" /></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             Add Student
           </button>
         </div>
@@ -153,7 +153,7 @@ export default function Students() {
                     <td className="text-right">
                       <div className="flex justify-end gap-1">
                         <button className="btn-ghost btn-sm" onClick={() => openEdit(s)}>Edit</button>
-                        <button className="btn-ghost btn-sm text-red-600" onClick={() => setDeleteTarget(s)}>Delete</button>
+                        <button className="btn-ghost btn-sm text-danger-700" onClick={() => setDeleteTarget(s)}>Delete</button>
                       </div>
                     </td>
                   </tr>
@@ -165,7 +165,7 @@ export default function Students() {
 
       {/* Add/Edit modal */}
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit Student' : 'Add Student'}>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3">
           <div>
             <label className="label">Admission Number</label>
             <input className="input" value={form.admission_number} onChange={(e) => setForm({ ...form, admission_number: e.target.value })} required />
@@ -193,7 +193,7 @@ export default function Students() {
               ))}
             </select>
           </div>
-          {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+          {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" className="btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>
             <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>

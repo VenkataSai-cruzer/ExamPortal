@@ -7,7 +7,7 @@
 | 3 Windows service / Admin launcher | Partial | Scripts hardened (ONSTART/ONLOGON, watchdog run mode, cwd/env); needs Windows host validation |
 | 4 Integrated exam creation wizard | Complete | ExamCreationWizard.tsx + Exams.tsx wiring; backend marks/negative marking; grading updated |
 | 5 Remove browser Student Portal | Complete | App.tsx/RoleSelect.tsx/client.ts; backend exam-session requires device binding; access-separation test 11/11 |
-| 6 Workflow audit | Partial | Pending manual end-to-end |
+| 6 Workflow audit | Partial | Code checks pass (full test suite, builds, 120-seat simulation); pending manual end-to-end in the lab |
 | 7 Centralized exam operations | Partial | Backend commands implemented |
 | 8 Regression tests | Complete | security.test.js 9/9; wizard-scenarios 20/20; builds pass |
 | 9 GitHub security prep | Partial | .gitignore updated; secrets excluded |

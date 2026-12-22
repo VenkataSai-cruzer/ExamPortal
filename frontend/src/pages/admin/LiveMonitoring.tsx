@@ -211,7 +211,7 @@ export default function LiveMonitoring() {
   }
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="page-section">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Live Monitoring</h1>
@@ -237,11 +237,11 @@ export default function LiveMonitoring() {
         </div>
       </div>
 
-      {error && <div className="card p-4 text-amber-700 bg-amber-50">{error}</div>}
+      {error && <div className="card p-3 text-warning-700 bg-warning-50 border-warning-500/30">{error}</div>}
 
       {summary && summary.total > 0 && summary.in_progress === 0 && summary.submitted >= summary.total && examId !== null && (
-        <div className="card p-4 flex flex-wrap items-center justify-between gap-3 bg-emerald-50 border-emerald-200">
-          <div className="text-emerald-800 font-medium">
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 bg-success-50 border-success-500/30">
+          <div className="text-success-700 font-medium">
             Everyone has submitted. End the exam to close kiosk mode on all systems.
           </div>
           <button
@@ -259,23 +259,23 @@ export default function LiveMonitoring() {
       )}
 
       {summary && (
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 animate-slide-in-up">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           {[
-            { label: 'Writing now', value: summary.in_progress, accent: 'card-accent-green', dot: 'status-dot-green' },
-            { label: 'Submitted', value: summary.submitted, accent: 'card-accent-blue', dot: 'status-dot-blue' },
-            { label: 'Total', value: summary.total, accent: 'card-accent-blue', dot: 'status-dot-blue' },
-            { label: 'Flagged (tab switch)', value: summary.flagged, accent: 'card-accent-amber', dot: 'status-dot-amber' },
-            { label: 'No signal', value: summary.stale, accent: 'card-accent-amber', dot: 'status-dot-amber' },
+            { label: 'Writing now', value: summary.in_progress, dot: 'status-dot-green' },
+            { label: 'Submitted', value: summary.submitted, dot: 'status-dot-blue' },
+            { label: 'Total', value: summary.total, dot: 'status-dot-blue' },
+            { label: 'Flagged (tab switch)', value: summary.flagged, dot: 'status-dot-amber' },
+            { label: 'No signal', value: summary.stale, dot: 'status-dot-amber' },
           ].map((c) => (
-            <div key={c.label} className={`stat-card ${c.accent}`}>
+            <div key={c.label} className="card p-3">
               <div className="flex items-center gap-2"><span className={c.dot} aria-hidden="true" /><span className="stat-label">{c.label}</span></div>
-              <div className="stat-value mt-1.5">{c.value}</div>
+              <div className="stat-value mt-1">{c.value}</div>
             </div>
           ))}
         </div>
       )}
 
-      <div className="grid lg:grid-cols-3 gap-5 items-start">
+      <div className="grid lg:grid-cols-3 gap-3 items-start">
         {/* Student grid — one card per seat, colour-coded by state.
             Colour is never the only signal: every state also has a text label. */}
         <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -305,7 +305,7 @@ export default function LiveMonitoring() {
                   <div>{s.answered_count}/{s.total_questions ?? '—'} answered{s.flagged_count > 0 ? ` · ${s.flagged_count} marked` : ''}</div>
                   {snapshot?.exam?.adaptive && <div className="capitalize">Level: {s.current_difficulty || '—'}</div>}
                   <div className="font-mono">{submitted ? '—' : formatTime(s.remaining_seconds)} left</div>
-                  <div className={s.tab_switch_count > 0 ? 'text-amber-700 font-medium' : 'text-slate-400'}>
+                  <div className={s.tab_switch_count > 0 ? 'text-warning-700 font-medium' : 'text-slate-400'}>
                     {s.tab_switch_count > 0 ? `${s.tab_switch_count} tab switch${s.tab_switch_count > 1 ? 'es' : ''}` : 'No flags'}
                   </div>
                 </div>
@@ -324,23 +324,23 @@ export default function LiveMonitoring() {
           )}
         </div>
 
-        <div className="card p-4">
-          <h2 className="font-semibold mb-3">Live feed</h2>
-          <ul className="space-y-3 text-sm">
+        <div className="card p-2">
+          <h2 className="font-semibold px-2 pt-2 pb-2">Live feed</h2>
+          <ul className="divide-y divide-slate-100 border-t border-slate-100 text-sm">
             {(snapshot?.events || []).slice(0, 30).map((e) => (
-              <li key={e.id} className={e.type === 'tab_switch' || e.type.startsWith('cctv_') ? 'text-amber-700' : 'text-slate-600'}>
+              <li key={e.id} className={`px-2 py-2.5 ${e.type === 'tab_switch' || e.type.startsWith('cctv_') ? 'text-warning-700' : 'text-slate-600'}`}>
                 <span className="font-medium">
                   {[e.surname, e.first_name].filter(Boolean).join(' ') || e.admission_number || 'Student'}
                 </span>{' '}
                 — {EVENT_LABELS[e.type] || e.type}
-                <div className="text-slate-400 text-xs">{e.created_at}</div>
+                <div className="text-slate-500 text-xs mt-1">{e.created_at}</div>
               </li>
             ))}
             {snapshot && snapshot.events.length === 0 && (
-              <li className="text-slate-400">Events will appear here as students start, submit or leave the exam window.</li>
+              <li className="px-2 py-3 text-slate-400">Events will appear here as students start, submit or leave the exam window.</li>
             )}
           </ul>
-          <p className="text-slate-400 text-xs mt-4">
+          <p className="text-slate-500 text-xs px-2 py-3">
             Flags are evidence for you to review, not proof of cheating. Talk to the student before acting on them.
           </p>
         </div>

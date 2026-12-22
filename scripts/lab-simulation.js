@@ -79,10 +79,10 @@ async function main() {
   const students = [];
   for (let i = 0; i < N; i++) {
     const admission = `SIM${stamp}${String(i + 1).padStart(3, '0')}`.toUpperCase();
-    const created = await api('POST', '/api/students', {
+    await api('POST', '/api/students', {
       admission_number: admission, surname: 'Sim', first_name: `Student${i + 1}`, class_id: classId,
     }, admin);
-    students.push({ admission, tempPassword: created.temporaryPassword });
+    students.push({ admission });
   }
   const allStudents = (await api('GET', '/api/students', null, admin)).students;
   for (const s of students) s.id = allStudents.find((x) => x.admission_number === s.admission).id;
@@ -122,7 +122,7 @@ async function main() {
   const tokenByStudent = {};
   for (const r of kioskStart.results) tokenByStudent[r.studentId || r.student_id] = r.assignmentToken;
 
-  // Concurrent: every student logs in, changes password, starts, answers
+  // Concurrent: every student logs in with the kiosk assignment token, starts, answers
   const examPhaseStart = Date.now();
   const sessions = [];
   const BATCH = 15;
@@ -130,12 +130,7 @@ async function main() {
     const batch = students.slice(i, i + BATCH);
     sessions.push(...await Promise.all(batch.map(async (s) => {
     const assignmentToken = tokenByStudent[s.id];
-    const first = await api('POST', '/api/auth/student/login',
-      { admissionNumber: s.admission, password: s.tempPassword, assignmentToken });
-    await api('POST', '/api/auth/student/change-password',
-      { currentPassword: s.tempPassword, newPassword: 'student-pass-123' }, first.token);
-    const login = await api('POST', '/api/auth/student/login',
-      { admissionNumber: s.admission, password: 'student-pass-123', assignmentToken });
+    const login = await api('POST', '/api/auth/student/login', { assignmentToken });
     const start = await api('POST', `/api/exam-session/${exam.id}/start`, {}, login.token);
     return { ...s, token: login.token, attemptId: start.attemptId, questions: start.questions, assignmentToken };
     })));
@@ -157,7 +152,7 @@ async function main() {
   // Crash-resume: student 1 "restarts" — re-login + start must resume
   const crashed = sessions[0];
   const relogin = await api('POST', '/api/auth/student/login',
-    { admissionNumber: crashed.admission, password: 'student-pass-123', assignmentToken: crashed.assignmentToken });
+    { assignmentToken: crashed.assignmentToken });
   const resumed = await api('POST', `/api/exam-session/${exam.id}/start`, {}, relogin.token);
   check('crash-resume returns same attempt', resumed.attemptId === crashed.attemptId);
   const answeredAfterResume = (resumed.questions || []).filter((q) => q.selectedOption || q.selected_option).length;

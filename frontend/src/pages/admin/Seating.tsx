@@ -251,18 +251,18 @@ export default function Seating() {
 
   const publishedExams = exams.filter((e) => e.is_published);
 
-  if (loading) return <div className="space-y-5"><SkeletonRows rows={6} /></div>;
+  if (loading) return <SkeletonRows rows={6} />;
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="page-section">
       <div>
         <h1 className="page-title">Seating Management</h1>
         <p className="page-subtitle">Assign approved kiosk devices to students and start a locked exam seating plan.</p>
       </div>
 
-      {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+      {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
 
-      <div className="card p-5 space-y-4">
+      <div className="card p-2 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
             <label className="label">Published Exam</label>
@@ -291,8 +291,8 @@ export default function Seating() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="border border-slate-200 rounded-lg p-3">
+        <div className="border-t border-slate-100 pt-3 grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div className="p-1">
             <h3 className="font-medium text-slate-800 mb-2">Eligible Students ({selectedStudents.length} selected)</h3>
             {students.length === 0 ? (
               <p className="text-sm text-slate-400">No students found for this class.</p>
@@ -312,7 +312,7 @@ export default function Seating() {
             )}
           </div>
 
-          <div className="border border-slate-200 rounded-lg p-3">
+          <div className="p-1">
             <h3 className="font-medium text-slate-800 mb-2">Approved Active Devices ({mode === 'random' ? `${selectedDevices.length} selected` : `${approvedDevices.length} available`})</h3>
             {approvedDevices.length === 0 ? (
               <p className="text-sm text-slate-400">No approved and active devices.</p>
@@ -336,7 +336,7 @@ export default function Seating() {
         </div>
 
         {mode === 'normal' && selectedStudents.length > 0 && (
-          <div className="border border-slate-200 rounded-lg p-3">
+          <div className="border-t border-slate-100 pt-3 p-1">
             <h3 className="font-medium text-slate-800 mb-2">Manual Device Assignment</h3>
             <div className="space-y-2">
               {selectedStudents.map((sid) => {
@@ -374,7 +374,7 @@ export default function Seating() {
       </div>
 
       {activePlan && (
-        <div className="card p-5 space-y-3">
+        <div className="card p-2 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="font-semibold text-slate-900">Seating Plan #{activePlan.id}</h3>
@@ -427,7 +427,7 @@ export default function Seating() {
             <div className="space-y-1">
               <h4 className="font-medium text-slate-800">Kiosk Start Results</h4>
               {startResults.map((r, i) => (
-                <div key={i} className={`text-sm rounded px-3 py-2 ${r.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                <div key={i} className={`text-sm rounded-lg px-3 py-2 ${r.status === 'sent' ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'}`}>
                   Device {r.deviceId?.slice(0, 12)}… · Student {r.studentId} · {r.status}
                   {r.reason ? ` · ${r.reason}` : ''}
                 </div>
@@ -465,7 +465,7 @@ export default function Seating() {
                     <div className="flex justify-end gap-2">
                       <button className="btn-ghost btn-sm" onClick={() => viewPlan(p)}>View</button>
                       {p.status === 'draft' && (
-                        <button className="btn-ghost btn-sm text-red-600" onClick={() => deletePlan(p.id)}>Delete</button>
+                        <button className="btn-ghost btn-sm text-danger-700" onClick={() => deletePlan(p.id)}>Delete</button>
                       )}
                     </div>
                   </td>

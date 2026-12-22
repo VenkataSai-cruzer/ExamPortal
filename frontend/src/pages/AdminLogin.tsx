@@ -33,7 +33,7 @@ export default function AdminLogin() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-sm animate-fade-in">
+      <div className="w-full max-w-sm">
         <Link to="/" className="flex items-center gap-2 justify-center mb-8 text-slate-500 hover:text-slate-700 text-sm">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
           Back

@@ -170,7 +170,7 @@ export default function Kiosks() {
   };
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="page-section">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Kiosk Management</h1>
@@ -184,7 +184,7 @@ export default function Kiosks() {
 
       <div className="flex gap-2">
         {(['devices','releases','deployments'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium ${tab === t ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700'}`}>
+          <button key={t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ease-out ${tab === t ? 'bg-brand-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
             {t.charAt(0).toUpperCase() + t.slice(1)}
           </button>
         ))}
@@ -233,7 +233,7 @@ export default function Kiosks() {
                           {!d.approved && <button className="btn-primary btn-sm" onClick={() => approveDevice(d)}>Approve</button>}
                           <button className="btn-ghost btn-sm" onClick={() => setLabel(d)}>Label</button>
                           <button className="btn-ghost btn-sm" onClick={() => toggleActive(d)}>{d.is_active ? 'Deactivate' : 'Activate'}</button>
-                          <button className="btn-ghost btn-sm text-red-600" onClick={() => deleteDevice(d)}>Delete</button>
+                          <button className="btn-ghost btn-sm text-danger-700" onClick={() => deleteDevice(d)}>Delete</button>
                         </div>
                       </td>
                     </tr>
@@ -270,7 +270,7 @@ export default function Kiosks() {
                       <td className="text-right">
                         <div className="flex justify-end gap-2">
                           <button className="btn-secondary btn-sm" onClick={() => approveRelease(r, !r.is_approved)}>{r.is_approved ? 'Unapprove' : 'Approve'}</button>
-                          <button className="btn-ghost btn-sm text-red-600" onClick={() => deleteRelease(r)}>Delete</button>
+                          <button className="btn-ghost btn-sm text-danger-700" onClick={() => deleteRelease(r)}>Delete</button>
                         </div>
                       </td>
                     </tr>
@@ -321,7 +321,7 @@ export default function Kiosks() {
       )}
 
       <Modal open={releaseModal} onClose={() => setReleaseModal(false)} title="Upload Kiosk Release">
-        <form onSubmit={uploadRelease} className="space-y-4">
+        <form onSubmit={uploadRelease} className="space-y-3">
           <div>
             <label className="label">Version</label>
             <input className="input" value={relForm.version} onChange={(e) => setRelForm({ ...relForm, version: e.target.value })} required placeholder="1.2.0" />
@@ -342,7 +342,7 @@ export default function Kiosks() {
       </Modal>
 
       <Modal open={deployModal} onClose={() => setDeployModal(false)} title="Record Deployment">
-        <form onSubmit={createDeployment} className="space-y-4">
+        <form onSubmit={createDeployment} className="space-y-3">
           <div>
             <label className="label">Version</label>
             <input className="input" value={depForm.version} onChange={(e) => setDepForm({ ...depForm, version: e.target.value })} required />

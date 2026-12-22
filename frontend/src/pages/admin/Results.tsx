@@ -30,6 +30,23 @@ interface Stats {
   failCount: number;
 }
 
+interface ItemAnalysisRow {
+  question_id: number;
+  question_text: string;
+  difficulty: string | null;
+  served: number;
+  correct: number;
+  skipped: number;
+  facility_percent: number;
+  discrimination: number | null;
+  discrimination_label: string | null;
+  flag: string | null;
+  opt_a: number;
+  opt_b: number;
+  opt_c: number;
+  opt_d: number;
+}
+
 export default function Results() {
   const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -43,6 +60,9 @@ export default function Results() {
   const [reviewAttemptId, setReviewAttemptId] = useState<number | null>(null);
   const [reviewData, setReviewData] = useState<any>(null);
   const [reviewLoading, setReviewLoading] = useState(false);
+  const [tab, setTab] = useState<'results' | 'analysis'>('results');
+  const [analysis, setAnalysis] = useState<ItemAnalysisRow[]>([]);
+  const [analysisLoading, setAnalysisLoading] = useState(false);
 
   useEffect(() => {
     api.get('/exams').then((res) => {
@@ -77,6 +97,17 @@ export default function Results() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewAttemptId]);
 
+  useEffect(() => {
+    if (!examId || tab !== 'analysis') return;
+    setAnalysisLoading(true);
+    api
+      .get(`/results/exam/${examId}/item-analysis`)
+      .then((res) => setAnalysis(res.data.items))
+      .catch((err) => showToast(apiErrorMessage(err), 'error'))
+      .finally(() => setAnalysisLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [examId, tab]);
+
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
@@ -94,7 +125,7 @@ export default function Results() {
   };
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="page-section">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Results</h1>
@@ -108,14 +139,14 @@ export default function Results() {
       </div>
 
       {stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 animate-slide-in-up">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
-            { label: 'Attempts', value: stats.totalAttempts, accent: 'card-accent-blue' },
-            { label: 'Average', value: `${stats.average}%`, accent: 'card-accent-blue' },
-            { label: 'Highest', value: `${stats.highest}%`, accent: 'card-accent-green' },
-            { label: 'Pass / Fail', value: `${stats.passCount} / ${stats.failCount}`, accent: stats.failCount > 0 ? 'card-accent-amber' : 'card-accent-green' },
+            { label: 'Attempts', value: stats.totalAttempts },
+            { label: 'Average', value: `${stats.average}%` },
+            { label: 'Highest', value: `${stats.highest}%` },
+            { label: 'Pass / Fail', value: `${stats.passCount} / ${stats.failCount}` },
           ].map((s) => (
-            <div key={s.label} className={`stat-card ${s.accent}`}>
+            <div key={s.label} className="card p-3">
               <div className="stat-label">{s.label}</div>
               <div className="stat-value mt-1">{s.value}</div>
             </div>
@@ -128,7 +159,78 @@ export default function Results() {
         <button className="btn-secondary btn-sm" onClick={() => exportFile('pdf')} disabled={!examId}>Export / Print PDF</button>
       </div>
 
-      <div className="table-container">
+      <div className="flex gap-1 border-b border-slate-200" role="tablist" aria-label="Results views">
+        {([['results', 'Results'], ['analysis', 'Item Analysis']] as const).map(([key, label]) => (
+          <button
+            key={key}
+            role="tab"
+            aria-selected={tab === key}
+            className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors duration-150 ease-out ${tab === key ? 'border-brand-700 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+            onClick={() => setTab(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'analysis' ? (
+        <div className="table-container">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Question</th>
+                <th className="text-center">Served</th>
+                <th className="text-center">Correct</th>
+                <th className="text-center">Facility</th>
+                <th className="text-center">Discrimination</th>
+                <th className="text-center">A / B / C / D</th>
+                <th>Flag</th>
+              </tr>
+            </thead>
+            <tbody>
+              {analysisLoading ? (
+                <tr><td colSpan={8} className="py-10 text-center text-slate-400">Loading…</td></tr>
+              ) : analysis.length === 0 ? (
+                <tr><td colSpan={8} className="py-10 text-center text-slate-400">No submitted attempts for this exam yet.</td></tr>
+              ) : (
+                analysis.map((item, idx) => (
+                  <tr key={item.question_id}>
+                    <td className="text-slate-500">{idx + 1}</td>
+                    <td className="text-slate-800 max-w-md truncate" title={item.question_text}>{item.question_text}</td>
+                    <td className="text-center">{item.served}</td>
+                    <td className="text-center">{item.correct}</td>
+                    <td className="text-center">{item.facility_percent}%</td>
+                    <td className="text-center">
+                      {item.discrimination === null ? (
+                        <span className="text-slate-400">—</span>
+                      ) : (
+                        <span title={item.discrimination_label || ''}>
+                          {item.discrimination} <span className="text-xs text-slate-400">({item.discrimination_label?.replace('_', ' ')})</span>
+                        </span>
+                      )}
+                    </td>
+                    <td className="text-center text-xs text-slate-500">{item.opt_a} / {item.opt_b} / {item.opt_c} / {item.opt_d}</td>
+                    <td>
+                      {item.flag ? (
+                        <span className={item.flag === 'very_easy' ? 'badge-neutral' : 'badge-warning'}>
+                          {item.flag === 'very_easy' ? 'Very easy' : 'Very hard / check key'}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+          <p className="px-4 py-3 text-xs text-slate-500">
+            Facility is the percent of students who answered correctly. Discrimination (point-biserial) compares each question with the total score: 0.4+ is very good, 0.3–0.39 good, 0.2–0.29 fair, below 0.2 poor. It needs at least 5 submitted attempts.
+          </p>
+        </div>
+      ) : (
+        <div className="table-container">
         <table className="table">
           <thead>
             <tr>
@@ -165,14 +267,15 @@ export default function Results() {
                     <td className="text-slate-400 text-xs">{r.submitted_at}</td>
                     <td className="text-right space-x-1">
                       <button className="btn-ghost btn-sm" onClick={() => setReviewAttemptId(r.id)}>Review</button>
-                      <button className="btn-ghost btn-sm text-red-600" onClick={() => setDeleteTarget(r)}>Reset</button>
+                      <button className="btn-ghost btn-sm text-danger-700" onClick={() => setDeleteTarget(r)}>Reset</button>
                     </td>
                   </tr>
                 ))
               )}
           </tbody>
         </table>
-      </div>
+        </div>
+      )}
 
       {absentees.length > 0 && (
         <div className="card p-5">
@@ -207,7 +310,7 @@ export default function Results() {
               <div><div className="text-slate-400 text-xs">Status</div><div className="font-medium">{reviewData.attempt.status}</div></div>
             </div>
             <div className="text-xs text-slate-500">Started: {reviewData.attempt.started_at} · Submitted: {reviewData.attempt.submitted_at}</div>
-            {reviewData.attempt.negative_marking && <div className="text-xs text-amber-600">Negative marking enabled</div>}
+            {reviewData.attempt.negative_marking && <div className="text-xs text-warning-700">Negative marking enabled</div>}
             <div className="space-y-3">
               {reviewData.questions.map((q: any, idx: number) => (
                 <div key={q.question_id} className="border border-slate-200 rounded-lg p-3">
@@ -217,8 +320,10 @@ export default function Results() {
                   </div>
                   <div className="grid grid-cols-2 gap-1 text-xs mb-2">
                     {(['A', 'B', 'C', 'D'] as const).map((k) => (
-                      <div key={k} className={`${q.student_answer === k ? 'font-semibold text-brand-700' : 'text-slate-600'} ${q.correct_option === k ? 'text-emerald-600' : ''}`}>
-                        {k}. {q.options[k]}{q.correct_option === k ? ' ✓' : ''}
+                      <div key={k} className={`${q.student_answer === k ? 'font-semibold text-brand-700' : 'text-slate-600'} ${q.correct_option === k ? 'text-success-700' : ''}`}>
+                        {k}. {q.options[k]}{q.correct_option === k ? (
+                          <svg className="inline ml-1 align-[-2px]" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                        ) : ''}
                       </div>
                     ))}
                   </div>

@@ -16,9 +16,13 @@ Centralized, LAN-based Computer-Based Testing system. Admin web portal + Electro
 - Device command ack status mapping + pending command re-delivery on re-identify (backend/src/server.js).
 
 ## Pending
-- Windows host validation of service/agent commands (no Windows host available here).
-- Frontend production builds not yet re-run after reorganization (run npm run build and build:student).
-- Legacy report consolidation done; per-milestone in-place doc updates going forward.
+- Windows host validation of service/agent commands (needs a real Windows machine).
+- Manual end-to-end exam flow check in the lab (Milestone 6).
+- Rotate dev release key before production; confirm no secrets in git history before publishing.
+- Product-audit open items: signed installers (Authenticode + pinned update key), independent security audit/pen test, Windows Assigned Access deployment, backup-restore drill, structured logging/status page, setup wizard, extra-time accommodations in kiosk, WCAG audit, screenshots/video in README, i18n.
+- Frontend production builds re-run and pass (`npm run build`, `npm run build:student`, student bundle check).
+- Load test: `STUDENTS=120 node scripts/lab-simulation.js` passed against a local HTTPS server (20.6 s, p50 123 ms, p95 212 ms). Re-run on lab hardware.
+- Item analysis now includes a discrimination index and a Results page tab.
 
 ## Known limitations
 - No adaptive questioning, no real-time violation alerts, no projector mode, no AI webcam surveillance (by design).

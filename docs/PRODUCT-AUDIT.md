@@ -37,7 +37,9 @@ product. Written so gaps are visible rather than hidden.
   OS-level lockdown beneath the kiosk.
 
 ### Reliability & operations
-- **Load testing** at 2× expected seats and a documented capacity number.
+- ~~Load testing~~ ✅ `scripts/lab-simulation.js`: 120 seats (2× default
+  60) against a local server passed every check in 20.6 s, p50 123 ms,
+  p95 212 ms. Run it again on the real lab hardware before exam day.
 - ~~Dry-run / practice exam~~ ✅ practice flag (no certificates).
   Seat preflight checklist still open.
 - Tested **backup-restore drill** and update freeze/rollback runbook.
@@ -50,7 +52,8 @@ product. Written so gaps are visible rather than hidden.
   extra-time accommodations inside the kiosk (WCAG audit not yet done).
 - ~~Item analysis + regrade~~ ✅ facility % per question with wrong-key
   flags; answer-key correction regrades all attempts (admin, reason,
-  audit-logged). Discrimination index still open.
+  audit-logged). Point-biserial discrimination index and an Item Analysis
+  tab on the Results page.
 - ~~Teacher controls~~ ✅ warn / extend time / force-submit in Live
   Monitoring, mandatory reasons, delivered to the student screen.
 - First-run **setup wizard** (school profile, first class, first exam)

@@ -59,9 +59,9 @@ export default function CommandPalette() {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-slate-900/50 backdrop-blur-sm px-4 pt-[12vh]"
+    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-slate-900/50 px-4 pt-[12vh] animate-modal-backdrop"
       onClick={() => setOpen(false)} role="dialog" aria-modal="true" aria-label="Quick navigation">
-      <div className="w-full max-w-lg bg-white rounded-2xl shadow-card-xl overflow-hidden animate-modal-content"
+      <div className="w-full max-w-lg bg-white rounded-3xl shadow-card-xl overflow-hidden animate-modal-content"
         onClick={(e) => e.stopPropagation()}>
         <input
           ref={inputRef}
@@ -73,16 +73,16 @@ export default function CommandPalette() {
             if (e.key === 'Enter' && filtered[index]) choose(filtered[index].to);
           }}
           placeholder="Jump to… (type to filter)"
-          className="w-full px-5 py-4 text-sm outline-none border-b border-slate-100"
+          className="w-full px-4 py-3.5 text-sm outline-none border-b border-slate-100"
           aria-label="Search sections"
         />
-        <ul className="max-h-80 overflow-y-auto py-2">
+        <ul className="max-h-80 overflow-y-auto p-2 space-y-0.5">
           {filtered.map((item, i) => (
             <li key={item.to}>
               <button
                 onClick={() => choose(item.to)}
                 onMouseEnter={() => setIndex(i)}
-                className={`w-full flex items-center justify-between px-5 py-2.5 text-left text-sm ${
+                className={`w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition-colors duration-150 ease-out ${
                   i === index ? 'bg-brand-50 text-brand-700' : 'text-slate-700'
                 }`}
               >
@@ -92,10 +92,10 @@ export default function CommandPalette() {
             </li>
           ))}
           {filtered.length === 0 && (
-            <li className="px-5 py-4 text-sm text-slate-400">No matching section.</li>
+            <li className="px-3 py-4 text-sm text-slate-400">No matching section.</li>
           )}
         </ul>
-        <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-400 flex gap-4">
+        <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-400 flex gap-4">
           <span>↑↓ navigate</span><span>Enter open</span><span>Esc close</span>
         </div>
       </div>

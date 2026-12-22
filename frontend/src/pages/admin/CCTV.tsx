@@ -152,7 +152,7 @@ export default function CCTV() {
   const halls = Array.from(new Set(cameras.map((c) => c.hall || 'Unassigned')));
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="page-section">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">CCTV Monitoring</h1>
@@ -161,7 +161,7 @@ export default function CCTV() {
         <button className="btn-primary" onClick={openAdd}>Add Camera</button>
       </div>
 
-      <div className="card p-4">
+      <div className="card p-2">
         <div className="flex items-center justify-between mb-2">
           <div className="font-semibold text-slate-900">AI Detection Alerts</div>
           <span className={frigateConfigured ? 'badge-success' : 'badge-neutral'}>
@@ -179,7 +179,7 @@ export default function CCTV() {
           <ul className="divide-y divide-slate-100 max-h-56 overflow-auto">
             {aiEvents.map((ev) => (
               <li key={ev.id} className="py-2 flex items-center justify-between text-sm">
-                <span className={ev.label === 'cell phone' ? 'text-red-600 font-medium' : 'text-slate-700'}>
+                <span className={ev.label === 'cell phone' ? 'text-danger-700 font-medium' : 'text-slate-700'}>
                   {ev.label === 'cell phone' ? 'Cell phone' : ev.label} · {ev.camera || 'camera'}
                   {ev.score != null ? ` · ${Math.round(ev.score * 100)}%` : ''}
                 </span>
@@ -191,7 +191,7 @@ export default function CCTV() {
       </div>
 
       <div className="grid lg:grid-cols-[320px_1fr] gap-5">
-        <div className="card p-4 space-y-3 max-h-[70vh] overflow-auto">
+        <div className="card p-2 space-y-3 max-h-[70vh] overflow-auto">
           {loading ? (
             <div className="text-slate-400 text-sm">Loading…</div>
           ) : cameras.length === 0 ? (
@@ -224,7 +224,7 @@ export default function CCTV() {
                         {c.enabled ? 'Disable' : 'Enable'}
                       </button>
                       <button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); openEdit(c); }}>Edit</button>
-                      <button className="btn-ghost btn-sm text-red-600" onClick={(e) => { e.stopPropagation(); handleDelete(c); }}>Delete</button>
+                      <button className="btn-ghost btn-sm text-danger-700" onClick={(e) => { e.stopPropagation(); handleDelete(c); }}>Delete</button>
                     </div>
                   </div>
                 ))}
@@ -233,7 +233,7 @@ export default function CCTV() {
           )}
         </div>
 
-        <div className="card p-5 min-h-[400px] flex flex-col">
+        <div className="card p-2 min-h-[400px] flex flex-col">
           {!selected ? (
             <div className="flex-1 flex items-center justify-center text-slate-400 text-sm">Select a camera to view its feed.</div>
           ) : !selected.enabled ? (
@@ -339,7 +339,7 @@ export default function CCTV() {
           <p className="text-xs text-slate-500 bg-slate-50 rounded-lg px-3 py-2">
             Only private LAN addresses are allowed. Credentials are stored server-side and never returned to the browser.
           </p>
-          {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+          {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" className="btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>
             <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Camera'}</button>

@@ -2,24 +2,30 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ------------------------------------------------------------------
+   ExamPortal faculty panel design rules
+   1. Neutral background #f4f5f8, white surfaces, one dark accent.
+   2. Line icons only (Lucide paths, 1.75 stroke, 16-20 px).
+   3. Status badges only - no decorative badges.
+   4. One surface per section - no cards inside cards. Use dividers.
+   5. Label/value 2-4 px, items 8-12 px, sections 24 px+.
+   6. Nested corners: inner radius = outer radius - padding
+      (outer 16 px, padding 8 px -> inner 8 px).
+   7. Motion only on user action: 150-250 ms, ease-out. No loops.
+   ------------------------------------------------------------------ */
+
 @layer base {
-  html, body, #root {
-    height: 100%;
-  }
+  html, body, #root { height: 100%; }
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    background-color: #f4f5f8;
+    @apply text-slate-900 antialiased;
     font-feature-settings: 'cv11', 'ss01';
   }
-  ::selection {
-    @apply bg-brand-200 text-brand-900;
-  }
+  ::selection { @apply bg-brand-100 text-brand-900; }
   *:focus-visible {
-    @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-white;
+    @apply outline-none ring-2 ring-brand-700 ring-offset-2 ring-offset-white;
   }
-  h1, h2, h3, h4, h5, h6 {
-    @apply tracking-tight font-semibold text-slate-900;
-  }
-  /* Thin, unobtrusive scrollbars everywhere */
+  h1, h2, h3, h4, h5, h6 { @apply tracking-tight font-semibold text-slate-900; }
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { @apply bg-transparent; }
   ::-webkit-scrollbar-thumb { @apply bg-slate-300 rounded-full; }
@@ -27,199 +33,140 @@
 }
 
 @layer components {
-  /* ---- Buttons ---- */
+  /* ---- Buttons (radius 8 px, action-only 150 ms ease-out) ---- */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] select-none;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold
+           transition-colors duration-150 ease-out disabled:opacity-50 disabled:cursor-not-allowed
+           select-none;
   }
-  .btn:hover:not(:disabled) { transform: translateY(-1px); }
-  .btn-primary {
-    @apply btn bg-brand-600 text-white hover:bg-brand-700 shadow-sm hover:shadow-md;
-  }
-  .btn-secondary {
-    @apply btn bg-white text-brand-700 border border-brand-200 hover:bg-brand-50 hover:border-brand-300;
-  }
-  .btn-danger {
-    @apply btn bg-red-600 text-white hover:bg-red-700 shadow-sm;
-  }
-  .btn-ghost {
-    @apply btn text-slate-600 hover:bg-slate-100 hover:text-slate-900;
-  }
-  .btn-success {
-    @apply btn bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm;
-  }
-  .btn-warning {
-    @apply btn bg-amber-500 text-white hover:bg-amber-600 shadow-sm;
-  }
-  .btn-sm { @apply px-3 py-1.5 text-xs; }
-  .btn-lg { @apply px-6 py-3 text-base; }
+  .btn:active:not(:disabled) { @apply scale-[0.98]; }
+  .btn-primary   { @apply btn bg-brand-700 text-white hover:bg-brand-800; }
+  .btn-secondary { @apply btn bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:border-slate-300; }
+  .btn-danger    { @apply btn bg-danger-600 text-white hover:bg-danger-700; }
+  .btn-ghost     { @apply btn text-slate-600 hover:bg-slate-100 hover:text-slate-900; }
+  .btn-success   { @apply btn bg-success-600 text-white hover:bg-success-700; }
+  .btn-warning   { @apply btn bg-warning-600 text-white hover:bg-warning-700; }
+  .btn-sm  { @apply px-3 py-1.5 text-xs; }
+  .btn-lg  { @apply px-6 py-3 text-base; }
   .btn-icon { @apply btn p-2; }
 
-  /* ---- Cards ---- */
-  .card {
-    @apply bg-white rounded-xl border border-slate-200 shadow-card;
-  }
-  .card-hover {
-    @apply card transition-shadow duration-200 hover:shadow-card-lg cursor-pointer;
-  }
-  .card-header { @apply px-5 py-4 border-b border-slate-100; }
-  .card-body   { @apply p-5; }
-  .card-footer { @apply px-5 py-3 border-t border-slate-100 bg-slate-50/50 rounded-b-xl; }
+  /* ---- Surfaces (outer 16 px; padding 8 px; inner elements 8 px) ---- */
+  .card       { @apply bg-white rounded-2xl border border-slate-200 shadow-card; }
+  .card-hover { @apply card transition-colors duration-150 ease-out hover:border-slate-300 cursor-pointer; }
+  /* Container card: 8 px padding around inner 8 px tiles */
+  .card-tiles { @apply card p-2; }
+  .card-header { @apply px-4 py-3 border-b border-slate-100; }
+  .card-body   { @apply p-2; }
+  .card-footer { @apply px-4 py-3 border-t border-slate-100 bg-slate-50 rounded-b-2xl; }
+  /* Inner tile inside a .card-tiles container: 16 - 8 = 8 px */
+  .tile       { @apply rounded-lg border border-slate-200 bg-white p-3; }
+  .tile-hover { @apply tile transition-colors duration-150 ease-out hover:border-slate-300 hover:bg-slate-50; }
 
-  /* Accent cards — colored left border */
-  .card-accent-blue   { @apply card border-l-4 border-l-brand-500; }
-  .card-accent-green  { @apply card border-l-4 border-l-emerald-500; }
-  .card-accent-amber  { @apply card border-l-4 border-l-amber-500; }
-  .card-accent-red    { @apply card border-l-4 border-l-red-500; }
-  .card-accent-purple { @apply card border-l-4 border-l-purple-500; }
-
-  /* ---- Inputs ---- */
+  /* ---- Inputs (radius 8 px) ---- */
   .input {
-    @apply w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm placeholder:text-slate-400
-           focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition-colors bg-white;
+    @apply w-full rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm placeholder:text-slate-400
+           focus:border-brand-700 focus:ring-2 focus:ring-brand-700/15 transition-colors duration-150 ease-out bg-white;
   }
   .input-sm    { @apply px-3 py-1.5 text-sm; }
-  .input-error { @apply border-red-400 focus:border-red-500 focus:ring-red-500/20; }
-  .label       { @apply block text-sm font-medium text-slate-700 mb-1.5; }
-  .label-required::after { content: ' *'; @apply text-red-500; }
+  .input-error { @apply border-danger-500 focus:border-danger-600 focus:ring-danger-500/15; }
+  .label       { @apply block text-sm font-medium text-slate-700 mb-1; }
+  .label-required::after { content: ' *'; @apply text-danger-600; }
 
-  /* ---- Badges ---- */
-  .badge         { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium; }
-  .badge-primary { @apply badge bg-brand-100 text-brand-700; }
-  .badge-success { @apply badge bg-emerald-100 text-emerald-700; }
-  .badge-warning { @apply badge bg-amber-100 text-amber-700; }
-  .badge-danger  { @apply badge bg-red-100 text-red-700; }
+  /* ---- Status badges only (never decorative) ---- */
+  .badge         { @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium; }
+  .badge-primary { @apply badge bg-brand-50 text-brand-700; }
+  .badge-success { @apply badge bg-success-50 text-success-700; }
+  .badge-warning { @apply badge bg-warning-50 text-warning-700; }
+  .badge-danger  { @apply badge bg-danger-50 text-danger-700; }
   .badge-neutral { @apply badge bg-slate-100 text-slate-600; }
-  .badge-purple  { @apply badge bg-purple-100 text-purple-700; }
 
-  /* ---- Tables ---- */
-  .table-container { @apply overflow-x-auto rounded-xl border border-slate-200 bg-white; }
-  .table { @apply w-full text-sm; }
-  .table thead { @apply bg-slate-50; }
+  /* ---- Tables (one surface, 1 px dividers) ---- */
+  .table-container { @apply overflow-x-auto rounded-2xl border border-slate-200 bg-white; }
+  .table           { @apply w-full text-sm; }
+  .table thead     { @apply bg-slate-50; }
   .table th {
     @apply px-4 py-3 text-left font-semibold text-slate-500 text-xs uppercase tracking-wider
            border-b border-slate-200;
   }
-  .table td { @apply px-4 py-3 text-slate-700 border-b border-slate-100; }
-  .table tbody tr { @apply transition-colors hover:bg-brand-50/30; }
+  .table td              { @apply px-4 py-3 text-slate-700 border-b border-slate-100; }
+  .table tbody tr        { @apply transition-colors duration-150 ease-out hover:bg-slate-50; }
   .table tbody tr:last-child td { @apply border-b-0; }
 
-  /* ---- Modals ---- */
-  .modal-overlay {
-    @apply fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4;
-  }
-  .modal-container {
-    @apply bg-white rounded-2xl shadow-card-xl max-h-[90vh] overflow-y-auto w-full;
-  }
-  .modal-header { @apply px-6 py-4 border-b border-slate-100 flex items-center justify-between; }
-  .modal-body   { @apply p-6; }
-  .modal-footer {
-    @apply px-6 py-4 border-t border-slate-100 flex justify-end gap-3 bg-slate-50/50 rounded-b-2xl;
-  }
+  /* ---- Modals (outer 20 px, body padding 12 px -> inner 8 px) ---- */
+  .modal-overlay    { @apply fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4; }
+  .modal-container  { @apply bg-white rounded-3xl shadow-card-xl max-h-[90vh] overflow-y-auto w-full; }
+  .modal-header     { @apply px-4 py-3 border-b border-slate-100 flex items-center justify-between; }
+  .modal-body       { @apply p-3; }
+  .modal-footer     { @apply px-4 py-3 border-t border-slate-100 flex justify-end gap-3 bg-slate-50 rounded-b-3xl; }
 
-  /* ---- Page Layout ---- */
-  .page-header   { @apply mb-6; }
-  .page-title    { @apply text-2xl font-bold text-slate-900 tracking-tight; }
-  .page-subtitle { @apply text-sm text-slate-500 mt-0.5; }
+  /* ---- Page layout (sections 24 px apart) ---- */
+  .page-section     { @apply space-y-6; }
+  .page-header      { @apply mb-6; }
+  .page-title       { @apply text-2xl font-bold text-slate-900 tracking-tight; }
+  .page-subtitle    { @apply text-sm text-slate-500 mt-1; }
   .section-title    { @apply text-base font-semibold text-slate-900; }
-  .section-subtitle { @apply text-sm text-slate-500; }
+  .section-subtitle { @apply text-sm text-slate-500 mt-0.5; }
+  .field            { @apply space-y-1; } /* label to value: 4 px */
+  .field-row        { @apply flex flex-wrap gap-3; } /* 12 px between items */
 
-  /* ---- Stat Cards ---- */
-  .stat-card  { @apply card p-5; }
+  /* ---- Stat helpers ---- */
   .stat-value { @apply text-2xl font-bold text-slate-900 tabular-nums; }
   .stat-label { @apply text-sm text-slate-500 font-medium; }
-  .stat-delta-up   { @apply text-xs font-medium text-emerald-600; }
-  .stat-delta-down { @apply text-xs font-medium text-red-500; }
-  .stat-icon {
-    @apply w-10 h-10 rounded-xl flex items-center justify-center;
-  }
+  .stat-delta-up   { @apply text-xs font-medium text-success-700; }
+  .stat-delta-down { @apply text-xs font-medium text-danger-700; }
+  .stat-icon { @apply w-9 h-9 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center; }
 
-  /* ---- Empty States ---- */
+  /* ---- Empty states ---- */
   .empty-state      { @apply flex flex-col items-center justify-center py-16 text-center; }
-  .empty-state-icon {
-    @apply w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center mb-4 text-slate-400;
-  }
+  .empty-state-icon { @apply w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center mb-4 text-slate-400; }
   .empty-state-title { @apply text-base font-semibold text-slate-700; }
   .empty-state-desc  { @apply text-sm text-slate-500 mt-1 max-w-sm; }
 
-  /* ---- Loading ---- */
-  .loading-spinner {
-    @apply w-8 h-8 border-[3px] border-brand-200 border-t-brand-600 rounded-full animate-spin;
-  }
+  /* ---- Static loading (no looping animation) ---- */
+  .skeleton { @apply bg-slate-100 rounded-lg; }
 
   /* ---- Divider ---- */
   .divider { @apply border-t border-slate-200 my-4; }
 
   /* ---- Sidebar ---- */
   .sidebar-nav-item {
-    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150
-           relative;
+    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium
+           transition-colors duration-150 ease-out;
   }
-  .sidebar-nav-item-active {
-    @apply bg-white/15 text-white;
-    box-shadow: inset 3px 0 0 theme('colors.brand.400');
-  }
-  .sidebar-nav-item-inactive {
-    @apply text-navy-200 hover:bg-white/10 hover:text-white;
-  }
+  .sidebar-nav-item-active   { @apply bg-brand-700 text-white; }
+  .sidebar-nav-item-inactive { @apply text-navy-300 hover:bg-navy-800 hover:text-white; }
 
-  /* ---- Status dots ---- */
-  .status-dot        { @apply w-2 h-2 rounded-full inline-block; }
-  .status-dot-green  { @apply status-dot bg-emerald-500; }
-  .status-dot-amber  { @apply status-dot bg-amber-500; }
-  .status-dot-red    { @apply status-dot bg-red-500; }
-  .status-dot-blue   { @apply status-dot bg-brand-500; }
+  /* ---- Status dots (solid, no animation) ---- */
+  .status-dot        { @apply w-2 h-2 rounded-full inline-block shrink-0; }
+  .status-dot-green  { @apply status-dot bg-success-500; }
+  .status-dot-amber  { @apply status-dot bg-warning-500; }
+  .status-dot-red    { @apply status-dot bg-danger-500; }
+  .status-dot-blue   { @apply status-dot bg-brand-700; }
   .status-dot-grey   { @apply status-dot bg-slate-400; }
 
-  /* ---- Live monitoring grid cards ---- */
-  .student-card {
-    @apply card p-3 text-xs transition-all duration-200;
-  }
-  .student-card-writing  { @apply student-card border-brand-200 bg-brand-50/40; }
-  .student-card-flagged  { @apply student-card border-amber-300 bg-amber-50/50; }
-  .student-card-submitted { @apply student-card border-emerald-200 bg-emerald-50/40 opacity-75; }
-  .student-card-offline  { @apply student-card border-slate-200 opacity-50; }
+  /* ---- Live monitoring student tiles (state-driven colours) ---- */
+  .student-card           { @apply bg-white rounded-lg border p-3 text-xs transition-colors duration-150 ease-out; }
+  .student-card-writing   { @apply student-card border-brand-200 bg-brand-50/40; }
+  .student-card-flagged   { @apply student-card border-warning-500 bg-warning-50; }
+  .student-card-submitted { @apply student-card border-slate-200 opacity-70; }
+  .student-card-offline   { @apply student-card border-slate-200 opacity-40; }
 
   /* ---- Form groups ---- */
-  .form-row { @apply grid grid-cols-1 sm:grid-cols-2 gap-4; }
-  .form-row-3 { @apply grid grid-cols-1 sm:grid-cols-3 gap-4; }
+  .form-row   { @apply grid grid-cols-1 sm:grid-cols-2 gap-3; }
+  .form-row-3 { @apply grid grid-cols-1 sm:grid-cols-3 gap-3; }
 }
 
-/* ---- Animations ---- */
-@keyframes fade-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-.animate-fade-in { animation: fade-in 0.2s ease-out; }
-
-@keyframes slide-in-left {
-  from { opacity: 0; transform: translateX(-8px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-.animate-slide-in-left { animation: slide-in-left 0.15s ease-out; }
-
-@keyframes slide-in-up {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-.animate-slide-in-up { animation: slide-in-up 0.2s ease-out; }
-
-@keyframes pulse-once {
-  0%, 100% { opacity: 1; }
-  50%       { opacity: 0.5; }
-}
-.animate-pulse-once { animation: pulse-once 0.6s ease-in-out; }
-
-/* ---- Modal animations ---- */
+/* ---- Action-only motion (modal open, user-triggered; 200 ms ease-out) ---- */
 @keyframes modal-backdrop-in {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
 @keyframes modal-content-in {
-  from { opacity: 0; transform: scale(0.96) translateY(8px); }
-  to   { opacity: 1; transform: scale(1)    translateY(0);   }
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
-.animate-modal-backdrop { animation: modal-backdrop-in 0.15s ease-out; }
-.animate-modal-content  { animation: modal-content-in  0.2s  ease-out; }
+.animate-modal-backdrop { animation: modal-backdrop-in 150ms ease-out both; }
+.animate-modal-content  { animation: modal-content-in  200ms ease-out both; }
 
 /* ---- Reduced motion ---- */
 @media (prefers-reduced-motion: reduce) {
@@ -229,8 +176,5 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  .animate-fade-in, .animate-slide-in-left, .animate-slide-in-up,
-  .animate-modal-backdrop, .animate-modal-content, .animate-pulse-once {
-    animation: none !important;
-  }
+  .animate-modal-backdrop, .animate-modal-content { animation: none !important; }
 }

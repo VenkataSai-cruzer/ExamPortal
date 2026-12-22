@@ -11,7 +11,7 @@ export default function Settings() {
   const [tab, setTab] = useState<Tab>('profile');
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="page-section">
       <div>
         <h1 className="page-title">Settings</h1>
         <p className="page-subtitle">Manage your college profile, account, and system data.</p>
@@ -28,8 +28,8 @@ export default function Settings() {
           <button
             key={key}
             onClick={() => setTab(key)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-700'
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors duration-150 ease-out ${
+              tab === key ? 'border-brand-700 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
             {label}
@@ -84,7 +84,7 @@ function FacultyTab() {
 
   return (
     <div className="space-y-5">
-      <form onSubmit={createTeacher} className="card p-5 space-y-4">
+      <form onSubmit={createTeacher} className="card p-2 space-y-3">
         <h2 className="font-semibold text-slate-900">Add Faculty</h2>
         <p className="text-sm text-slate-500">
           Each faculty member gets their own login. Assign subjects below and they will
@@ -97,19 +97,19 @@ function FacultyTab() {
             onChange={(e) => setFullName(e.target.value)} />
           <button className="btn-primary" type="submit">Create teacher</button>
         </div>
-        {created && <div className="text-sm text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2">{created}</div>}
+        {created && <div className="text-sm text-success-700 bg-success-50 rounded-lg px-3 py-2">{created}</div>}
       </form>
 
-      <div className="card p-5 space-y-4">
+      <div className="card p-2 space-y-3">
         <h2 className="font-semibold text-slate-900">Faculty &amp; Assigned Subjects</h2>
         {staff.map((member) => (
-          <div key={member.id} className="border border-slate-100 rounded-xl p-4">
+          <div key={member.id} className="border-b border-slate-100 px-2 py-3 last:border-0">
             <div className="flex items-center gap-2">
               <span className="font-medium text-slate-900">{member.full_name || member.username}</span>
               <span className="text-xs text-slate-400">@{member.username}</span>
               <span className="badge-primary">{member.role}</span>
               {member.role !== 'admin' && !(member.subject_ids || []).length && (
-                <span className="text-xs text-amber-600">no subjects assigned — unrestricted</span>
+                <span className="text-xs text-warning-700">no subjects assigned — unrestricted</span>
               )}
             </div>
             {member.role !== 'admin' && (
@@ -191,7 +191,7 @@ function ProfileTab() {
 
   return (
     <div className="grid lg:grid-cols-2 gap-5">
-      <form onSubmit={saveProfile} className="card p-5 space-y-4">
+      <form onSubmit={saveProfile} className="card p-2 space-y-3">
         <h2 className="font-semibold text-slate-900">College Profile</h2>
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-xl bg-slate-100 flex items-center justify-center overflow-hidden shrink-0">
@@ -213,7 +213,7 @@ function ProfileTab() {
         <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Profile'}</button>
       </form>
 
-      <form onSubmit={changePassword} className="card p-5 space-y-4">
+      <form onSubmit={changePassword} className="card p-2 space-y-3">
         <h2 className="font-semibold text-slate-900">Change Password</h2>
         <div>
           <label className="label">Current Password</label>
@@ -223,7 +223,7 @@ function ProfileTab() {
           <label className="label">New Password</label>
           <input type="password" className="input" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={8} required />
         </div>
-        {pwError && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{pwError}</div>}
+        {pwError && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{pwError}</div>}
         <button className="btn-primary" disabled={pwSaving}>{pwSaving ? 'Updating…' : 'Update Password'}</button>
       </form>
 
@@ -281,7 +281,7 @@ function TwoFactorCard() {
   };
 
   return (
-    <div className="card p-5 space-y-4">
+    <div className="card p-2 space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold text-slate-900">Two-Factor Authentication</h2>
         <span className={enabled ? 'badge-success' : 'badge-neutral'}>
@@ -416,14 +416,14 @@ function AcademicTab() {
             {/* Step indicators */}
             <ol className="flex gap-3 text-xs">
               {(['name', 'import', 'done'] as const).map((s, i) => (
-                <li key={s} className={`flex items-center gap-1 ${setupStep === s ? 'text-brand-700 font-semibold' : setupStep > s ? 'text-emerald-600' : 'text-slate-400'}`}>
-                  <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold ${setupStep === s ? 'bg-brand-600 text-white' : setupStep > s ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500'}`}>{i + 1}</span>
+                <li key={s} className={`flex items-center gap-1 ${setupStep === s ? 'text-brand-700 font-semibold' : setupStep > s ? 'text-success-700' : 'text-slate-400'}`}>
+                  <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold ${setupStep === s ? 'bg-brand-700 text-white' : setupStep > s ? 'bg-success-600 text-white' : 'bg-slate-200 text-slate-600'}`}>{i + 1}</span>
                   {s === 'name' ? 'Class name' : s === 'import' ? 'Import CSV' : 'Done'}
                 </li>
               ))}
             </ol>
 
-            {setupError && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{setupError}</div>}
+            {setupError && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{setupError}</div>}
 
             {/* Step 1: class name */}
             {setupStep === 'name' && (
@@ -439,7 +439,7 @@ function AcademicTab() {
                 <div className="flex justify-end gap-3">
                   <button className="btn-ghost" onClick={() => setSetupOpen(false)}>Cancel</button>
                   <button className="btn-primary" disabled={setupBusy} onClick={createClassAndNext}>
-                    {setupBusy ? 'Creating…' : 'Create class →'}
+                    {setupBusy ? 'Creating…' : 'Create class'}
                   </button>
                 </div>
               </div>
@@ -448,7 +448,7 @@ function AcademicTab() {
             {/* Step 2: import CSV */}
             {setupStep === 'import' && (
               <div className="space-y-4">
-                <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-sm text-emerald-800">
+                <div className="bg-success-50 border border-success-500/30 rounded-lg px-3 py-2 text-sm text-success-700">
                   Class <strong>{setupName}</strong> created. Now upload the student list.
                 </div>
                 <div>
@@ -466,7 +466,7 @@ function AcademicTab() {
                     Skip — add students later
                   </button>
                   <button className="btn-primary" disabled={setupBusy || !setupFile} onClick={importStudents}>
-                    {setupBusy ? 'Importing…' : 'Import students →'}
+                    {setupBusy ? 'Importing…' : 'Import students'}
                   </button>
                 </div>
               </div>
@@ -475,9 +475,12 @@ function AcademicTab() {
             {/* Step 3: done */}
             {setupStep === 'done' && setupResult !== null && (
               <div className="space-y-4">
-                <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-4 space-y-1">
-                  <div className="font-semibold text-emerald-800">✓ Class ready</div>
-                  <div className="text-sm text-emerald-700">
+                <div className="bg-success-50 border border-success-500/30 rounded-lg px-3 py-3 space-y-1">
+                  <div className="font-semibold text-success-700 flex items-center gap-1.5">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                    Class ready
+                  </div>
+                  <div className="text-sm text-success-700">
                     <strong>{setupName}</strong> created
                     {setupResult.created > 0 && ` · ${setupResult.created} student${setupResult.created !== 1 ? 's' : ''} imported`}
                     {setupResult.updated > 0 && ` · ${setupResult.updated} updated`}
@@ -496,8 +499,8 @@ function AcademicTab() {
             </div>
       </Modal>
 
-      <div className="grid lg:grid-cols-2 gap-5">
-        <div className="card p-5">
+      <div className="grid lg:grid-cols-2 gap-3">
+        <div className="card p-2">
           <div className="flex items-center justify-between mb-3">
             <h2 className="section-title">Classes</h2>
             <button className="btn-primary btn-sm" onClick={openSetup}>+ New class &amp; import students</button>
@@ -512,13 +515,13 @@ function AcademicTab() {
                 {(c.student_count || 0) > 0 && (
                   <span className="text-slate-400 text-xs">({c.student_count})</span>
                 )}
-                <button onClick={() => removeClass(c.id)} className="text-slate-400 hover:text-red-600">×</button>
+                <button onClick={() => removeClass(c.id)} className="text-slate-500 hover:text-danger-700 transition-colors duration-150 ease-out">×</button>
               </span>
             ))}
           </div>
         </div>
 
-        <div className="card p-5">
+        <div className="card p-2">
           <h2 className="font-semibold text-slate-900 mb-3">Subjects</h2>
           <div className="flex gap-2 mb-4">
             <input className="input" placeholder="e.g. Physics" value={newSubject}
@@ -530,7 +533,7 @@ function AcademicTab() {
             {subjects.map((s) => (
               <span key={s.id} className="badge-neutral gap-2">
                 {s.name}
-                <button onClick={() => removeSubject(s.id)} className="text-slate-400 hover:text-red-600">×</button>
+                <button onClick={() => removeSubject(s.id)} className="text-slate-500 hover:text-danger-700 transition-colors duration-150 ease-out">×</button>
               </span>
             ))}
           </div>
@@ -593,7 +596,7 @@ function BackupTab() {
 
   return (
     <div className="space-y-5">
-      <div className="card p-5">
+      <div className="card p-2">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-semibold text-slate-900">Database Backup</h2>
@@ -615,7 +618,7 @@ function BackupTab() {
         </div>
       </div>
 
-      <div className="card p-5">
+      <div className="card p-2">
         <h2 className="font-semibold text-slate-900">Restore from Backup</h2>
         <p className="text-sm text-slate-500 mt-0.5 mb-3">
           Upload a previously downloaded <code className="bg-slate-100 px-1 rounded">.db</code> backup file. The restore takes effect after the server is restarted.

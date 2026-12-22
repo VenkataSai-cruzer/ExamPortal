@@ -39,11 +39,11 @@ export default function SystemUpdates() {
     catch (err) { showToast(apiErrorMessage(err), 'error'); }
   };
 
-  if (loading) return <div className="space-y-5"><SkeletonRows rows={5} /></div>;
+  if (loading) return <SkeletonRows rows={5} />;
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      <div className="flex items-center justify-between">
+    <div className="page-section">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="page-title">System Updates</h1>
           <p className="page-subtitle">Centralized release management and device update status.</p>
@@ -51,18 +51,18 @@ export default function SystemUpdates() {
         <button className="btn-primary" onClick={checkUpdates}>Check for Updates</button>
       </div>
 
-      <div className="card p-4">
-        <h2 className="font-semibold mb-3">Releases</h2>
-        {releases.length === 0 && <div className="text-slate-400 text-sm">No releases.</div>}
-        <ul className="space-y-2">
+      <div className="card p-2">
+        <h2 className="font-semibold px-2 pt-2 pb-2">Releases</h2>
+        {releases.length === 0 && <div className="text-slate-400 text-sm px-2 py-2">No releases.</div>}
+        <ul className="border-t border-slate-100 divide-y divide-slate-100">
           {releases.map((r) => (
-            <li key={r.release_id} className="border border-slate-200 rounded-lg p-3 flex items-center justify-between">
-              <div>
+            <li key={r.release_id} className="px-2 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
                 <div className="font-medium">{r.version} <span className="text-xs text-slate-500">({r.release_id})</span></div>
-                <div className="text-xs text-slate-500">{r.status} · {r.created_at}</div>
+                <div className="text-xs text-slate-500 mt-1">{r.status} · {r.created_at}</div>
                 {r.release_notes && <div className="text-xs text-slate-600 mt-1">{r.release_notes}</div>}
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 shrink-0">
                 <button className="btn-ghost btn-sm" onClick={() => approve(r.release_id)}>Approve</button>
                 <button className="btn-primary btn-sm" onClick={() => install(r.release_id)}>Install</button>
               </div>
@@ -71,27 +71,27 @@ export default function SystemUpdates() {
         </ul>
       </div>
 
-      <div className="card p-4">
-        <h2 className="font-semibold mb-3">Server Update History</h2>
-        {history.length === 0 && <div className="text-slate-400 text-sm">No history.</div>}
-        <ul className="space-y-1 text-sm">
+      <div className="card p-2">
+        <h2 className="font-semibold px-2 pt-2 pb-2">Server Update History</h2>
+        {history.length === 0 && <div className="text-slate-400 text-sm px-2 py-2">No history.</div>}
+        <ul className="border-t border-slate-100 divide-y divide-slate-100 text-sm">
           {history.map((h) => (
-            <li key={h.id} className="flex justify-between border-b border-slate-100 py-1">
+            <li key={h.id} className="flex justify-between gap-3 px-2 py-2.5">
               <span>{h.version} — {h.status}</span>
-              <span className="text-xs text-slate-500">{h.started_at}</span>
+              <span className="text-xs text-slate-500 shrink-0">{h.started_at}</span>
             </li>
           ))}
         </ul>
       </div>
 
-      <div className="card p-4">
-        <h2 className="font-semibold mb-3">Device Update Jobs</h2>
-        {jobs.length === 0 && <div className="text-slate-400 text-sm">No jobs.</div>}
-        <ul className="space-y-1 text-sm">
+      <div className="card p-2">
+        <h2 className="font-semibold px-2 pt-2 pb-2">Device Update Jobs</h2>
+        {jobs.length === 0 && <div className="text-slate-400 text-sm px-2 py-2">No jobs.</div>}
+        <ul className="border-t border-slate-100 divide-y divide-slate-100 text-sm">
           {jobs.map((j) => (
-            <li key={j.id} className="flex justify-between border-b border-slate-100 py-1">
+            <li key={j.id} className="flex justify-between gap-3 px-2 py-2.5">
               <span>{j.device_id.slice(0,12)}… — {j.component} → {j.target_version}</span>
-              <span className="text-xs text-slate-500">{j.status}</span>
+              <span className="text-xs text-slate-500 shrink-0">{j.status}</span>
             </li>
           ))}
         </ul>

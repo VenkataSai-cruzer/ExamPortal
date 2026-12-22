@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 // Shared product UI primitives so every page looks and behaves the same:
-// page headers, empty states with a next action, and loading skeletons.
+// page headers, empty states with a next action, and static loading states.
 
 export function PageHeader({ title, subtitle, actions }: {
   title: string;
@@ -30,7 +30,7 @@ export function EmptyState({ title, description, actionLabel, actionTo, onAction
   return (
     <div className="card empty-state">
       <div className="empty-state-icon">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" />
         </svg>
       </div>
@@ -46,15 +46,16 @@ export function EmptyState({ title, description, actionLabel, actionTo, onAction
   );
 }
 
+// Static skeleton: no looping pulse. It reads as a placeholder while data loads.
 export function SkeletonRows({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="card p-5 space-y-3" aria-busy="true" aria-label="Loading">
+    <div className="card p-2 space-y-1" aria-busy="true" aria-label="Loading">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-slate-100 animate-pulse shrink-0" />
+        <div key={i} className="flex items-center gap-3 rounded-lg px-3 py-3">
+          <div className="w-8 h-8 rounded-lg bg-slate-100 shrink-0" />
           <div className="flex-1 space-y-2">
-            <div className="h-3.5 bg-slate-100 rounded animate-pulse" style={{ width: `${55 + ((i * 13) % 35)}%` }} />
-            <div className="h-3 bg-slate-100 rounded animate-pulse" style={{ width: `${35 + ((i * 17) % 30)}%` }} />
+            <div className="h-3 bg-slate-100 rounded" style={{ width: `${55 + ((i * 13) % 35)}%` }} />
+            <div className="h-2.5 bg-slate-100 rounded" style={{ width: `${35 + ((i * 17) % 30)}%` }} />
           </div>
         </div>
       ))}
@@ -62,11 +63,12 @@ export function SkeletonRows({ rows = 5 }: { rows?: number }) {
   );
 }
 
+// Static loading label: no spinning loop. It shows only while a request runs.
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-3 py-12 text-slate-500 text-sm" role="status">
-      <svg className="animate-spin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path d="M21 12a9 9 0 1 1-6.2-8.56" strokeLinecap="round" />
+    <div className="flex items-center justify-center gap-2 py-12 text-slate-500 text-sm" role="status">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-6.2-8.56" />
       </svg>
       {label}
     </div>

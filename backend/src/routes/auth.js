@@ -8,10 +8,18 @@ const { generateTotpSecret, verifyTotp, otpauthUrl } = require('../utils/totp');
 const { encrypt, decrypt } = require('../utils/cctvCrypto');
 
 const adminLoginLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyFn: (req) => `admin:${req.ip}` });
+const crypto = require('crypto');
 const studentLoginLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 10,
-  keyFn: (req) => `student:${req.ip}:${(req.body && req.body.admissionNumber) || ''}`,
+  // Kiosk logins send only an assignment token, so key those by a token digest
+  // instead of one shared per-IP bucket (which would block a whole lab behind NAT).
+  keyFn: (req) => {
+    const admission = (req.body && req.body.admissionNumber) || '';
+    const assignment = (req.body && req.body.assignmentToken) || '';
+    const scope = admission || (assignment ? crypto.createHash('sha256').update(String(assignment)).digest('hex').slice(0, 16) : '');
+    return `student:${req.ip}:${scope}`;
+  },
 });
 
 const router = express.Router();

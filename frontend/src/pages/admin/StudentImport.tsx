@@ -572,7 +572,7 @@ export default function StudentImport() {
           <li
             key={s.id}
             aria-current={step === s.id ? 'step' : undefined}
-            className={`rounded-full px-3 py-1 border ${step === s.id ? 'bg-brand-50 border-brand-300 text-brand-800 font-medium' : step > s.id ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-slate-200 text-slate-500'}`}
+            className={`rounded-md px-2.5 py-1 border ${step === s.id ? 'bg-brand-50 border-brand-300 text-brand-800 font-medium' : step > s.id ? 'bg-success-50 border-success-500/30 text-success-700' : 'bg-white border-slate-200 text-slate-500'}`}
           >
             {s.id}. {s.label}
           </li>
@@ -580,11 +580,11 @@ export default function StudentImport() {
       </ol>
 
       <div role="alert" aria-live="polite">
-        {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+        {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
       </div>
 
       {step === 1 && (
-        <section className="card p-6 space-y-4">
+        <section className="card p-2 space-y-3">
           <h2 className="font-semibold text-slate-800">1. Upload student data</h2>
           <p className="text-sm text-slate-600">
             Supported formats: CSV, XLSX, or text-based PDF. Maximum 10 MB and 5,000 rows. The file is stored privately and cleaned up automatically.
@@ -612,7 +612,7 @@ export default function StudentImport() {
       )}
 
       {step === 2 && source && (
-        <section className="card p-6 space-y-5">
+        <section className="card p-2 space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-semibold text-slate-800">2. Extracted data</h2>
@@ -627,7 +627,7 @@ export default function StudentImport() {
           </div>
 
           {source.warnings.length > 0 && (
-            <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2 text-sm space-y-1">
+            <div className="bg-warning-50 border border-warning-500/30 text-warning-700 rounded-lg px-3 py-2 text-sm space-y-1">
               <div className="font-medium">Extraction warnings</div>
               {source.warnings.map((w, i) => (
                 <div key={`${w.code}-${i}`}>{w.message}{w.pages && w.pages.length ? ` (pages ${w.pages.join(', ')})` : ''}</div>
@@ -669,7 +669,7 @@ export default function StudentImport() {
       )}
 
       {step === 3 && source && (
-        <section className="card p-6 space-y-4">
+        <section className="card p-2 space-y-3">
           <h2 className="font-semibold text-slate-800">3. Column mapping</h2>
           <p className="text-sm text-slate-600">
             Choose which student field each column supplies. Required fields are marked; unmapped columns are kept in the source file but not imported.
@@ -688,7 +688,7 @@ export default function StudentImport() {
                   <tr key={column.ordinal} className="border-b border-slate-100">
                     <td className="px-3 py-2 text-slate-700">
                       {column.source_header || `Column ${column.ordinal + 1}`}
-                      {column.duplicate_header && <span className="ml-1 text-xs text-amber-700">(duplicate header)</span>}
+                      {column.duplicate_header && <span className="ml-1 text-xs text-warning-700">(duplicate header)</span>}
                     </td>
                     <td className="px-3 py-2 text-slate-500">{column.sample_values?.[0] || '—'}</td>
                     <td className="px-3 py-2">
@@ -714,7 +714,7 @@ export default function StudentImport() {
             </table>
           </div>
           {source.missing_required.length > 0 && (
-            <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            <p className="text-sm text-warning-700 bg-warning-50 border border-warning-500/30 rounded-lg px-3 py-2">
               Required fields not mapped yet: {source.missing_required.join(', ')}.
             </p>
           )}
@@ -735,7 +735,7 @@ export default function StudentImport() {
       )}
 
       {step === 4 && source && (
-        <section className="card p-6 space-y-4">
+        <section className="card p-2 space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-semibold text-slate-800">4. Validation</h2>
@@ -748,9 +748,9 @@ export default function StudentImport() {
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
               {[
                 { label: 'Total', value: summary.total_rows, tone: 'text-slate-800' },
-                { label: 'Valid', value: summary.valid_rows, tone: 'text-emerald-700' },
-                { label: 'Warnings', value: summary.warning_rows, tone: 'text-amber-700' },
-                { label: 'Invalid', value: summary.invalid_rows, tone: 'text-red-700' },
+                { label: 'Valid', value: summary.valid_rows, tone: 'text-success-700' },
+                { label: 'Warnings', value: summary.warning_rows, tone: 'text-warning-700' },
+                { label: 'Invalid', value: summary.invalid_rows, tone: 'text-danger-700' },
                 { label: 'Excluded', value: summary.excluded_rows, tone: 'text-slate-500' },
               ].map((card) => (
                 <div key={card.label} className="rounded-lg border border-slate-200 px-3 py-2">
@@ -765,7 +765,7 @@ export default function StudentImport() {
             {([['', 'All rows'], ['invalid', 'Invalid'], ['warning', 'Warnings'], ['excluded', 'Excluded']] as const).map(([value, label]) => (
               <button
                 key={label}
-                className={`rounded-full px-3 py-1 border ${rowFilter === value ? 'bg-slate-800 text-white border-slate-800' : 'bg-white border-slate-200 text-slate-600'}`}
+                className={`rounded-md px-2.5 py-1 border transition-colors duration-150 ease-out ${rowFilter === value ? 'bg-brand-700 text-white border-brand-700' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
                 onClick={() => applyFilter(value)}
                 disabled={busy}
               >
@@ -803,14 +803,14 @@ export default function StudentImport() {
                       {row.excluded ? (
                         <span className="badge-neutral">Excluded</span>
                       ) : row.status === 'invalid' ? (
-                        <span className="text-xs rounded-full px-2 py-0.5 bg-red-100 text-red-700">Invalid</span>
+                        <span className="text-xs rounded-md px-2 py-0.5 bg-danger-50 text-danger-700">Invalid</span>
                       ) : (
-                        <span className="text-xs rounded-full px-2 py-0.5 bg-emerald-100 text-emerald-700">Valid</span>
+                        <span className="text-xs rounded-md px-2 py-0.5 bg-success-50 text-success-700">Valid</span>
                       )}
                     </td>
                     <td className="px-3 py-2 text-xs space-y-1 max-w-md">
-                      {row.errors.map((e, i) => <div key={`e${i}`} className="text-red-700">{e.message}</div>)}
-                      {row.warnings.map((w, i) => <div key={`w${i}`} className="text-amber-700">{w.message}</div>)}
+                      {row.errors.map((e, i) => <div key={`e${i}`} className="text-danger-700">{e.message}</div>)}
+                      {row.warnings.map((w, i) => <div key={`w${i}`} className="text-warning-700">{w.message}</div>)}
                       {row.errors.length === 0 && row.warnings.length === 0 && <span className="text-slate-400">—</span>}
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
@@ -893,7 +893,7 @@ export default function StudentImport() {
       )}
 
       {step === 5 && (
-        <section className="card p-6 space-y-4">
+        <section className="card p-2 space-y-3">
           <h2 className="font-semibold text-slate-800">5. Import configuration</h2>
           <div className="space-y-2">
             {MODE_INFO.map((option) => (
@@ -920,7 +920,7 @@ export default function StudentImport() {
               <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
                 <div>New records: <strong>{impact.insert_count}</strong></div>
                 <div>Updated: <strong>{impact.update_count}</strong></div>
-                <div>Conflicts: <strong className={impact.conflict_count ? 'text-red-700' : ''}>{impact.conflict_count}</strong></div>
+                <div>Conflicts: <strong className={impact.conflict_count ? 'text-danger-700' : ''}>{impact.conflict_count}</strong></div>
                 <div>Skipped: <strong>{impact.skipped_count}</strong></div>
                 <div>Excluded: <strong>{impact.excluded_count}</strong></div>
               </div>
@@ -938,9 +938,9 @@ export default function StudentImport() {
       )}
 
       {step === 6 && impact && (
-        <section className="card p-6 space-y-4">
+        <section className="card p-2 space-y-3">
           <h2 className="font-semibold text-slate-800">6. Final confirmation</h2>
-          <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <div className="rounded-lg border border-warning-500/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
             This will write {impact.insert_count} new student(s) and update {impact.update_count} existing student(s) using <strong>{MODE_INFO.find((m) => m.id === mode)?.label}</strong>.
             {impact.skipped_count > 0 && ` ${impact.skipped_count} row(s) will be skipped.`}
             {impact.excluded_count > 0 && ` ${impact.excluded_count} row(s) are excluded.`}
@@ -964,7 +964,7 @@ export default function StudentImport() {
       )}
 
       {step === 7 && result && (
-        <section className="card p-6 space-y-4">
+        <section className="card p-2 space-y-3">
           <h2 className="font-semibold text-slate-800">7. Import complete</h2>
           {result.replayed && (
             <p className="text-sm text-brand-800 bg-brand-50 border border-brand-200 rounded-lg px-3 py-2">
@@ -992,15 +992,15 @@ export default function StudentImport() {
           </div>
 
           {(!result.temporary_passwords || result.temporary_passwords.length === 0) && (
-            <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            <p className="text-sm text-warning-700 bg-warning-50 border border-warning-500/30 rounded-lg px-3 py-2">
               Temporary passwords are shown only once and cannot be retrieved again. If one was missed, reset that
               student&apos;s password from the student record.
             </p>
           )}
 
           {result.temporary_passwords && result.temporary_passwords.length > 0 && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm">
-              <div className="font-medium text-emerald-900">Temporary passwords — save them now, they are shown once</div>
+            <div className="rounded-lg border border-success-500/30 bg-success-50 px-3 py-2 text-sm">
+              <div className="font-medium text-success-700">Temporary passwords — save them now, they are shown once</div>
               <div className="mt-2 max-h-48 overflow-auto font-mono text-xs text-slate-800">
                 {result.temporary_passwords.map((t) => (
                   <div key={t.admission_number}>{t.admission_number}: {t.password}</div>
@@ -1024,7 +1024,7 @@ export default function StudentImport() {
       )}
 
       {step === 7 && !result && confirmed && (
-        <section className="card p-6">
+        <section className="card p-2">
           <p className="text-sm text-slate-600">This import has been confirmed. Loading the result…</p>
         </section>
       )}

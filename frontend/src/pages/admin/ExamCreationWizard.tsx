@@ -227,7 +227,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   if (!open) return null;
 
   return (
-    <div className="card p-6 space-y-5 animate-fade-in">
+    <div className="card p-2 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-900">Create Exam - Wizard</h2>
@@ -244,11 +244,11 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         ))}
       </ol>
 
-      {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+      {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
 
       {/* STEP 1: basic details */}
       {step === 1 && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <div>
             <label className="label">Examination name</label>
             <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. DSA Mid-1 — III CSE" />
@@ -297,7 +297,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
 
       {/* STEP 2: configuration */}
       {step === 2 && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="label">Date</label>
@@ -351,7 +351,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
 
       {/* STEP 3: questions */}
       {step === 3 && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <div>
             <label className="label">Add existing questions from the question bank ({availableQuestions.length} available)</label>
             <div className="max-h-72 overflow-auto border border-slate-200 rounded-lg">
@@ -367,9 +367,17 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           </div>
           <div>
             <div className="flex gap-2 items-center">
-              <button className="btn-ghost btn-sm" onClick={() => setShowNewQuestion((v) => !v)}>+ New question</button>
+              <button className="btn-ghost btn-sm" onClick={() => setShowNewQuestion((v) => !v)}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                New question
+              </button>
               <label className="btn-ghost btn-sm cursor-pointer">
-                {importingQuestions ? 'Importing…' : '↑ Import from CSV'}
+                {importingQuestions ? 'Importing…' : (
+                  <>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5M12 15V3" /></svg>
+                    Import from CSV
+                  </>
+                )}
                 <input
                   type="file" accept=".csv" className="hidden"
                   disabled={importingQuestions}
@@ -381,7 +389,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           </div>
 
           {showNewQuestion && (
-            <div className="card p-4 space-y-3 bg-slate-50">
+            <div className="rounded-lg border border-slate-200 p-3 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="label">Subject</label>
@@ -429,13 +437,13 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               {selected.map((s) => {
                 const q = allQuestions.find((x) => x.id === s.id);
                 return (
-                  <div key={s.id} className="flex items-center gap-3 border border-slate-200 rounded-lg px-3 py-2">
+                  <div key={s.id} className="flex items-center gap-3 border-b border-slate-100 px-2 py-2.5 last:border-0">
                     <span className="text-sm text-slate-800 flex-1">{q ? q.question_text : `#${s.id}`}</span>
                     <label className="flex items-center gap-1 text-sm text-slate-600">
                       Mark
                       <input type="number" min={0} className="input w-20" value={s.marks} onChange={(e) => setMark(s.id, Number(e.target.value))} />
                     </label>
-                    <button className="btn-ghost btn-sm text-red-600" onClick={() => removeQuestion(s.id)}>Remove</button>
+                    <button className="btn-ghost btn-sm text-danger-700" onClick={() => removeQuestion(s.id)}>Remove</button>
                   </div>
                 );
               })}
@@ -450,7 +458,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
 
       {/* STEP 4: review */}
       {step === 4 && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <div>
             <label className="label">Basic details</label>
             <p className="text-sm text-slate-700">Name: {title} - Subject: {subjects.find((s) => s.id === Number(subject_id))?.name || subject_id} - Class: {class_id ? classes.find((c) => c.id === Number(class_id))?.name : 'All classes'}</p>
@@ -476,7 +484,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                 <button className="btn-ghost" onClick={onClose}>Close</button>
                 {onSetupSeating && (
                   <button className="btn-primary" onClick={() => { onSetupSeating(createdExamId); onClose(); }}>
-                    Set up seating →
+                    Set up seating
                   </button>
                 )}
               </div>

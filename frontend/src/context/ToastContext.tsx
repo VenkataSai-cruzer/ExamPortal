@@ -31,12 +31,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={t.id}
             role={t.type === 'error' ? 'alert' : 'status'}
-            className={`animate-fade-in rounded-lg px-4 py-3 text-sm font-medium shadow-card-lg border ${
+            className={`animate-modal-content rounded-lg px-4 py-3 text-sm font-medium shadow-card-lg border ${
               t.type === 'success'
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                ? 'bg-success-50 text-success-700 border-success-500/30'
                 : t.type === 'error'
-                ? 'bg-red-50 text-red-800 border-red-200'
-                : 'bg-brand-50 text-brand-800 border-brand-200'
+                ? 'bg-danger-50 text-danger-700 border-danger-500/30'
+                : 'bg-brand-50 text-brand-700 border-brand-200'
             }`}
           >
             {t.message}

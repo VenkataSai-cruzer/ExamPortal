@@ -7,6 +7,10 @@ follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- Results: **Item Analysis** tab with per-question facility, option spread,
+  difficulty flags and a point-biserial **discrimination index**
+  (`GET /api/results/exam/:id/item-analysis` now returns
+  `discrimination` and `discrimination_label`).
 - Seating: delete a draft seating plan (audited); locked plans are kept
   as exam history and reject deletion with a clear error.
 - Sample import templates are served at `/samples/…` so the Settings
@@ -45,6 +49,12 @@ follow [Semantic Versioning](https://semver.org).
 - Demo seed script (`scripts/seed-demo.js`), error boundary, 404 page.
 
 ### Fixed
+- Student login rate limit now keys kiosk (token-only) logins by a token
+  digest, so a whole lab behind one IP address is not blocked.
+- `scripts/lab-simulation.js` now uses the kiosk-only login flow
+  (assignment token, no password). Simulated 120 seats against a local
+  HTTPS server: all checks passed, 120/120 submitted, 731 requests,
+  p50 123 ms, p95 212 ms, max 2052 ms, 20.6 s total.
 - Forced password change blocks all student APIs server-side again
   (regression from the kiosk-only login rework); only change-password,
   logout and profile endpoints stay reachable until it is done.

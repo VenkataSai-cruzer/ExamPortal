@@ -104,6 +104,23 @@ db.exec(`CREATE TABLE IF NOT EXISTS cctv_events (
   exam_id INTEGER REFERENCES exams(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(source, external_id))`);
+addColumnIfMissing('cctv_cameras', 'slot', 'INTEGER');
+addColumnIfMissing('cctv_cameras', 'zone_preset', "TEXT NOT NULL DEFAULT 'rows'");
+addColumnIfMissing('cctv_events', 'alert_type', 'TEXT');
+addColumnIfMissing('cctv_events', 'zone', 'TEXT');
+addColumnIfMissing('cctv_events', 'detail', 'TEXT');
+addColumnIfMissing('cctv_events', 'person_count', 'INTEGER');
+addColumnIfMissing('cctv_events', 'expected_people', 'INTEGER');
+addColumnIfMissing('cctv_events', 'snapshot_path', 'TEXT');
+addColumnIfMissing('cctv_events', 'acknowledged_at', 'TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS cctv_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  sound_enabled INTEGER NOT NULL DEFAULT 1,
+  popup_enabled INTEGER NOT NULL DEFAULT 1,
+  expected_people_override INTEGER,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')) )`);
+db.prepare('INSERT OR IGNORE INTO cctv_settings (id) VALUES (1)').run();
+try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_cctv_cameras_slot ON cctv_cameras(slot) WHERE slot IS NOT NULL'); } catch (e) {}
 addColumnIfMissing('admin', 'role', "TEXT NOT NULL DEFAULT 'admin'");
 addColumnIfMissing('admin', 'active', 'INTEGER NOT NULL DEFAULT 1');
 

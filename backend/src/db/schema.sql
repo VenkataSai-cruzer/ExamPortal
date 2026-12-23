@@ -238,6 +238,8 @@ CREATE TABLE IF NOT EXISTS cctv_cameras (
   username      TEXT,
   password_enc  TEXT,
   bridge_url    TEXT,
+  slot          INTEGER,
+  zone_preset   TEXT NOT NULL DEFAULT 'rows',
   enabled       INTEGER NOT NULL DEFAULT 1,
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
@@ -250,12 +252,28 @@ CREATE TABLE IF NOT EXISTS cctv_events (
   external_id   TEXT,
   camera        TEXT,
   label         TEXT NOT NULL,
+  alert_type    TEXT,
+  zone          TEXT,
+  detail        TEXT,
+  person_count  INTEGER,
+  expected_people INTEGER,
+  snapshot_path TEXT,
+  acknowledged_at TEXT,
   score         REAL,
   exam_id       INTEGER REFERENCES exams(id) ON DELETE SET NULL,
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(source, external_id)
 );
 CREATE INDEX IF NOT EXISTS idx_cctv_events_created ON cctv_events(created_at);
+-- slot unique index is created in db.js after column migration (existing DBs)
+CREATE TABLE IF NOT EXISTS cctv_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  sound_enabled INTEGER NOT NULL DEFAULT 1,
+  popup_enabled INTEGER NOT NULL DEFAULT 1,
+  expected_people_override INTEGER,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+INSERT OR IGNORE INTO cctv_settings (id) VALUES (1);
 
 -- ---------------------------------------------------------
 -- Digital Certificates

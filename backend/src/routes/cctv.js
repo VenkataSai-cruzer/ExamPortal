@@ -1,13 +1,14 @@
 const express = require('express');
 const http = require('http');
 const https = require('https');
+const net = require('net');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { encrypt, decrypt } = require('../utils/cctvCrypto');
 
 const router = express.Router();
-const { ingestCctvEvent } = require('../utils/cctvEvents');
+const { ingestCctvEvent, expectedPeopleCount, ALERT_MESSAGES } = require('../utils/cctvEvents');
 
 // AI detection webhook: Frigate/MQTT bridges or any detector can POST
 // { camera, label, score, id } here. Guarded by a shared secret header;
@@ -25,6 +26,10 @@ router.post('/events/webhook', (req, res) => {
     camera: ev.camera,
     label: ev.label,
     score: ev.top_score ?? ev.score ?? null,
+    zones: ev.current_zones || ev.zones || [],
+    enteredZones: ev.entered_zones || [],
+    personCount: ev.person_count ?? body.person_count ?? null,
+    movement: ev.movement ?? null,
     io: req.app.get('io'),
   });
   if (!result.ok) return res.status(400).json({ error: result.reason });
@@ -39,7 +44,11 @@ router.get('/events', (req, res) => {
   const events = db.prepare(
     'SELECT * FROM cctv_events ORDER BY id DESC LIMIT ?'
   ).all(limit);
-  res.json({ events, frigateConfigured: !!process.env.CBT_FRIGATE_URL });
+  res.json({
+    events: events.map((e) => ({ ...e, snapshot_url: `/api/cctv/events/${e.id}/snapshot` })),
+    frigateConfigured: !!process.env.CBT_FRIGATE_URL,
+    expectedPeople: expectedPeopleCount(),
+  });
 });
 
 const ALLOWED_PROTOCOLS = ['mjpeg', 'snapshot', 'hls', 'webrtc', 'rtsp', 'onvif'];
@@ -58,6 +67,80 @@ function isPrivateHost(host) {
     if (a === 127) return true;
   }
   return false;
+}
+
+
+const ZONE_PRESETS = ['rows', 'door', 'teacher_desk', 'full_room'];
+
+function getSettings() {
+  db.prepare('INSERT OR IGNORE INTO cctv_settings (id) VALUES (1)').run();
+  const row = db.prepare('SELECT * FROM cctv_settings WHERE id = 1').get();
+  return {
+    sound_enabled: !!row.sound_enabled,
+    popup_enabled: !!row.popup_enabled,
+    expected_people_override: row.expected_people_override,
+  };
+}
+
+// Parse a teacher-pasted stream URL (RTSP lab camera or phone IP-webcam
+// HTTP/MJPEG) into stored camera fields. Credentials are split out and
+// encrypted; the raw URL with password is never stored or returned.
+function parseStreamUrl(raw) {
+  const url = new URL(String(raw || '').trim());
+  const scheme = url.protocol.replace(':', '').toLowerCase();
+  const protocol = scheme === 'rtsp' ? 'rtsp'
+    : scheme === 'http' || scheme === 'https' ? 'mjpeg' : null;
+  if (!protocol) throw new Error('Use an rtsp:// camera URL or http:// phone IP-webcam URL.');
+  if (!isPrivateHost(url.hostname)) {
+    throw new Error('Camera must be on the private lab/home LAN (not public internet).');
+  }
+  return {
+    protocol,
+    host: url.hostname,
+    port: url.port ? Number(url.port) : (protocol === 'rtsp' ? 554 : null),
+    path: (url.pathname || '') + (url.search || '') || null,
+    username: url.username ? decodeURIComponent(url.username) : null,
+    password: url.password ? decodeURIComponent(url.password) : null,
+  };
+}
+
+function streamUrlForDisplay(cam) {
+  if (!cam) return '';
+  const scheme = cam.protocol === 'rtsp' ? 'rtsp' : 'http';
+  const port = cam.port ? `:${cam.port}` : '';
+  const path = cam.path ? (cam.path.startsWith('/') ? cam.path : '/' + cam.path) : '';
+  const user = cam.username ? `${encodeURIComponent(cam.username)}@` : '';
+  return `${scheme}://${user}${cam.host}${port}${path}`;
+}
+
+// TCP reachability for RTSP, HTTP probe for phone/MJPEG. Private LAN only.
+function testStreamTarget({ protocol, host, port, path, username, password }) {
+  return new Promise((resolve) => {
+    if (protocol === 'rtsp') {
+      const socket = net.connect({ host, port: port || 554, timeout: 4000 });
+      socket.once('connect', () => { socket.destroy(); resolve({ ok: true, status: 'reachable', message: 'Camera reachable on the LAN. Frigate will verify the actual video stream.' }); });
+      socket.once('timeout', () => { socket.destroy(); resolve({ ok: false, status: 'offline', message: 'Connection timed out. Check camera power, IP address and same Wi-Fi/LAN.' }); });
+      socket.once('error', () => resolve({ ok: false, status: 'offline', message: 'Connection failed. Check camera power, IP address and same Wi-Fi/LAN.' }));
+      return;
+    }
+    const url = `http://${host}${port ? ':' + port : ''}${path || '/'}`;
+    let target = url;
+    if (username || password) {
+      const u = new URL(url);
+      if (username) u.username = username;
+      if (password) u.password = password;
+      target = u.toString();
+    }
+    const req = http.get(target, { timeout: 4000 }, (upstream) => {
+      const ok = upstream.statusCode >= 200 && upstream.statusCode < 400;
+      upstream.resume();
+      req.destroy();
+      resolve({ ok, status: ok ? 'online' : 'error', httpStatus: upstream.statusCode,
+        message: ok ? 'Phone/camera stream reachable.' : `Camera answered HTTP ${upstream.statusCode}. Check the stream path.` });
+    });
+    req.once('timeout', () => { req.destroy(); resolve({ ok: false, status: 'offline', message: 'Connection timed out. Keep the phone app open and on the same Wi-Fi.' }); });
+    req.once('error', () => resolve({ ok: false, status: 'offline', message: 'Connection failed. Keep the phone app open and on the same Wi-Fi.' }));
+  });
 }
 
 function validateCamera(body) {
@@ -119,11 +202,170 @@ function cameraRow(cam) {
     username: cam.username,
     has_password: !!cam.password_enc,
     bridge_url: cam.bridge_url,
+    slot: cam.slot || null,
+    zone_preset: cam.zone_preset || 'rows',
+    stream_url: streamUrlForDisplay(cam),
     enabled: !!cam.enabled,
     created_at: cam.created_at,
     updated_at: cam.updated_at,
   };
 }
+
+
+// ---- Simplified two-camera setup wizard API ----
+
+// One call for the CCTV page: Camera 1/2 slots, alert settings, Frigate
+// status, expected people, and a plain-language readiness checklist.
+router.get('/setup', (req, res) => {
+  const rows = db.prepare('SELECT * FROM cctv_cameras ORDER BY slot ASC, id ASC').all();
+  const bySlot = { 1: null, 2: null };
+  for (const row of rows) {
+    if (row.slot === 1 || row.slot === 2) bySlot[row.slot] = cameraRow(row);
+  }
+  const frigateConfigured = !!process.env.CBT_FRIGATE_URL;
+  res.json({
+    cameras: bySlot,
+    otherCameras: rows.filter((r) => r.slot !== 1 && r.slot !== 2).map(cameraRow),
+    settings: getSettings(),
+    frigateConfigured,
+    expectedPeople: expectedPeopleCount(),
+    checklist: [
+      { key: 'camera1', label: 'Camera 1 saved', done: !!bySlot[1] },
+      { key: 'camera2', label: 'Camera 2 saved (optional at home)', done: !!bySlot[2] },
+      { key: 'frigate', label: 'Frigate detection connected (CBT_FRIGATE_URL)', done: frigateConfigured },
+      { key: 'mock', label: 'Mock alert tested (no camera needed)', done: !!db.prepare("SELECT id FROM cctv_events WHERE source = 'mock' LIMIT 1").get() },
+    ],
+    teacherReviewOnly: true,
+  });
+});
+
+// Save Camera 1 or 2 from a pasted stream URL + zone preset.
+router.put('/setup/:slot', requireFacultyScope, (req, res) => {
+  const slot = Number(req.params.slot);
+  if (![1, 2].includes(slot)) return res.status(400).json({ error: 'Slot must be 1 or 2.' });
+  const name = String(req.body.name || `Camera ${slot}`).trim().slice(0, 80) || `Camera ${slot}`;
+  const zonePreset = ZONE_PRESETS.includes(req.body.zone_preset) ? req.body.zone_preset : 'rows';
+  let parsed;
+  try {
+    parsed = parseStreamUrl(req.body.stream_url);
+  } catch (err) {
+    return res.status(400).json({ error: err.message || 'Invalid stream URL.' });
+  }
+  const existing = db.prepare('SELECT * FROM cctv_cameras WHERE slot = ?').get(slot);
+  const passwordEnc = parsed.password ? encrypt(parsed.password)
+    : (existing ? existing.password_enc : null);
+  if (existing) {
+    db.prepare(
+      `UPDATE cctv_cameras SET name=?, protocol=?, host=?, port=?, path=?,
+       username=?, password_enc=?, zone_preset=?, enabled=1,
+       updated_at=datetime('now') WHERE id=?`
+    ).run(name, parsed.protocol, parsed.host, parsed.port, parsed.path,
+      parsed.username, passwordEnc, zonePreset, existing.id);
+  } else {
+    db.prepare(
+      `INSERT INTO cctv_cameras
+         (name, hall, protocol, host, port, path, username, password_enc, slot, zone_preset, enabled)
+       VALUES (?, 'Lab', ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+    ).run(name, parsed.protocol, parsed.host, parsed.port, parsed.path,
+      parsed.username, passwordEnc, slot, zonePreset);
+  }
+  logActivity('admin', 'CCTV_CAMERA_SAVED', `slot=${slot} name=${name}`, req.ip);
+  const saved = db.prepare('SELECT * FROM cctv_cameras WHERE slot = ?').get(slot);
+  res.json({ camera: cameraRow(saved), message: `Camera ${slot} saved.` });
+});
+
+// Test a pasted URL before saving (home phone test / lab RTSP).
+router.post('/test-url', requireFacultyScope, async (req, res) => {
+  let parsed;
+  try {
+    parsed = parseStreamUrl(req.body.stream_url);
+  } catch (err) {
+    return res.status(400).json({ error: err.message || 'Invalid stream URL.' });
+  }
+  res.json(await testStreamTarget(parsed));
+});
+
+router.put('/settings', requireFacultyScope, (req, res) => {
+  const current = getSettings();
+  const sound = req.body.sound_enabled === undefined ? current.sound_enabled : !!req.body.sound_enabled;
+  const popup = req.body.popup_enabled === undefined ? current.popup_enabled : !!req.body.popup_enabled;
+  let override = current.expected_people_override;
+  if (req.body.expected_people_override !== undefined) {
+    override = req.body.expected_people_override === null || req.body.expected_people_override === ''
+      ? null : Math.max(0, Math.min(500, Number(req.body.expected_people_override) || 0));
+  }
+  db.prepare(
+    `UPDATE cctv_settings SET sound_enabled=?, popup_enabled=?,
+     expected_people_override=?, updated_at=datetime('now') WHERE id=1`
+  ).run(sound ? 1 : 0, popup ? 1 : 0, override);
+  res.json({ settings: getSettings(), expectedPeople: expectedPeopleCount() });
+});
+
+// Mock/simulated alert: proves the full alert pipeline (CCTV page, Live
+// Monitor feed, pop-up/sound, snapshot) at home without Frigate/cameras.
+router.post('/mock-event', requireFacultyScope, (req, res) => {
+  const type = String(req.body.type || 'phone');
+  const samples = {
+    phone: { label: 'cell phone', zones: ['rows'] },
+    person_count_mismatch: { label: 'person_count_mismatch', personCount: (expectedPeopleCount() || 1) + 1 },
+    standing_leaving: { label: 'person', zones: ['door'] },
+    wandering: { label: 'person', zones: ['rows', 'door', 'teacher_desk'] },
+    teacher_desk: { label: 'person', zones: ['teacher_desk'] },
+  };
+  const sample = samples[type];
+  if (!sample) return res.status(400).json({ error: 'Unknown mock alert type.' });
+  const result = ingestCctvEvent({
+    source: 'mock',
+    externalId: `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    camera: String(req.body.camera || 'Camera 1 (mock)').slice(0, 80),
+    label: sample.label,
+    score: 0.9,
+    zones: sample.zones || [],
+    personCount: sample.personCount ?? null,
+    expectedPeople: type === 'person_count_mismatch' ? (expectedPeopleCount() || 1) : null,
+    detail: `TEST alert — ${ALERT_MESSAGES[type]}`,
+    io: req.app.get('io'),
+  });
+  if (!result.ok) return res.status(400).json({ error: result.reason });
+  res.status(201).json({ event: result.event, message: 'Mock alert sent. Check Live Monitor pop-up/sound and the alerts list.' });
+});
+
+router.post('/events/:id/acknowledge', (req, res) => {
+  const existing = db.prepare('SELECT id FROM cctv_events WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Alert not found.' });
+  db.prepare("UPDATE cctv_events SET acknowledged_at = datetime('now') WHERE id = ?").run(req.params.id);
+  res.json({ message: 'Alert acknowledged.' });
+});
+
+// Snapshot for an alert: proxied from Frigate when available; otherwise a
+// labelled placeholder (mock/home test) so the UI path is still provable.
+router.get('/events/:id/snapshot', async (req, res) => {
+  const event = db.prepare('SELECT * FROM cctv_events WHERE id = ?').get(req.params.id);
+  if (!event) return res.status(404).json({ error: 'Alert not found.' });
+  const frigate = process.env.CBT_FRIGATE_URL;
+  if (frigate && event.source === 'frigate' && event.external_id
+      && !String(event.external_id).startsWith('person-count-')) {
+    try {
+      const upstream = await fetch(
+        `${frigate.replace(/\/+$/, '')}/api/events/${encodeURIComponent(event.external_id)}/snapshot.jpg`
+      );
+      if (upstream.ok) {
+        res.setHeader('Content-Type', upstream.headers.get('content-type') || 'image/jpeg');
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        return res.send(Buffer.from(await upstream.arrayBuffer()));
+      }
+    } catch (e) { /* fall through to placeholder */ }
+  }
+  const label = `${event.camera || 'Camera'} — ${event.alert_type || event.label}`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360">`
+    + `<rect width="640" height="360" fill="#111827"/>`
+    + `<text x="320" y="165" fill="#f9fafb" font-family="sans-serif" font-size="22" text-anchor="middle">Snapshot unavailable</text>`
+    + `<text x="320" y="200" fill="#9ca3af" font-family="sans-serif" font-size="16" text-anchor="middle">${label.replace(/[<>&"]/g, '')}</text>`
+    + `<text x="320" y="228" fill="#9ca3af" font-family="sans-serif" font-size="14" text-anchor="middle">Frigate snapshot appears here in the lab</text></svg>`;
+  res.setHeader('Content-Type', 'image/svg+xml');
+  res.setHeader('Cache-Control', 'private, max-age=60');
+  return res.send(svg);
+});
 
 // List cameras
 router.get('/', (req, res) => {
@@ -208,9 +450,10 @@ router.post('/:id/test', requireFacultyScope, async (req, res) => {
   if (!cam) return res.status(404).json({ error: 'Camera not found.' });
   if (!cam.enabled) return res.status(400).json({ error: 'Camera is disabled.' });
 
-  // For rtsp/onvif, cannot test HTTP directly
   if (cam.protocol === 'rtsp' || cam.protocol === 'onvif') {
-    return res.json({ ok: false, status: 'unsupported', message: 'RTSP/ONVIF cannot be tested over HTTP from the server. Configure a local bridge (MediaMTX) or use a browser-compatible stream.' });
+    return res.json(await testStreamTarget({
+      protocol: 'rtsp', host: cam.host, port: cam.port || 554,
+    }));
   }
 
   const url = withCredentials(buildUpstreamUrl(cam), cam);

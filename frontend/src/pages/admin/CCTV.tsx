@@ -1,351 +1,342 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
-import Modal from '../../components/Modal';
 import { useToast } from '../../context/ToastContext';
 
-interface Camera {
-  id: number;
-  name: string;
-  hall: string | null;
-  protocol: 'mjpeg' | 'snapshot' | 'hls' | 'webrtc' | 'rtsp' | 'onvif';
-  host: string;
-  port: number | null;
-  path: string | null;
-  username: string | null;
-  has_password: boolean;
-  bridge_url: string | null;
-  enabled: boolean;
-  created_at: string;
-  updated_at: string;
+// Simplified CCTV: two lab cameras (or one phone at home), zone presets,
+// teacher-review alerts. Detection itself runs in Frigate (deployment/cctv);
+// the mock alert proves the whole pipeline without any camera.
+
+interface CameraSlot {
+  id: number; name: string; slot: number; zone_preset: string;
+  stream_url: string; protocol: string; enabled: boolean;
+}
+interface Settings {
+  sound_enabled: boolean; popup_enabled: boolean;
+  expected_people_override: number | null;
+}
+interface CctvEvent {
+  id: number; camera: string; label: string; alert_type: string | null;
+  zone: string | null; detail: string | null; score: number | null;
+  person_count: number | null; expected_people: number | null;
+  acknowledged_at: string | null; created_at: string; source: string;
 }
 
-const emptyForm = {
-  name: '', hall: '', protocol: 'mjpeg', host: '', port: '', path: '', username: '', password: '', bridge_url: '', enabled: true,
+const ZONES = [
+  { value: 'rows', label: 'Student rows', hint: 'Main view of seated students' },
+  { value: 'door', label: 'Door / exit', hint: 'Standing / leaving proxy' },
+  { value: 'teacher_desk', label: 'Teacher desk', hint: 'Movement near faculty desk' },
+  { value: 'full_room', label: 'Full room', hint: 'Whole lab in one view' },
+];
+
+const ALERT_LABELS: Record<string, string> = {
+  phone: 'Phone detected',
+  person: 'Person detected',
+  person_count_mismatch: 'Person count mismatch',
+  standing_leaving: 'Standing / leaving (door zone)',
+  wandering: 'Wandering (crossed zones)',
+  teacher_desk: 'Teacher-desk movement',
+  object: 'CCTV detection',
 };
+
+const MOCK_TYPES = [
+  { type: 'phone', label: 'Mock: phone' },
+  { type: 'person_count_mismatch', label: 'Mock: count mismatch' },
+  { type: 'standing_leaving', label: 'Mock: standing/leaving' },
+  { type: 'wandering', label: 'Mock: wandering' },
+];
 
 export default function CCTV() {
   const { showToast } = useToast();
-  const [cameras, setCameras] = useState<Camera[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [form, setForm] = useState(emptyForm);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [testingId, setTestingId] = useState<number | null>(null);
-  const [testResult, setTestResult] = useState<Record<number, string>>({});
-  const [aiEvents, setAiEvents] = useState<any[]>([]);
+  const [slots, setSlots] = useState<Record<number, CameraSlot | null>>({ 1: null, 2: null });
+  const [settings, setSettings] = useState<Settings>({ sound_enabled: true, popup_enabled: true, expected_people_override: null });
   const [frigateConfigured, setFrigateConfigured] = useState(false);
+  const [expectedPeople, setExpectedPeople] = useState<number | null>(null);
+  const [checklist, setChecklist] = useState<{ key: string; label: string; done: boolean }[]>([]);
+  const [events, setEvents] = useState<CctvEvent[]>([]);
+  const [forms, setForms] = useState<Record<number, { name: string; stream_url: string; zone_preset: string }>>({
+    1: { name: 'Camera 1', stream_url: '', zone_preset: 'rows' },
+    2: { name: 'Camera 2', stream_url: '', zone_preset: 'door' },
+  });
+  const [busy, setBusy] = useState('');
+  const [testMsg, setTestMsg] = useState<Record<number, string>>({});
 
-  useEffect(() => {
-    const loadEvents = () => {
-      api.get('/cctv/events?limit=30')
-        .then((res) => { setAiEvents(res.data.events || []); setFrigateConfigured(!!res.data.frigateConfigured); })
-        .catch(() => {});
-    };
-    loadEvents();
-    const t = setInterval(loadEvents, 5000);
-    return () => clearInterval(t);
+  const load = useCallback(async () => {
+    try {
+      const [setup, ev] = await Promise.all([
+        api.get('/cctv/setup'),
+        api.get('/cctv/events?limit=30'),
+      ]);
+      setSlots(setup.data.cameras);
+      setSettings(setup.data.settings);
+      setFrigateConfigured(!!setup.data.frigateConfigured);
+      setExpectedPeople(setup.data.expectedPeople);
+      setChecklist(setup.data.checklist || []);
+      setEvents(ev.data.events || []);
+      setForms((prev) => {
+        const next = { ...prev };
+        for (const slot of [1, 2]) {
+          const cam = setup.data.cameras[slot];
+          if (cam && !prev[slot].stream_url) {
+            next[slot] = { name: cam.name, stream_url: cam.stream_url, zone_preset: cam.zone_preset };
+          }
+        }
+        return next;
+      });
+    } catch { /* page still renders with defaults */ }
   }, []);
 
-  const load = () => {
-    setLoading(true);
-    api.get('/cctv').then((res) => setCameras(res.data.cameras)).finally(() => setLoading(false));
-  };
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [load]);
 
-  useEffect(() => { load(); }, []);
-
-  const openAdd = () => {
-    setEditingId(null);
-    setForm(emptyForm);
-    setError('');
-    setModalOpen(true);
-  };
-
-  const openEdit = (c: Camera) => {
-    setEditingId(c.id);
-    setForm({
-      name: c.name,
-      hall: c.hall || '',
-      protocol: c.protocol,
-      host: c.host,
-      port: c.port ? String(c.port) : '',
-      path: c.path || '',
-      username: c.username || '',
-      password: '',
-      bridge_url: c.bridge_url || '',
-      enabled: c.enabled,
-    });
-    setError('');
-    setModalOpen(true);
-  };
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError('');
+  const saveSlot = async (slot: number) => {
+    setBusy(`save${slot}`);
     try {
-      const payload: any = {
-        name: form.name,
-        hall: form.hall || null,
-        protocol: form.protocol,
-        host: form.host,
-        port: form.port ? Number(form.port) : null,
-        path: form.path || null,
-        username: form.username || null,
-        bridge_url: form.bridge_url || null,
-        enabled: form.enabled,
-      };
-      if (form.password) payload.password = form.password;
-      if (editingId) {
-        await api.put(`/cctv/${editingId}`, payload);
-        showToast('Camera updated.');
-      } else {
-        await api.post('/cctv', payload);
-        showToast('Camera added.');
-      }
-      setModalOpen(false);
+      const res = await api.put(`/cctv/setup/${slot}`, forms[slot]);
+      showToast(res.data.message);
       load();
     } catch (err) {
-      setError(apiErrorMessage(err));
-    } finally {
-      setSaving(false);
+      showToast(apiErrorMessage(err), 'error');
+    } finally { setBusy(''); }
+  };
+
+  const testSlot = async (slot: number) => {
+    setBusy(`test${slot}`);
+    setTestMsg((m) => ({ ...m, [slot]: 'Testing…' }));
+    try {
+      const res = await api.post('/cctv/test-url', { stream_url: forms[slot].stream_url });
+      setTestMsg((m) => ({ ...m, [slot]: res.data.message || res.data.status }));
+    } catch (err) {
+      setTestMsg((m) => ({ ...m, [slot]: apiErrorMessage(err) }));
+    } finally { setBusy(''); }
+  };
+
+  const saveSettings = async (patch: Partial<Settings>) => {
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    try {
+      const res = await api.put('/cctv/settings', patch);
+      setSettings(res.data.settings);
+      setExpectedPeople(res.data.expectedPeople);
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+      load();
     }
   };
 
-  const handleDelete = async (c: Camera) => {
-    if (!confirm(`Delete camera "${c.name}"?`)) return;
+  const sendMock = async (type: string) => {
+    setBusy(type);
     try {
-      await api.delete(`/cctv/${c.id}`);
-      showToast('Camera deleted.');
-      if (selectedId === c.id) setSelectedId(null);
+      const res = await api.post('/cctv/mock-event', { type });
+      showToast(res.data.message);
+      load();
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    } finally { setBusy(''); }
+  };
+
+  const acknowledge = async (id: number) => {
+    try {
+      await api.post(`/cctv/events/${id}/acknowledge`);
       load();
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
     }
   };
 
-  const handleTest = async (c: Camera) => {
-    setTestingId(c.id);
-    try {
-      const res = await api.post(`/cctv/${c.id}/test`);
-      setTestResult((prev) => ({ ...prev, [c.id]: res.data.ok ? 'Online' : (res.data.message || res.data.status || 'Offline') }));
-    } catch (err) {
-      setTestResult((prev) => ({ ...prev, [c.id]: 'Error' }));
-    } finally {
-      setTestingId(null);
-    }
-  };
-
-  const toggleEnabled = async (c: Camera) => {
-    try {
-      await api.put(`/cctv/${c.id}`, { enabled: !c.enabled });
-      load();
-    } catch (err) {
-      showToast(apiErrorMessage(err), 'error');
-    }
-  };
-
-  const selected = cameras.find((c) => c.id === selectedId) || null;
-
-  const halls = Array.from(new Set(cameras.map((c) => c.hall || 'Unassigned')));
 
   return (
     <div className="page-section">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="page-title">CCTV Monitoring</h1>
-          <p className="page-subtitle">Staff-only examination hall camera feeds (LAN).</p>
+          <h1 className="page-title">CCTV</h1>
+          <p className="page-subtitle">
+            Two lab cameras, person/phone tracking, abnormal-movement alerts.
+            Alerts are evidence for teacher review only — never automatic punishment.
+          </p>
         </div>
-        <button className="btn-primary" onClick={openAdd}>Add Camera</button>
+        <span className={frigateConfigured ? 'badge-success' : 'badge-neutral'}>
+          {frigateConfigured ? 'Frigate detection connected' : 'Frigate not connected yet'}
+        </span>
       </div>
 
-      <div className="card p-2">
-        <div className="flex items-center justify-between mb-2">
-          <div className="font-semibold text-gray-900">AI Detection Alerts</div>
-          <span className={frigateConfigured ? 'badge-success' : 'badge-neutral'}>
-            {frigateConfigured ? 'Frigate connected' : 'Frigate not configured'}
-          </span>
-        </div>
+      <div className="card p-3">
+        <div className="font-semibold text-gray-900 mb-2">Setup checklist</div>
+        <ul className="grid sm:grid-cols-2 gap-1 text-sm">
+          {checklist.map((item) => (
+            <li key={item.key} className={item.done ? 'text-emerald-700' : 'text-gray-500'}>
+              {item.done ? '✓' : '○'} {item.label}
+            </li>
+          ))}
+        </ul>
         {!frigateConfigured && (
-          <p className="text-xs text-gray-500 mb-2">
-            Run the Frigate sidecar (deployment/cctv) and set CBT_FRIGATE_URL to detect people and cell phones on the lab cameras.
+          <p className="text-xs text-gray-500 mt-2">
+            Detection runs in Frigate on the lab server (deployment/cctv). Until it is connected,
+            use the mock alerts below to prove the alert pipeline at home.
           </p>
         )}
-        {aiEvents.length === 0 ? (
-          <div className="text-sm text-gray-400">No detections yet.</div>
+      </div>
+
+      <div className="grid lg:grid-cols-2 gap-4">
+        {[1, 2].map((slot) => (
+          <div key={slot} className="card p-3 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold text-gray-900">Camera {slot}</h2>
+              <span className={slots[slot] ? 'badge-success' : 'badge-neutral'}>
+                {slots[slot] ? 'Saved' : 'Not set up'}
+              </span>
+            </div>
+            <div>
+              <label className="label">Name</label>
+              <input className="input" value={forms[slot].name}
+                onChange={(e) => setForms({ ...forms, [slot]: { ...forms[slot], name: e.target.value } })} />
+            </div>
+            <div>
+              <label className="label">Stream URL (RTSP lab camera or phone IP-webcam)</label>
+              <input className="input" value={forms[slot].stream_url}
+                placeholder={slot === 1 ? 'rtsp://admin:password@192.168.1.64:554/Streaming/Channels/102' : 'http://192.168.1.50:8080/video'}
+                onChange={(e) => setForms({ ...forms, [slot]: { ...forms[slot], stream_url: e.target.value } })} />
+              <p className="text-xs text-gray-400 mt-1">
+                Password in the URL is stored encrypted and never shown back. Same LAN/Wi-Fi only.
+              </p>
+            </div>
+            <div>
+              <label className="label">Zone preset (what this camera watches)</label>
+              <select className="input" value={forms[slot].zone_preset}
+                onChange={(e) => setForms({ ...forms, [slot]: { ...forms[slot], zone_preset: e.target.value } })}>
+                {ZONES.map((z) => <option key={z.value} value={z.value}>{z.label} — {z.hint}</option>)}
+              </select>
+            </div>
+            {testMsg[slot] && <p className="text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-2">{testMsg[slot]}</p>}
+            <div className="flex gap-2">
+              <button className="btn-secondary" disabled={!forms[slot].stream_url || busy === `test${slot}`}
+                onClick={() => testSlot(slot)}>
+                {busy === `test${slot}` ? 'Testing…' : 'Test connection'}
+              </button>
+              <button className="btn-primary" disabled={!forms[slot].stream_url || busy === `save${slot}`}
+                onClick={() => saveSlot(slot)}>
+                {busy === `save${slot}` ? 'Saving…' : `Save Camera ${slot}`}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <details className="card p-3">
+        <summary className="font-semibold text-gray-900 cursor-pointer">
+          Home test with your phone camera (do this before the lab)
+        </summary>
+        <div className="text-sm text-gray-600 mt-3 space-y-2">
+          <p><b>Android:</b> install a free IP-webcam app (e.g. “IP Webcam”), start the server in the app,
+            note the address it shows (like <code>http://192.168.1.50:8080</code>), then paste
+            <code> http://192.168.1.50:8080/video</code> above as Camera 1 and press Test connection.</p>
+          <p><b>iPhone:</b> install a free IP-camera app that shows an RTSP or MJPEG URL (e.g. “IP Camera Lite”),
+            start streaming, paste the URL it shows above, and press Test connection.</p>
+          <p>Phone and laptop must be on the <b>same Wi-Fi</b>. Keep the phone plugged in, screen awake,
+            placed high in a corner like a lab camera. Full steps: <code>docs/HOME-CAMERA-TEST.md</code>.</p>
+          <p>A phone proves reachability and the alert pipeline. Real person/phone detection needs
+            Frigate running — the mock alerts below prove pop-up, sound, Live Monitor and snapshot flow today.</p>
+        </div>
+      </details>
+
+      <div className="card p-3 space-y-3">
+        <h2 className="font-semibold text-gray-900">Alerts</h2>
+        <div className="flex flex-wrap gap-6 text-sm text-gray-700">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={settings.popup_enabled}
+              onChange={(e) => saveSettings({ popup_enabled: e.target.checked })} />
+            Pop-up in Live Monitor
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={settings.sound_enabled}
+              onChange={(e) => saveSettings({ sound_enabled: e.target.checked })} />
+            Sound
+          </label>
+          <label className="flex items-center gap-2">
+            Expected people
+            <input type="number" min={0} max={500} className="input w-24"
+              value={settings.expected_people_override ?? ''}
+              placeholder={expectedPeople !== null ? String(expectedPeople) : 'auto'}
+              onChange={(e) => saveSettings({
+                expected_people_override: e.target.value === '' ? null : Number(e.target.value),
+              })} />
+            <span className="text-xs text-gray-400">
+              blank = seated students{expectedPeople !== null ? ` (now ${expectedPeople})` : ''}
+            </span>
+          </label>
+        </div>
+        <div>
+          <div className="text-sm font-medium text-gray-800 mb-2">
+            Test the alert pipeline (no camera or Frigate needed)
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {MOCK_TYPES.map((m) => (
+              <button key={m.type} className="btn-secondary btn-sm" disabled={busy === m.type}
+                onClick={() => sendMock(m.type)}>
+                {busy === m.type ? 'Sending…' : m.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-gray-400 mt-2">
+            Mock alerts appear below and in Live Monitor, with pop-up/sound if enabled.
+          </p>
+        </div>
+      </div>
+
+      <div className="card p-3">
+        <h2 className="font-semibold text-gray-900 mb-2">Recent alerts</h2>
+        {events.length === 0 ? (
+          <p className="text-sm text-gray-400">No alerts yet. Send a mock alert above to test.</p>
         ) : (
-          <ul className="divide-y divide-gray-100 max-h-56 overflow-auto">
-            {aiEvents.map((ev) => (
-              <li key={ev.id} className="py-2 flex items-center justify-between text-sm">
-                <span className={ev.label === 'cell phone' ? 'text-red-700 font-medium' : 'text-gray-700'}>
-                  {ev.label === 'cell phone' ? 'Cell phone' : ev.label} · {ev.camera || 'camera'}
-                  {ev.score != null ? ` · ${Math.round(ev.score * 100)}%` : ''}
-                </span>
-                <span className="text-xs text-gray-400">{new Date(ev.created_at.replace(' ', 'T') + 'Z').toLocaleTimeString()}</span>
+          <ul className="divide-y divide-gray-100">
+            {events.map((ev) => (
+              <li key={ev.id} className="py-3 flex gap-3 items-start">
+                <SnapshotThumb eventId={ev.id} />
+                <div className="min-w-0 flex-1">
+                  <div className={`text-sm font-medium ${ev.acknowledged_at ? 'text-gray-400' : 'text-amber-800'}`}>
+                    {ALERT_LABELS[ev.alert_type || ''] || ev.label}
+                    {ev.source === 'mock' ? ' (TEST)' : ''} · {ev.camera || 'camera'}
+                    {ev.zone ? ` · zone: ${ev.zone}` : ''}
+                    {ev.score != null ? ` · ${Math.round(ev.score * 100)}%` : ''}
+                  </div>
+                  <div className="text-xs text-gray-500 mt-0.5">
+                    {ev.detail || ''}
+                    {ev.alert_type === 'person_count_mismatch'
+                      ? ` Saw ${ev.person_count}, expected ${ev.expected_people}.` : ''}
+                    {' '}{new Date(ev.created_at.replace(' ', 'T') + 'Z').toLocaleString()}
+                  </div>
+                </div>
+                {!ev.acknowledged_at && (
+                  <button className="btn-ghost btn-sm shrink-0" onClick={() => acknowledge(ev.id)}>
+                    Reviewed
+                  </button>
+                )}
               </li>
             ))}
           </ul>
         )}
+        <p className="text-xs text-gray-400 mt-2">
+          Tracking follows people, not identities. Occlusion can merge boxes and a phone under a desk
+          is invisible — always look before acting. No marks are deducted automatically.
+        </p>
       </div>
-
-      <div className="grid lg:grid-cols-[320px_1fr] gap-5">
-        <div className="card p-2 space-y-3 max-h-[70vh] overflow-auto">
-          {loading ? (
-            <div className="text-gray-400 text-sm">Loading…</div>
-          ) : cameras.length === 0 ? (
-            <div className="text-gray-400 text-sm">No cameras configured. Add one to begin.</div>
-          ) : (
-            halls.map((hall) => (
-              <div key={hall} className="space-y-2">
-                <div className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{hall}</div>
-                {cameras.filter((c) => (c.hall || 'Unassigned') === hall).map((c) => (
-                  <div
-                    key={c.id}
-                    className={`p-3 rounded-lg border cursor-pointer transition-colors ${selectedId === c.id ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200 hover:bg-gray-50'}`}
-                    onClick={() => setSelectedId(c.id)}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="font-medium text-gray-800 text-sm truncate">{c.name}</div>
-                      <span className={c.enabled ? 'badge-success' : 'badge-neutral'}>
-                        {c.enabled ? 'Enabled' : 'Disabled'}
-                      </span>
-                    </div>
-                    <div className="text-xs text-gray-400 mt-1">{c.protocol.toUpperCase()} · {c.host}</div>
-                    {testResult[c.id] && (
-                      <div className="text-xs mt-1 text-gray-500">Test: {testResult[c.id]}</div>
-                    )}
-                    <div className="flex gap-2 mt-2">
-                      <button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); handleTest(c); }} disabled={testingId === c.id}>
-                        {testingId === c.id ? 'Testing…' : 'Test'}
-                      </button>
-                      <button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); toggleEnabled(c); }}>
-                        {c.enabled ? 'Disable' : 'Enable'}
-                      </button>
-                      <button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); openEdit(c); }}>Edit</button>
-                      <button className="btn-ghost btn-sm text-red-700" onClick={(e) => { e.stopPropagation(); handleDelete(c); }}>Delete</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ))
-          )}
-        </div>
-
-        <div className="card p-2 min-h-[400px] flex flex-col">
-          {!selected ? (
-            <div className="flex-1 flex items-center justify-center text-gray-400 text-sm">Select a camera to view its feed.</div>
-          ) : !selected.enabled ? (
-            <div className="flex-1 flex items-center justify-center text-gray-400 text-sm">Camera is disabled.</div>
-          ) : selected.protocol === 'mjpeg' || selected.protocol === 'snapshot' ? (
-            <>
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <div className="font-semibold text-gray-900">{selected.name}</div>
-                  <div className="text-xs text-gray-500">{selected.hall || 'Unassigned'} · {selected.host}</div>
-                </div>
-                <button className="btn-ghost btn-sm" onClick={() => setSelectedId(selected.id)}>Refresh</button>
-              </div>
-              <div className="flex-1 bg-gray-900 rounded-lg overflow-hidden flex items-center justify-center">
-                <img
-                  key={selectedId}
-                  src={`/api/cctv/${selected.id}/stream`}
-                  alt={selected.name}
-                  className="max-w-full max-h-full"
-                  onError={(e) => { (e.target as HTMLImageElement).alt = 'Feed unavailable'; }}
-                />
-              </div>
-              <p className="text-xs text-gray-400 mt-2">Feed proxied through the server. Credentials are not exposed to the browser.</p>
-            </>
-          ) : selected.bridge_url ? (
-            <>
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <div className="font-semibold text-gray-900">{selected.name}</div>
-                  <div className="text-xs text-gray-500">{selected.hall || 'Unassigned'} · {selected.protocol.toUpperCase()}</div>
-                </div>
-              </div>
-              <div className="flex-1 bg-gray-900 rounded-lg overflow-hidden flex items-center justify-center">
-                <video src={selected.bridge_url} autoPlay muted playsInline controls className="max-w-full max-h-full" />
-              </div>
-              <p className="text-xs text-gray-400 mt-2">Using configured LAN bridge URL ({selected.protocol}).</p>
-            </>
-          ) : (
-            <div className="flex-1 flex items-center justify-center text-gray-400 text-sm text-center px-6">
-              {selected.protocol.toUpperCase()} cameras require a browser-compatible bridge (e.g., MediaMTX) on the LAN. Configure a Bridge URL for this camera, or switch to MJPEG/snapshot.
-            </div>
-          )}
-        </div>
-      </div>
-
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit Camera' : 'Add Camera'} size="lg">
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Camera Name</label>
-              <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-            </div>
-            <div>
-              <label className="label">Examination Hall</label>
-              <input className="input" value={form.hall} onChange={(e) => setForm({ ...form, hall: e.target.value })} />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Protocol</label>
-              <select className="input" value={form.protocol} onChange={(e) => setForm({ ...form, protocol: e.target.value as any })}>
-                <option value="mjpeg">MJPEG (HTTP)</option>
-                <option value="snapshot">Snapshot (JPEG)</option>
-                <option value="hls">HLS (bridge)</option>
-                <option value="webrtc">WebRTC (bridge)</option>
-                <option value="rtsp">RTSP (requires bridge)</option>
-                <option value="onvif">ONVIF (requires bridge)</option>
-              </select>
-            </div>
-            <div>
-              <label className="label">Host (LAN IP/hostname)</label>
-              <input className="input" value={form.host} onChange={(e) => setForm({ ...form, host: e.target.value })} required placeholder="192.168.1.50" />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Port (optional)</label>
-              <input type="number" className="input" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} />
-            </div>
-            <div>
-              <label className="label">Path (optional)</label>
-              <input className="input" value={form.path} onChange={(e) => setForm({ ...form, path: e.target.value })} placeholder="/video.mjpg" />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Username (optional)</label>
-              <input className="input" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
-            </div>
-            <div>
-              <label className="label">Password (optional)</label>
-              <input type="password" className="input" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={editingId ? 'Leave blank to keep' : ''} />
-            </div>
-          </div>
-          <div>
-            <label className="label">Bridge URL (for HLS/WebRTC/RTSP)</label>
-            <input className="input" value={form.bridge_url} onChange={(e) => setForm({ ...form, bridge_url: e.target.value })} placeholder="http://192.168.1.10:8888/cam1/index.m3u8" />
-          </div>
-          <label className="flex items-center gap-2 text-sm text-gray-700">
-            <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} className="rounded border-gray-300" />
-            Enabled
-          </label>
-          <p className="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
-            Only private LAN addresses are allowed. Credentials are stored server-side and never returned to the browser.
-          </p>
-          {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
-          <div className="flex justify-end gap-3 pt-2">
-            <button type="button" className="btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>
-            <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Camera'}</button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
+}
+
+// Snapshot needs the admin token, so fetch as a blob instead of a plain img src.
+function SnapshotThumb({ eventId }: { eventId: number }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    let url = '';
+    api.get(`/cctv/events/${eventId}/snapshot`, { responseType: 'blob' })
+      .then((res) => { url = URL.createObjectURL(res.data); setSrc(url); })
+      .catch(() => {});
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [eventId]);
+  return src
+    ? <img src={src} alt="Alert snapshot" width={128} height={72} className="rounded-lg bg-gray-900 object-cover shrink-0" />
+    : <div className="rounded-lg bg-gray-900 shrink-0" style={{ width: 128, height: 72 }} />;
 }

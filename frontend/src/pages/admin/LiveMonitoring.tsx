@@ -75,9 +75,13 @@ const EVENT_LABELS: Record<string, string> = {
   exam_submitted: 'Submitted',
   exam_auto_submitted: 'Auto-submitted (time up)',
   tab_switch: 'Left the exam window',
-  cctv_phone: 'Phone detected on CCTV',
+  cctv_phone: 'Phone detected on CCTV — review',
   cctv_person: 'Person detected on CCTV',
-  cctv_object: 'CCTV detection',
+  cctv_person_count: 'Person count mismatch on CCTV — review',
+  cctv_leaving: 'Standing/leaving proxy (door zone) — review',
+  cctv_wandering: 'Wandering proxy (crossed zones) — review',
+  cctv_teacher_desk: 'Teacher-desk movement on CCTV — review',
+  cctv_object: 'CCTV detection — review',
   teacher_warning: 'Teacher warning sent',
   time_extended: 'Extra time granted',
   teacher_force_submit: 'Force-submitted by teacher',
@@ -107,6 +111,10 @@ export default function LiveMonitoring() {
   const [reassignReason, setReassignReason] = useState('System stuck / not responding');
   const [reassignBusy, setReassignBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [cctvAlerts, setCctvAlerts] = useState<any[]>([]);
+  const [cctvPopup, setCctvPopup] = useState<any | null>(null);
+  const cctvSettingsRef = useRef({ sound_enabled: true, popup_enabled: true });
+  const seenCctvRef = useRef<Set<number>>(new Set());
 
   const runControl = async () => {
     if (!control || !controlReason.trim()) return;
@@ -175,6 +183,41 @@ export default function LiveMonitoring() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const loadCctv = useCallback(async (announce = false) => {
+    try {
+      const [setup, ev] = await Promise.all([
+        api.get('/cctv/setup'),
+        api.get('/cctv/events?limit=10'),
+      ]);
+      cctvSettingsRef.current = setup.data.settings;
+      const list = (ev.data.events || []).filter((e: any) => e.alert_type && e.alert_type !== 'person');
+      setCctvAlerts(list);
+      const newest = list[0];
+      if (announce && newest && !seenCctvRef.current.has(newest.id) && !newest.acknowledged_at) {
+        seenCctvRef.current.add(newest.id);
+        if (cctvSettingsRef.current.popup_enabled) setCctvPopup(newest);
+        if (cctvSettingsRef.current.sound_enabled) {
+          try {
+            const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            osc.frequency.value = 880;
+            osc.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.25);
+          } catch { /* sound is best-effort */ }
+        }
+      } else if (newest) {
+        seenCctvRef.current.add(newest.id);
+      }
+    } catch { /* CCTV is optional; live grid keeps working */ }
+  }, []);
+
+  useEffect(() => {
+    loadCctv(false);
+    const t = setInterval(() => loadCctv(true), 5000);
+    return () => clearInterval(t);
+  }, [loadCctv]);
+
   useEffect(() => {
     if (!examId) return;
     loadSnapshot(examId);
@@ -190,8 +233,9 @@ export default function LiveMonitoring() {
     socket.on('live:event', (event: { exam_id: number }) => {
       if (event.exam_id === examId) loadSnapshot(examId);
     });
+    socket.on('cctv:event', () => loadCctv(true));
     return () => { socket.disconnect(); };
-  }, [examId, loadSnapshot]);
+  }, [examId, loadSnapshot, loadCctv]);
 
   const toggleProjector = async () => {
     if (!projector) {
@@ -308,6 +352,46 @@ export default function LiveMonitoring() {
           >
             End exam &amp; close all kiosks
           </button>
+        </div>
+      )}
+
+      {cctvPopup && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 bg-amber-50 border-amber-300" role="alert">
+          <div className="text-amber-900 font-medium">
+            CCTV alert: {cctvPopup.detail || cctvPopup.label} ({cctvPopup.camera || 'camera'})
+            <span className="block text-xs font-normal text-amber-700">
+              Evidence for teacher review only — look before acting. No automatic punishment.
+            </span>
+          </div>
+          <div className="flex gap-2">
+            <button className="btn-secondary btn-sm" onClick={async () => {
+              try { await api.post(`/cctv/events/${cctvPopup.id}/acknowledge`); } catch { /* ignore */ }
+              setCctvPopup(null); loadCctv(false);
+            }}>Reviewed</button>
+            <button className="btn-ghost btn-sm" onClick={() => setCctvPopup(null)}>Dismiss</button>
+          </div>
+        </div>
+      )}
+
+      {cctvAlerts.length > 0 && (
+        <div className="card p-3">
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="font-semibold text-gray-900">CCTV alerts</h2>
+            <a className="text-sm text-indigo-600 hover:underline" href="/admin/cctv">Open CCTV setup</a>
+          </div>
+          <ul className="divide-y divide-gray-100 text-sm">
+            {cctvAlerts.slice(0, 5).map((e: any) => (
+              <li key={e.id} className="py-2 flex items-center justify-between gap-3">
+                <span className={e.acknowledged_at ? 'text-gray-400' : 'text-amber-800 font-medium'}>
+                  {e.detail || e.label} · {e.camera || 'camera'}
+                  {e.source === 'mock' ? ' (TEST)' : ''}
+                </span>
+                <span className="text-xs text-gray-400 shrink-0">
+                  {new Date(e.created_at.replace(' ', 'T') + 'Z').toLocaleTimeString()}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

@@ -18,7 +18,14 @@ interface Detection {
 }
 interface Settings {
   sound_enabled: boolean; popup_enabled: boolean;
-  expected_people_override: number | null;
+  expected_people_override: number | null; native_fps?: number;
+}
+interface NativeStatus {
+  running: boolean; pid: number | null; startedAt: string | null;
+  lastExit: { code: number | null } | null; modelExists: boolean;
+  logs: string[];
+  environment?: { ready: boolean; python: string | null; opencv: string | null;
+    model_exists: boolean; error?: string };
 }
 interface CctvEvent {
   id: number; camera: string; label: string; alert_type: string | null;
@@ -57,6 +64,7 @@ export default function CCTV() {
   const [settings, setSettings] = useState<Settings>({ sound_enabled: true, popup_enabled: true, expected_people_override: null });
   const [frigateConfigured, setFrigateConfigured] = useState(false);
   const [detection, setDetection] = useState<Detection | null>(null);
+  const [native, setNative] = useState<NativeStatus | null>(null);
   const [testedPreview, setTestedPreview] = useState<Record<number, string>>({});
   const [expectedPeople, setExpectedPeople] = useState<number | null>(null);
   const [checklist, setChecklist] = useState<{ key: string; label: string; done: boolean }[]>([]);
@@ -82,6 +90,7 @@ export default function CCTV() {
       setSettings(setup.data.settings);
       setFrigateConfigured(!!setup.data.frigateConfigured);
       setDetection(setup.data.detection || null);
+      setNative(setup.data.native || null);
       setExpectedPeople(setup.data.expectedPeople);
       setChecklist(setup.data.checklist || []);
       setEvents(ev.data.events || []);
@@ -167,6 +176,18 @@ export default function CCTV() {
     }
   };
 
+  const nativeAction = async (action: 'start' | 'stop') => {
+    setBusy(`native-${action}`);
+    try {
+      const res = await api.post(`/cctv/native/${action}`);
+      showToast(res.data.message);
+      load();
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+      load();
+    } finally { setBusy(''); }
+  };
+
   const sendMock = async (type: string) => {
     setBusy(type);
     try {
@@ -227,7 +248,7 @@ export default function CCTV() {
           </p>
         </div>
         <span className={frigateConfigured ? 'badge-success' : 'badge-neutral'}>
-          {!loaded ? 'Checking detection…' : frigateConfigured ? 'Detection ON — Frigate connected' : 'Detection OFF — Frigate not running'}
+          {!loaded ? 'Checking detection…' : frigateConfigured ? (native?.running ? 'Detection ON — native (no Docker)' : 'Detection ON — Frigate connected') : 'Detection OFF'}
         </span>
       </div>
 
@@ -250,14 +271,71 @@ export default function CCTV() {
         </ul>
         {!frigateConfigured && (
           <p className="text-xs text-gray-500 mt-2">
-            Detection runs in Frigate on the lab server (deployment/cctv). Until it is connected,
-            use the mock alerts below to prove the alert pipeline at home.
+            Start native detection below (no Docker). Mock alerts prove the
+            alert pipeline at home without any camera.
           </p>
         )}
       </div>
 
 
-      <div className={`card p-3 text-sm ${detection?.reachable ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'}`} role="status">
+      <div className={`card p-3 text-sm ${native?.running ? 'bg-emerald-50 text-emerald-900' : 'bg-blue-50 text-blue-900'}`} role="status">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="font-semibold">
+              Native detection — no Docker {native?.running ? '(running)' : '(stopped)'}
+            </div>
+            <p className="mt-1">
+              Person / phone / movement detection runs on this PC
+              (Python + OpenCV + YOLOX-Tiny). Save Camera 1/2, then Start.
+              {native?.environment && !native.environment.ready && !native.running
+                ? ` Setup needed: ${native.environment.error || 'run scripts\\setup-native-detection.ps1 once.'}`
+                : ''}
+              {native?.running && native.pid ? ` PID ${native.pid}.` : ''}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2">
+              Speed
+              <select className="input w-32" value={settings.native_fps || 5}
+                onChange={(e) => saveSettings({ native_fps: Number(e.target.value) })}>
+                <option value={2}>2 fps (light CPU)</option>
+                <option value={5}>5 fps (recommended)</option>
+                <option value={10}>10 fps (heavy CPU)</option>
+              </select>
+            </label>
+            {native?.running ? (
+              <button className="btn-secondary" disabled={busy === 'native-stop'}
+                onClick={() => nativeAction('stop')}>
+                {busy === 'native-stop' ? 'Stopping…' : 'Stop detection'}
+              </button>
+            ) : (
+              <button className="btn-primary" disabled={busy === 'native-start'}
+                onClick={() => nativeAction('start')}>
+                {busy === 'native-start' ? 'Starting…' : 'Start detection (no Docker)'}
+              </button>
+            )}
+          </div>
+        </div>
+        <p className="text-xs mt-2 opacity-80">
+          One-time setup on this PC: install Python 3, then run
+          <code> .\scripts\setup-native-detection.ps1</code> once (installs OpenCV,
+          downloads ~20 MB model). The Teacher installer will bundle this later —
+          faculty will not run scripts. Accuracy honesty: small CPU model;
+          phones at distance/under desks can be missed. Teacher review only.
+        </p>
+        {native?.logs && native.logs.length > 0 && (
+          <details className="mt-2">
+            <summary className="cursor-pointer text-xs font-medium">Detector log</summary>
+            <pre className="mt-1 bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto text-xs whitespace-pre-wrap">
+              {native.logs.join('\n')}
+            </pre>
+          </details>
+        )}
+      </div>
+
+      <details className="card p-3">
+        <summary className="font-semibold text-gray-900 cursor-pointer">Advanced: Frigate / Docker detection (optional)</summary>
+      <div className={`mt-3 text-sm ${detection?.reachable ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'}`} role="status">
         <div className="font-semibold">
           {detection?.reachable ? 'Detection is ON' : 'Detection is OFF'} — preview and detection are different
         </div>
@@ -288,6 +366,7 @@ export default function CCTV() {
           </div>
         )}
       </div>
+      </details>
 
       <div className="grid lg:grid-cols-2 gap-4">
         {[1, 2].map((slot) => (
@@ -352,8 +431,9 @@ export default function CCTV() {
             start streaming, paste the URL it shows above, and press Test connection.</p>
           <p>Phone and laptop must be on the <b>same Wi-Fi</b>. Keep the phone plugged in, screen awake,
             placed high in a corner like a lab camera. Full steps: <code>docs/HOME-CAMERA-TEST.md</code>.</p>
-          <p>A phone proves reachability and the alert pipeline. Real person/phone detection needs
-            Frigate running — the mock alerts below prove pop-up, sound, Live Monitor and snapshot flow today.</p>
+          <p>A phone proves reachability and the alert pipeline. Real person/phone detection:
+            press <b>Start detection (no Docker)</b> above — the mock alerts below prove pop-up,
+            sound, Live Monitor and snapshot flow without a camera.</p>
         </div>
       </details>
 
@@ -498,7 +578,7 @@ function CameraPreview({ title, saved, testedUrl, detectionOn }:
       <div className="absolute top-2 left-2 flex flex-wrap gap-2">
         <span className="badge-neutral bg-black/70 text-white">{label}</span>
         <span className={detectionOn ? 'badge-success' : 'badge-warning'}>
-          {detectionOn ? 'Detection ON' : 'Detection OFF (Frigate)'}
+          {detectionOn ? 'Detection ON' : 'Detection OFF'}
         </span>
       </div>
       <button type="button" className="btn-secondary btn-sm absolute bottom-2 right-2"

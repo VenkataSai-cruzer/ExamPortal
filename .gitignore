@@ -106,3 +106,7 @@ website/dist/
 
 # Generated Frigate config backups may contain camera passwords
 deployment/cctv/config/*.bak-*
+
+# Native CCTV detector model (downloaded once, bundled by installer)
+detector/models/*.onnx
+detector/__pycache__/

@@ -65,7 +65,7 @@ export default function Seating() {
     if (id) setExamId(id);
   }, [searchParams]);
   const [classId, setClassId] = useState('');
-  const [mode, setMode] = useState<'normal' | 'random'>('normal');
+  const [mode, setMode] = useState<'normal' | 'random'>('random');
   const [selectedStudents, setSelectedStudents] = useState<number[]>([]);
   const [selectedDevices, setSelectedDevices] = useState<string[]>([]);
   const [assignments, setAssignments] = useState<Record<number, string>>({});
@@ -178,7 +178,7 @@ export default function Seating() {
       }
       const res = await api.post('/admin/seating/plans', payload);
       const planId = res.data.planId;
-      showToast('Seating plan created.');
+      showToast('Seating saved as draft. Next: Lock Plan, then Publish exam (or Start Kiosk if already published).');
       const detail = await api.get(`/admin/seating/plans/${planId}`);
       setActivePlan(detail.data.plan);
       setActiveAssignments(detail.data.assignments);
@@ -198,7 +198,7 @@ export default function Seating() {
     setError('');
     try {
       await api.post(`/admin/seating/plans/${activePlan.id}/lock`);
-      showToast('Seating plan locked.');
+      showToast('Seating locked. Next: Publish the exam — kiosks open on these PCs.');
       const detail = await api.get(`/admin/seating/plans/${activePlan.id}`);
       setActivePlan(detail.data.plan);
       setActiveAssignments(detail.data.assignments);
@@ -218,7 +218,7 @@ export default function Seating() {
     try {
       const res = await api.post('/admin/kiosks/start', { examId: Number(examId), planId: activePlan.id });
       setStartResults(res.data.results || []);
-      showToast('Kiosk start command sent.');
+      showToast('Launch sent — check per-PC results below.');
     } catch (err) {
       setError(apiErrorMessage(err));
     } finally {
@@ -282,7 +282,7 @@ export default function Seating() {
     }
   };
 
-  const publishedExams = exams.filter((e) => e.is_published);
+  const publishedExams = exams; // seating can be prepared before Publish (recommended) or fixed after
 
   if (loading) return <SkeletonRows rows={6} />;
 
@@ -290,7 +290,7 @@ export default function Seating() {
     <div className="page-section">
       <div>
         <h1 className="page-title">Seating Management</h1>
-        <p className="page-subtitle">Assign approved kiosk devices to students and start a locked exam seating plan.</p>
+        <p className="page-subtitle">Optional: Publish auto-assigns students to approved online PCs. Use this page only for fixed seats or to restart a PC.</p>
       </div>
 
       {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
@@ -298,35 +298,35 @@ export default function Seating() {
       <div className="card p-2 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
-            <label className="label">Published Exam</label>
+            <label className="label">Step 1 · Exam (draft or published)</label>
             <select className="input" value={examId} onChange={(e) => { setExamId(e.target.value); setActivePlan(null); setActiveAssignments([]); setStartResults([]); }}>
               <option value="">Select exam</option>
               {publishedExams.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.title} {e.is_released ? '(Released)' : '(Not released)'}
+                  {e.title} {e.is_published ? '(Published)' : '(Draft — seat before Publish)'}
                 </option>
               ))}
             </select>
           </div>
           <div>
-            <label className="label">Class</label>
+            <label className="label">Step 2 · Class / Section</label>
             <select className="input" value={classId} onChange={(e) => setClassId(e.target.value)} disabled={!!exams.find((e) => e.id === Number(examId))?.class_id} title={exams.find((e) => e.id === Number(examId))?.class_id ? "Class is locked to the selected exam's class to prevent mismatched assignments." : ''}>
               <option value="">Select class</option>
               {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
             </select>
           </div>
           <div>
-            <label className="label">Assignment Mode</label>
+            <label className="label">Step 3 · How to assign PCs</label>
             <select className="input" value={mode} onChange={(e) => setMode(e.target.value as 'normal' | 'random')}>
-              <option value="normal">Normal (manual assignment)</option>
-              <option value="random">Random (automatic assignment)</option>
+              <option value="normal">Manual — I choose each student PC</option>
+              <option value="random">Automatic — assign in order (recommended)</option>
             </select>
           </div>
         </div>
 
         <div className="border-t border-gray-100 pt-3 grid grid-cols-1 lg:grid-cols-2 gap-3">
           <div className="p-1">
-            <h3 className="font-medium text-gray-800 mb-2">Eligible Students ({selectedStudents.length} selected)</h3>
+            <h3 className="font-medium text-gray-800 mb-2">Step 4 · Students ({selectedStudents.length} selected) <button type="button" className="btn-ghost btn-sm" onClick={() => setSelectedStudents(students.filter((x)=>x.active).map((x)=>x.id))}>Select all</button></h3>
             {students.length === 0 ? (
               <p className="text-sm text-gray-400">No students found for this class.</p>
             ) : (
@@ -346,7 +346,7 @@ export default function Seating() {
           </div>
 
           <div className="p-1">
-            <h3 className="font-medium text-gray-800 mb-2">Approved Active Devices ({mode === 'random' ? `${selectedDevices.length} selected` : `${approvedDevices.length} available`})</h3>
+            <h3 className="font-medium text-gray-800 mb-2">Step 5 · Approved PCs <button type="button" className="btn-ghost btn-sm" onClick={() => setSelectedDevices(approvedDevices.filter((d)=>d.online).map((d)=>d.device_id))}>Select online</button> ( ({mode === 'random' ? `${selectedDevices.length} selected` : `${approvedDevices.length} available`})</h3>
             {approvedDevices.length === 0 ? (
               <p className="text-sm text-gray-400">No approved and active devices.</p>
             ) : mode === 'random' ? (
@@ -401,7 +401,7 @@ export default function Seating() {
 
         <div className="flex gap-2">
           <button className="btn-primary" onClick={createPlan} disabled={creating}>
-            {creating ? 'Creating…' : 'Create Seating Plan'}
+            {creating ? 'Saving…' : 'Save Seating (draft)'}
           </button>
         </div>
       </div>
@@ -420,13 +420,12 @@ export default function Seating() {
               {activePlan.status === 'draft' && (<>
                 <button className="btn-secondary btn-sm" onClick={regeneratePlan}>Regenerate (random)</button>
                 <button className="btn-primary btn-sm" onClick={lockPlan} disabled={locking}>
-                  {locking ? 'Locking…' : 'Lock Plan'}
+                  {locking ? 'Locking…' : 'Lock Seating'}
                 </button>
               </>)}
-              <button className="btn-secondary btn-sm" onClick={resumePlan}>Resume Plan</button>
               {activePlan.status === 'locked' && (
                 <button className="btn-primary btn-sm" onClick={startKiosk} disabled={starting}>
-                  {starting ? 'Starting…' : 'Start Kiosk'}
+                  {starting ? 'Starting…' : 'Open Kiosks Now'}
                 </button>
               )}
             </div>

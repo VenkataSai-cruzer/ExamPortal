@@ -18,6 +18,7 @@ function getConfigPath() {
 }
 
 function loadConfig() {
+  if (process.env.CBT_SERVER_URL) return process.env.CBT_SERVER_URL.replace(/\/+$/, '');
   try {
     const raw = fs.readFileSync(getConfigPath(), 'utf8');
     const parsed = JSON.parse(raw);

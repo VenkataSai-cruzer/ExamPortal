@@ -221,12 +221,12 @@ io.on('connection', (socket) => {
   socket.on('device:identify', (payload) => {
     try {
       const token = payload && payload.token;
-      if (!token) return;
+      if (!token) { socket.emit('device:identify-failed', { reason: 'missing-token' }); return; }
       // verify by hashing against db
       const crypto = require('crypto');
       const hash = crypto.createHash('sha256').update(String(token)).digest('hex');
       const dev = db.prepare('SELECT * FROM kiosk_devices WHERE device_token = ?').get(hash);
-      if (!dev) return;
+      if (!dev) { socket.emit('device:identify-failed', { reason: 'unknown-device' }); return; }
       socket.join(`device:${dev.device_id}`);
       socket.deviceId = dev.device_id;
       // update heartbeat

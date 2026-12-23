@@ -95,13 +95,29 @@ test('lifecycle: publish seating -> start kiosk lobby -> start exam -> end', asy
   assert.strictEqual(early.status, 409, 'cannot start exam before kiosk lobby');
   const pub = await axios.post(`${BASE}/api/exams/${examId}/publish-seating`, {}, { headers: admin });
   assert.strictEqual(pub.data.flow_state, 'seating_published');
+  // Back action: Unpublish Seating -> Draft -> Publish again.
+  const unpub = await axios.post(`${BASE}/api/exams/${examId}/unpublish-seating`, {}, { headers: admin });
+  assert.strictEqual(unpub.data.flow_state, 'draft');
+  const repub = await axios.post(`${BASE}/api/exams/${examId}/publish-seating`, {}, { headers: admin });
+  assert.strictEqual(repub.data.flow_state, 'seating_published');
   const lobby = await axios.post(`${BASE}/api/exams/${examId}/start-kiosk`, {}, { headers: admin });
   assert.strictEqual(lobby.data.flow_state, 'kiosk_lobby');
   assert.strictEqual(lobby.data.kioskLaunch.launched, 3, 'kiosk opened on all systems');
   let exam = (await axios.get(`${BASE}/api/exams/${examId}`, { headers: admin })).data.exam;
   assert.strictEqual(exam.is_released, false, 'lobby does not release questions');
+  // Stop Kiosk: lobby -> seating_published, sessions cleared, restart works.
+  const stop = await axios.post(`${BASE}/api/exams/${examId}/stop-kiosk`, {}, { headers: admin });
+  assert.strictEqual(stop.data.flow_state, 'seating_published');
+  assert.strictEqual(stop.data.stopped, 3, 'stop sent to all systems');
+  const badUnpub = await axios.post(`${BASE}/api/exams/${examId}/unpublish-seating`, {}, { headers: admin });
+  assert.strictEqual(badUnpub.data.flow_state, 'draft', 'unpublish allowed after stop');
+  await axios.post(`${BASE}/api/exams/${examId}/publish-seating`, {}, { headers: admin });
+  const lobby2 = await axios.post(`${BASE}/api/exams/${examId}/start-kiosk`, {}, { headers: admin });
+  assert.strictEqual(lobby2.data.flow_state, 'kiosk_lobby', 'kiosk restarts after stop');
   const start = await axios.post(`${BASE}/api/exams/${examId}/start-exam`, {}, { headers: admin });
   assert.strictEqual(start.data.flow_state, 'live');
+  const liveStop = await axios.post(`${BASE}/api/exams/${examId}/stop-kiosk`, {}, { headers: admin, validateStatus: () => true });
+  assert.strictEqual(liveStop.status, 409, 'live exam cannot merely stop kiosk; must End');
   const end = await axios.post(`${BASE}/api/exams/${examId}/end-exam`, {}, { headers: admin });
   assert.strictEqual(end.data.flow_state, 'ended');
   exam = (await axios.get(`${BASE}/api/exams/${examId}`, { headers: admin })).data.exam;

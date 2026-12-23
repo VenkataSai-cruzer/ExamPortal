@@ -31,7 +31,7 @@ export default function Exams() {
   const [error, setError] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<Exam | null>(null);
-  const [flowTarget, setFlowTarget] = useState<Exam | null>(null);
+  const [flowTarget, setFlowTarget] = useState<{ exam: Exam; label: string; endpoint: string; confirm: string; danger?: boolean } | null>(null);
   const [resultsPublishTarget, setResultsPublishTarget] = useState<Exam | null>(null);
   const [launchResult, setLaunchResult] = useState<any>(null);
 
@@ -135,11 +135,16 @@ export default function Exams() {
   };
   const flowOf = (exam: Exam) => exam.flow_state || (exam.is_released ? 'live' : exam.is_published ? 'seating_published' : 'draft');
   const flowLabel = (exam: Exam) => ({ draft: 'Draft', seating_published: 'Seating Published', kiosk_lobby: 'Kiosk Lobby — Waiting', live: 'Live', ended: 'Ended' } as Record<string, string>)[flowOf(exam)];
-  const runFlow = async (exam: Exam) => {
-    const step = FLOW[flowOf(exam)];
-    if (!step) return;
+  // Necessary secondary (back) action per state — exact flow, no duplicates.
+  const SECONDARY: Record<string, { label: string; endpoint: string; confirm: string }> = {
+    seating_published: { label: 'Unpublish Seating', endpoint: 'unpublish-seating', confirm: 'Unpublish seating and return to Draft? You can edit the exam/seating, then Publish Seating again.' },
+    kiosk_lobby: { label: 'Stop Kiosk', endpoint: 'stop-kiosk', confirm: 'Stop kiosk on all systems and return to Seating Published? Students leave the lobby; no answers exist yet.' },
+  };
+  const runFlow = async () => {
+    if (!flowTarget) return;
+    const { exam, endpoint } = flowTarget;
     try {
-      const res = await api.post(`/exams/${exam.id}/${step.endpoint}`);
+      const res = await api.post(`/exams/${exam.id}/${endpoint}`);
       if (res.data.kioskLaunch) setLaunchResult({ title: exam.title, message: res.data.message, ...res.data.kioskLaunch });
       else showToast(res.data.message);
       loadExams();
@@ -189,22 +194,32 @@ export default function Exams() {
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 shrink-0">
-                <Link to={`/admin/results?examId=${exam.id}`} className="btn-ghost btn-sm">Results</Link>
-                <Link to={`/admin/seating?examId=${exam.id}`} className="btn-ghost btn-sm">Seating</Link>
-                <button className="btn-ghost btn-sm" onClick={() => openEdit(exam)}>Edit</button>
-                {exam.results_visibility === 'manual' && (
-                  <button className="btn-ghost btn-sm" onClick={() => setResultsPublishTarget(exam)}>
-                    {exam.results_published ? 'Hide Results' : 'Publish Results'}
+                {/* Exact flow: one primary + necessary secondary per state. */}
+                {flowOf(exam) === 'draft' && <>
+                  <Link to={`/admin/seating?examId=${exam.id}`} className="btn-ghost btn-sm">Seating</Link>
+                  <button className="btn-ghost btn-sm" onClick={() => openEdit(exam)}>Edit</button>
+                  <button className="btn-ghost btn-sm text-red-700" onClick={() => setDeleteTarget(exam)}>Delete</button>
+                </>}
+                {SECONDARY[flowOf(exam)] && (
+                  <button className="btn-ghost btn-sm" onClick={() => setFlowTarget({ exam, ...SECONDARY[flowOf(exam)] })}>
+                    {SECONDARY[flowOf(exam)].label}
                   </button>
                 )}
                 {FLOW[flowOf(exam)] && (
-                  <button className={flowOf(exam) === 'live' ? 'btn-warning btn-sm' : 'btn-primary btn-sm'} onClick={() => setFlowTarget(exam)}>
+                  <button className={flowOf(exam) === 'live' ? 'btn-warning btn-sm' : 'btn-primary btn-sm'} onClick={() => setFlowTarget({ exam, ...FLOW[flowOf(exam)], danger: flowOf(exam) === 'live' })}>
                     {FLOW[flowOf(exam)].label}
                   </button>
                 )}
-                {(flowOf(exam) === 'live' || flowOf(exam) === 'kiosk_lobby') && <Link to={`/admin/live?examId=${exam.id}`} className="btn-secondary btn-sm">Live Monitor</Link>}
-                {flowOf(exam) === 'ended' && <Link to="/admin/certificates" className="btn-secondary btn-sm">Certificates</Link>}
-                <button className="btn-ghost btn-sm text-red-700" onClick={() => setDeleteTarget(exam)}>Delete</button>
+                {flowOf(exam) === 'live' && <Link to={`/admin/live?examId=${exam.id}`} className="btn-secondary btn-sm">Live Monitor</Link>}
+                {flowOf(exam) === 'ended' && <>
+                  <Link to={`/admin/results?examId=${exam.id}`} className="btn-primary btn-sm">Results</Link>
+                  <Link to="/admin/certificates" className="btn-secondary btn-sm">Certificates</Link>
+                  {exam.results_visibility === 'manual' && (
+                    <button className="btn-ghost btn-sm" onClick={() => setResultsPublishTarget(exam)}>
+                      {exam.results_published ? 'Hide Results' : 'Publish Results'}
+                    </button>
+                  )}
+                </>}
               </div>
               </div>
             </div>
@@ -347,11 +362,11 @@ export default function Exams() {
       )}
       <ConfirmDialog
         open={!!flowTarget}
-        title={flowTarget ? FLOW[flowOf(flowTarget)]?.label : ''}
-        message={flowTarget ? `"${flowTarget.title}" — ${FLOW[flowOf(flowTarget)]?.confirm}` : ''}
-        confirmLabel={flowTarget ? FLOW[flowOf(flowTarget)]?.label : 'Confirm'}
-        danger={!!flowTarget && flowOf(flowTarget) === 'live'}
-        onConfirm={() => flowTarget && runFlow(flowTarget)}
+        title={flowTarget?.label || ''}
+        message={flowTarget ? `"${flowTarget.exam.title}" — ${flowTarget.confirm}` : ''}
+        confirmLabel={flowTarget?.label || 'Confirm'}
+        danger={!!flowTarget?.danger}
+        onConfirm={runFlow}
         onCancel={() => setFlowTarget(null)}
       />
     </div>

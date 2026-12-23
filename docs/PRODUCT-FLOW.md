@@ -68,3 +68,36 @@ Draft ──Publish Seating──▶ Seating Published ──Start Kiosk──�
 - Legacy `POST /exams/:id/publish` (publish+release+launch in one call)
   remains for backward compatibility/tests; the UI uses the lifecycle
   above only.
+
+## Exact buttons per state (no duplicates, no missing back action)
+
+| State | Primary | Secondary |
+|---|---|---|
+| Draft | Publish Seating | Seating, Edit, Delete |
+| Seating Published | Start Kiosk | Unpublish Seating (→ Draft) |
+| Kiosk Lobby | Start Exam | Stop Kiosk (→ Seating Published, kiosks close) |
+| Live | End Exam | Live Monitor |
+| Ended | Results | Certificates, Publish/Hide Results |
+
+Stop Kiosk is lobby-only: a Live exam is Ended (answers finalized),
+never merely stopped. Unpublish Seating is safe only before kiosks
+open and before any attempt exists.
+
+## Testing on the same PC as the teacher panel (dev)
+
+Fullscreen kiosk on the teacher's own PC blocks the admin panel.
+For same-PC testing only, start the agent windowed:
+
+```powershell
+cd E:\Projects\ExamPortal\kiosk-agent
+$env:CBT_AGENT_SERVER_URL = "http://localhost:3000"
+$env:CBT_KIOSK_WINDOWED = "1"
+npm start
+```
+
+The kiosk opens as a normal window; Alt+Tab reaches the admin panel
+to click Start Exam / Stop Kiosk. Production lab PCs never set
+`CBT_KIOSK_WINDOWED` — fullscreen lockdown is unchanged.
+
+If the agent config points at a deleted kiosk exe path, the agent logs
+it clearly and falls back to the dev Electron kiosk instead of ENOENT.

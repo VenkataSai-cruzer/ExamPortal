@@ -12,6 +12,10 @@ let mainWindow = null;
 let setupWindow = null;
 let serverUrl = null;
 let isQuitting = false;
+// Dev/testing on the SAME PC as the teacher panel: CBT_KIOSK_WINDOWED=1
+// opens a normal window (Alt+Tab to admin works, no always-on-top).
+// Production default (env unset) is fullscreen kiosk, unchanged.
+const WINDOWED = process.env.CBT_KIOSK_WINDOWED === '1';
 
 function getConfigPath() {
   return path.join(app.getPath('userData'), CONFIG_FILE);
@@ -215,6 +219,7 @@ const BLOCKED_SHORTCUTS = new Set([
 ]);
 
 function isBlockedShortcut(input) {
+  if (WINDOWED) return false; // dev windowed testing: teacher must reach admin
   if (BLOCKED_SHORTCUTS.has(input.key)) return true;
   const ctrl = input.control || input.meta;
   if (ctrl && (input.key === 'r' || input.key === 'R')) return true;
@@ -234,15 +239,17 @@ function createKioskWindow() {
   }
 
   mainWindow = new BrowserWindow({
-    kiosk: true,
-    fullscreen: true,
-    frame: false,
+    kiosk: !WINDOWED,
+    fullscreen: !WINDOWED,
+    frame: WINDOWED,
+    width: WINDOWED ? 1100 : undefined,
+    height: WINDOWED ? 750 : undefined,
     autoHideMenuBar: true,
-    alwaysOnTop: true,
-    resizable: false,
-    movable: false,
-    minimizable: false,
-    maximizable: false,
+    alwaysOnTop: !WINDOWED,
+    resizable: WINDOWED,
+    movable: WINDOWED,
+    minimizable: WINDOWED,
+    maximizable: WINDOWED,
     closable: true,
     webPreferences: {
       contextIsolation: true,
@@ -252,7 +259,7 @@ function createKioskWindow() {
       devTools: false,
       preload: path.join(__dirname, 'preload.js'),
     },
-    title: 'ExamPortal Student Kiosk',
+    title: WINDOWED ? 'Proctify Student Kiosk (dev windowed)' : 'ExamPortal Student Kiosk',
     backgroundColor: '#f8fafc',
   });
 
@@ -281,8 +288,8 @@ function createKioskWindow() {
   // No right-click menu in the exam window.
   mainWindow.webContents.on('context-menu', (event) => event.preventDefault());
 
-  // Stay on top of other windows for the whole exam.
-  mainWindow.setAlwaysOnTop(true, 'screen-saver');
+  // Stay on top of other windows for the whole exam (not in dev windowed).
+  if (!WINDOWED) mainWindow.setAlwaysOnTop(true, 'screen-saver');
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (isBlockedShortcut(input)) {
@@ -365,10 +372,10 @@ function createKioskWindow() {
     setTimeout(checkForUpdates, 60000);
   })();
 
-  // Periodically ensure kiosk mode stays active.
-  const kioskInterval = setInterval(() => {
+  // Periodically ensure kiosk mode stays active (not in dev windowed).
+  const kioskInterval = WINDOWED ? null : setInterval(() => {
     if (!mainWindow || mainWindow.isDestroyed()) {
-      clearInterval(kioskInterval);
+      if (kioskInterval) clearInterval(kioskInterval);
       return;
     }
     try {
@@ -380,7 +387,7 @@ function createKioskWindow() {
   }, 5000);
 
   mainWindow.on('closed', () => {
-    clearInterval(kioskInterval);
+    if (kioskInterval) clearInterval(kioskInterval);
     if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
     if (updateTimer) { clearInterval(updateTimer); updateTimer = null; }
     mainWindow = null;

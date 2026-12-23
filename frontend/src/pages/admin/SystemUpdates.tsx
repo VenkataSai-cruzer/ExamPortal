@@ -43,7 +43,7 @@ export default function SystemUpdates() {
 
   return (
     <div className="page-section">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="page-header flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="page-title">System Updates</h1>
           <p className="page-subtitle">Centralized release management and device update status.</p>

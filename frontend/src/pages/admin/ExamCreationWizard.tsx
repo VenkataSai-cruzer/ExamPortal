@@ -288,7 +288,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         <button className="btn-ghost btn-sm" onClick={onClose}>Close</button>
       </div>
 
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-600">
+      <div className="sticky top-[var(--admin-page-header-h,0px)] z-10 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-600">
         <span><strong className="text-gray-900">{title || 'Untitled exam'}</strong></span>
         <span>{subject_name.trim() || 'No subject'}</span>
         <span>{question_delivery === 'random' ? `Random ${questions_per_student} of ${selected.length} pool` : 'Same questions for all'}</span>
@@ -364,7 +364,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               </div>
             </div>
           )}
-          <div className="sticky bottom-0 flex justify-end gap-3 bg-white border-t border-gray-100 py-2">
+          <div className="sticky bottom-0 z-10 flex justify-end gap-3 bg-white border-t border-gray-100 py-2">
             <button className="btn-primary" onClick={() => { const v = validateStep(); if (v) { setError(v); return; } setStep(2); }}>Next: Questions</button>
           </div>
         </div>
@@ -479,7 +479,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               </div>
             </div>
           )}
-          <div className="sticky bottom-0 flex justify-between gap-3 bg-white border-t border-gray-100 py-2">
+          <div className="sticky bottom-0 z-10 flex justify-between gap-3 bg-white border-t border-gray-100 py-2">
             <button className="btn-ghost" onClick={() => setStep(1)}>Back</button>
             {createdExamId ? (
               <div className="flex gap-3">

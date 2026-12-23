@@ -547,7 +547,7 @@ export default function StudentImport() {
 
   return (
     <div className="space-y-6 max-w-6xl">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="page-header flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-gray-800">Import Students</h1>
           <p className="text-sm text-gray-500 mt-1">
@@ -635,8 +635,8 @@ export default function StudentImport() {
             </div>
           )}
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="table-scroll">
+            <table className="table-sticky-head w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 text-gray-500 text-left border-b border-gray-200">
                   {source.columns.map((c) => <th key={c.ordinal} className="px-3 py-2 font-medium">{c.source_header || `Column ${c.ordinal + 1}`}</th>)}
@@ -674,8 +674,8 @@ export default function StudentImport() {
           <p className="text-sm text-gray-600">
             Choose which student field each column supplies. Required fields are marked; unmapped columns are kept in the source file but not imported.
           </p>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="table-scroll">
+            <table className="table-sticky-head w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 text-gray-500 text-left border-b border-gray-200">
                   <th className="px-3 py-2 font-medium">Source column</th>
@@ -774,8 +774,8 @@ export default function StudentImport() {
             ))}
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="table-scroll">
+            <table className="table-sticky-head w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 text-gray-500 text-left border-b border-gray-200">
                   <th className="px-3 py-2 font-medium">Row</th>

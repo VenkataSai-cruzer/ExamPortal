@@ -149,7 +149,7 @@ export default function CCTV() {
 
   return (
     <div className="page-section">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">CCTV</h1>
           <p className="page-subtitle">

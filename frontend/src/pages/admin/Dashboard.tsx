@@ -131,7 +131,7 @@ export default function Dashboard() {
     <div className="max-w-5xl space-y-8">
 
       {/* ── Header ── */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="page-header flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-gray-900">Dashboard</h1>
           <p className="text-sm text-gray-500 mt-0.5">System overview</p>

@@ -189,7 +189,7 @@ export default function Kiosks() {
 
   return (
     <div className="page-section">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Laboratory</h1>
           <p className="page-subtitle">One-time setup: install Student Kiosk on every lab PC, approve each PC here, set its permanent system number (PC-001) and physical row/seat. Normal seating follows this layout.</p>
@@ -200,7 +200,7 @@ export default function Kiosks() {
         </div>
       </div>
 
-      <div className="flex gap-2">
+      <div className="page-tabs flex gap-2 py-2 -my-2 overflow-x-auto">
         {(['devices','releases','deployments'] as const).map((t) => (
           <button key={t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ease-out ${tab === t ? 'bg-indigo-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
             {t.charAt(0).toUpperCase() + t.slice(1)}

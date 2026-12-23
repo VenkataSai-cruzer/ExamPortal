@@ -145,7 +145,7 @@ export default function Results() {
       <input className="input max-w-xs" placeholder="Search registration no. or name…" value={resultSearch} onChange={(e) => setResultSearch(e.target.value)} />
 
       {/* Tabs */}
-      <div className="flex gap-0 border-b border-gray-200" role="tablist" aria-label="Results views">
+      <div className="page-tabs flex gap-0 border-b border-gray-200 overflow-x-auto" role="tablist" aria-label="Results views">
         {([['results', 'Results'], ['analysis', 'Item analysis']] as const).map(([key, label]) => (
           <button key={key} role="tab" aria-selected={tab === key}
             onClick={() => setTab(key)}

@@ -1,5 +1,5 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import api from '../api/client';
 import CommandPalette from './CommandPalette';
@@ -52,6 +52,8 @@ const Icon = ({ name, size = 16 }: { name: string; size?: number }) => {
 export default function AdminLayout() {
   const { admin, logout } = useAdminAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const mainRef = useRef<HTMLElement>(null);
   const [primaryIP, setPrimaryIP] = useState<string>('');
   const [port, setPort] = useState<number>(3000);
   const [connectedCount, setConnectedCount] = useState(0);
@@ -73,6 +75,43 @@ export default function AdminLayout() {
     return () => { mounted = false; clearInterval(interval); };
   }, []);
 
+  // App-shell mode: lock document scrolling while the admin shell is
+  // mounted (see html.admin-shell in index.css). Removed on unmount
+  // so login/student pages scroll normally again.
+  useEffect(() => {
+    document.documentElement.classList.add('admin-shell');
+    return () => document.documentElement.classList.remove('admin-shell');
+  }, []);
+
+  // Each admin page starts at the top of the internal scroll region,
+  // and sticky tab bars stack under the measured page-header height.
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    main.scrollTo({ top: 0 });
+    setMobileMenuOpen(false);
+    const header = main.querySelector<HTMLElement>('.page-header');
+    if (!header) {
+      main.style.setProperty('--admin-page-header-h', '0px');
+      return;
+    }
+    const apply = () =>
+      main.style.setProperty('--admin-page-header-h', `${header.offsetHeight}px`);
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
+
   const handleLogout = () => { logout(); navigate('/admin/login'); };
   const mainNav   = navItems.filter((n) => n.group === 'main');
   const systemNav = navItems.filter((n) => n.group === 'system');
@@ -82,7 +121,7 @@ export default function AdminLayout() {
     : 'FA';
 
   return (
-    <div className="min-h-screen flex" style={{ backgroundColor: '#F7F8FA' }}>
+    <div className="flex h-dvh max-h-dvh w-full overflow-hidden" style={{ backgroundColor: '#F7F8FA' }}>
 
       {/* Mobile overlay */}
       {mobileMenuOpen && (
@@ -96,26 +135,24 @@ export default function AdminLayout() {
           SIDEBAR — clean white/gray, left border only
           ============================================================ */}
       <aside
-        className={`bg-white border-r border-gray-200 flex flex-col shrink-0
-          transition-all duration-200 ease-out z-50
-          ${sidebarCollapsed ? 'w-[56px]' : 'w-[220px]'}
-          ${mobileMenuOpen ? 'fixed inset-y-0 left-0 shadow-xl' : 'hidden md:flex'}`}
+        className={`bg-white border-r border-gray-200 flex-col shrink-0 h-full min-h-0
+          transition-all duration-200 ease-out z-50 w-[220px]
+          ${sidebarCollapsed ? 'md:w-[56px]' : 'md:w-[220px]'}
+          ${mobileMenuOpen ? 'flex fixed inset-y-0 left-0 shadow-xl' : 'hidden md:flex'}`}
       >
         {/* Wordmark */}
-        <div className={`h-14 border-b border-gray-100 flex items-center shrink-0
-          ${sidebarCollapsed ? 'justify-center px-0' : 'px-4 gap-2.5'}`}>
+        <div className={`h-14 border-b border-gray-100 flex items-center shrink-0 px-4 gap-2.5
+          ${sidebarCollapsed ? 'md:justify-center md:px-0 md:gap-0' : ''}`}>
           <div className="w-7 h-7 rounded-lg bg-gray-900 flex items-center justify-center shrink-0 text-white">
             <Icon name="pencil" size={14} />
           </div>
-          {!sidebarCollapsed && (
-            <span className="font-semibold text-sm text-gray-900 tracking-tight truncate">
-              {admin?.school_name || 'Proctify'}
-            </span>
-          )}
+          <span className={`font-semibold text-sm text-gray-900 tracking-tight truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            {admin?.school_name || 'Proctify'}
+          </span>
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
+        <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-3 px-2 space-y-0.5" aria-label="Admin">
           {mainNav.map((item) => (
             <NavLink
               key={item.to}
@@ -126,25 +163,23 @@ export default function AdminLayout() {
               className={({ isActive }) =>
                 `flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium
                  transition-colors duration-100
-                 ${sidebarCollapsed ? 'justify-center px-0' : ''}
+                 ${sidebarCollapsed ? 'md:justify-center md:px-0' : ''}
                  ${isActive
                    ? 'bg-gray-900 text-white'
                    : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'}`
               }
             >
               <Icon name={item.icon} size={15} />
-              {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+              <span className={`truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>{item.label}</span>
             </NavLink>
           ))}
 
           {/* Divider */}
           <div className="my-2 mx-1 border-t border-gray-100" />
 
-          {!sidebarCollapsed && (
-            <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400 select-none">
-              System
-            </div>
-          )}
+          <div className={`px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400 select-none ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            System
+          </div>
 
           {systemNav.map((item) => (
             <NavLink
@@ -156,40 +191,38 @@ export default function AdminLayout() {
               className={({ isActive }) =>
                 `flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium
                  transition-colors duration-100
-                 ${sidebarCollapsed ? 'justify-center px-0' : ''}
+                 ${sidebarCollapsed ? 'md:justify-center md:px-0' : ''}
                  ${isActive
                    ? 'bg-gray-900 text-white'
                    : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'}`
               }
             >
               <Icon name={item.icon} size={15} />
-              {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+              <span className={`truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>{item.label}</span>
             </NavLink>
           ))}
         </nav>
 
         {/* User + logout */}
-        <div className="border-t border-gray-100 px-2 py-3 space-y-0.5">
-          {!sidebarCollapsed && (
-            <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg">
-              <div className="w-6 h-6 rounded-full bg-gray-900 text-white flex items-center justify-center text-[10px] font-bold shrink-0 select-none">
-                {initials}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold text-gray-900 truncate leading-tight">{admin?.full_name}</div>
-                <div className="text-[10px] text-gray-400 capitalize leading-tight">{admin?.role || 'admin'}</div>
-              </div>
+        <div className="border-t border-gray-100 px-2 py-3 space-y-0.5 shrink-0">
+          <div className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            <div className="w-6 h-6 rounded-full bg-gray-900 text-white flex items-center justify-center text-[10px] font-bold shrink-0 select-none">
+              {initials}
             </div>
-          )}
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-gray-900 truncate leading-tight">{admin?.full_name}</div>
+              <div className="text-[10px] text-gray-400 capitalize leading-tight">{admin?.role || 'admin'}</div>
+            </div>
+          </div>
           <button
             onClick={handleLogout}
             title={sidebarCollapsed ? 'Sign out' : undefined}
             className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium w-full
               text-gray-400 hover:bg-gray-100 hover:text-gray-900 transition-colors duration-100
-              ${sidebarCollapsed ? 'justify-center px-0' : ''}`}
+              ${sidebarCollapsed ? 'md:justify-center md:px-0' : ''}`}
           >
             <Icon name="log-out" size={15} />
-            {!sidebarCollapsed && <span>Sign out</span>}
+            <span className={sidebarCollapsed ? 'md:hidden' : undefined}>Sign out</span>
           </button>
         </div>
       </aside>
@@ -197,16 +230,17 @@ export default function AdminLayout() {
       {/* ============================================================
           MAIN
           ============================================================ */}
-      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+      <div className="flex-1 min-w-0 min-h-0 h-full flex flex-col overflow-hidden">
 
         {/* Topbar */}
-        <header className="h-14 bg-white border-b border-gray-200 px-4 flex items-center justify-between gap-4 shrink-0">
+        <header className="h-14 bg-white border-b border-gray-200 px-4 flex items-center justify-between gap-4 shrink-0 relative z-30">
           <div className="flex items-center gap-1">
             {/* Mobile */}
             <button
               className="md:hidden btn-ghost btn-icon -ml-1"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open menu"
+              aria-expanded={mobileMenuOpen}
             >
               <Icon name="menu" />
             </button>
@@ -246,7 +280,7 @@ export default function AdminLayout() {
             {/* Connected */}
             <div className="flex items-center gap-1.5 text-xs font-medium text-gray-600">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-              {connectedCount} online
+              {connectedCount}<span className="hidden sm:inline">online</span>
             </div>
 
             {/* Avatar */}
@@ -256,9 +290,16 @@ export default function AdminLayout() {
           </div>
         </header>
 
-        {/* Page */}
-        <main className="flex-1 overflow-y-auto p-5 sm:p-6 lg:p-8">
-          <Outlet />
+        {/* Page — the only scrolling region in the admin shell.
+            Sidebar/topbar stay fixed; page headers, tab bars, tables
+            and modals manage their own internal scroll/sticky. */}
+        <main
+          ref={mainRef}
+          className="admin-main flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain"
+        >
+          <div className="admin-page">
+            <Outlet />
+          </div>
         </main>
 
         <CommandPalette />

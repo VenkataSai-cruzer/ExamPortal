@@ -12,12 +12,12 @@ export default function Settings() {
 
   return (
     <div className="page-section">
-      <div>
+      <div className="page-header">
         <h1 className="page-title">Settings</h1>
         <p className="page-subtitle">Manage your college profile, account, and system data.</p>
       </div>
 
-      <div className="flex gap-1 border-b border-gray-200">
+      <div className="page-tabs flex gap-1 border-b border-gray-200 overflow-x-auto">
         {([
           ['profile', 'Profile & Security'],
           ['faculty', 'Faculty & Subjects'],
@@ -657,9 +657,9 @@ function ActivityTab() {
         </div>
         <button className="btn-secondary text-xs" onClick={verifyChain}>Verify Audit Chain</button>
       </div>
-      <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
-        <table className="w-full text-sm">
-          <thead className="sticky top-0 bg-gray-50">
+      <div className="table-scroll border-0 rounded-none max-h-[600px]">
+        <table className="table-sticky-head w-full text-sm">
+          <thead className="bg-gray-50">
             <tr className="text-gray-500 text-left border-b border-gray-200">
               <th className="px-4 py-2.5 font-medium">Time</th>
               <th className="px-4 py-2.5 font-medium">Actor</th>

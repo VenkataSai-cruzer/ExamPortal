@@ -152,7 +152,7 @@ export default function Exams() {
 
   return (
     <div className="page-section">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Exams</h1>
           <p className="page-subtitle">Flow: Create exam (draft) → Seating Normal/Toast → Publish Seating → Start Kiosk (lobby) → Start Exam → End Exam → Results PDF/Excel + Certificates.</p>
@@ -326,13 +326,13 @@ export default function Exams() {
 
       {launchResult && (
         <div className="modal-overlay animate-modal-backdrop">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg animate-modal-content" role="dialog" aria-modal="true" aria-label="Publish result">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg animate-modal-content flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden my-auto" role="dialog" aria-modal="true" aria-label="Publish result">
             <div className="px-4 py-3 border-b border-gray-100">
               <h3 className="text-base font-semibold text-gray-900">Kiosk Lobby: {launchResult.title}</h3>
               <p className="text-sm text-gray-500 mt-1">{launchResult.message}</p>
               <p className="text-sm mt-2"><b>{launchResult.launched || 0}</b> PC(s) sent launch command · <b>{launchResult.failed || 0}</b> need attention</p>
             </div>
-            <div className="px-3 py-3 space-y-1.5 max-h-80 overflow-auto">
+            <div className="px-3 py-3 space-y-1.5 max-h-80 overflow-auto overscroll-contain min-h-0">
               {(launchResult.results || []).length === 0 && <p className="text-sm text-amber-700 bg-amber-50 rounded-lg px-3 py-2">{launchResult.reason || 'No PCs opened. Approve PCs in Laboratory and keep the kiosk agent running, then Start Kiosk again.'}</p>}
               {(launchResult.results || []).map((r: any, i: number) => (
                 <div key={i} className={`text-sm rounded-lg px-3 py-2 ${r.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>

@@ -61,7 +61,7 @@ export default function CommandPalette() {
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center bg-gray-900/50 px-4 pt-[12vh] animate-modal-backdrop"
       onClick={() => setOpen(false)} role="dialog" aria-modal="true" aria-label="Quick navigation">
-      <div className="w-full max-w-lg bg-white rounded-3xl shadow-card-xl overflow-hidden animate-modal-content"
+      <div className="w-full max-w-lg bg-white rounded-3xl shadow-card-xl overflow-hidden animate-modal-content flex flex-col max-h-[calc(100dvh-12vh-2rem)]"
         onClick={(e) => e.stopPropagation()}>
         <input
           ref={inputRef}
@@ -76,7 +76,7 @@ export default function CommandPalette() {
           className="w-full px-4 py-3.5 text-sm outline-none border-b border-gray-100"
           aria-label="Search sections"
         />
-        <ul className="max-h-80 overflow-y-auto p-2 space-y-0.5">
+        <ul className="max-h-80 overflow-y-auto overscroll-contain min-h-0 p-2 space-y-0.5">
           {filtered.map((item, i) => (
             <li key={item.to}>
               <button

@@ -17,6 +17,20 @@
 @layer base {
   html, body, #root { height: 100%; }
 
+  /* Admin app shell: the document itself never scrolls. Only the
+     shell's <main> (and nested tables/modals) scroll internally.
+     The class is added by AdminLayout on mount and removed on
+     unmount, so student kiosk / login pages keep normal document
+     scrolling and fullscreen behaviour. */
+  html.admin-shell,
+  html.admin-shell body,
+  html.admin-shell #root {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+  html.admin-shell body { overscroll-behavior: none; }
+
   body {
     background-color: #F7F8FA;
     @apply text-gray-900 antialiased;
@@ -119,12 +133,37 @@
   /* ================================================================
      TABLES
      ================================================================ */
-  .table-container { @apply overflow-x-auto rounded-xl border border-gray-200 bg-white; }
+  /* Tables scroll inside their own container (both axes) with a
+     sticky header row, instead of stretching the page. The height
+     cap leaves room for the topbar + sticky page header/filters. */
+  .table-container {
+    @apply overflow-auto overscroll-contain rounded-xl border border-gray-200 bg-white;
+    max-height: clamp(16rem, calc(100dvh - 18rem), 60rem);
+    scrollbar-gutter: stable;
+  }
+  /* Same internal-scroll behaviour for hand-rolled tables that do
+     not use .table (StudentImport, Settings audit log). */
+  .table-scroll {
+    @apply overflow-auto overscroll-contain rounded-xl border border-gray-200 bg-white;
+    max-height: clamp(16rem, calc(100dvh - 18rem), 60rem);
+    scrollbar-gutter: stable;
+  }
   .table           { @apply w-full text-sm; }
-  .table thead     { @apply bg-gray-50/80; }
+  .table thead     { @apply bg-gray-50; }
   .table th {
     @apply px-4 py-3 text-left font-semibold text-gray-500 text-xs uppercase
            tracking-wider border-b border-gray-200;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background-color: #F9FAFB;
+    box-shadow: inset 0 -1px 0 #E5E7EB;
+  }
+  .table-sticky-head th {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background-color: #F9FAFB;
   }
   .table td              { @apply px-4 py-3.5 text-gray-700 border-b border-gray-100; }
   .table tbody tr        { @apply transition-colors duration-100 hover:bg-gray-50/60; }
@@ -135,18 +174,19 @@
      ================================================================ */
   .modal-overlay    {
     @apply fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-50
-           flex items-center justify-center p-4;
+           flex items-center justify-center p-4 overflow-y-auto overscroll-contain;
   }
   .modal-container  {
-    @apply bg-white rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto w-full;
+    @apply bg-white rounded-2xl shadow-2xl w-full flex flex-col overflow-hidden;
+    max-height: calc(100dvh - 2rem);
   }
   .modal-header     {
-    @apply px-5 py-4 border-b border-gray-100 flex items-center justify-between;
+    @apply px-5 py-4 border-b border-gray-100 flex items-center justify-between shrink-0;
   }
-  .modal-body       { @apply p-5; }
+  .modal-body       { @apply p-5 overflow-y-auto overscroll-contain min-h-0 flex-1; }
   .modal-footer     {
     @apply px-5 py-4 border-t border-gray-100 flex justify-end gap-2.5
-           bg-gray-50/60 rounded-b-2xl;
+           bg-gray-50/60 rounded-b-2xl shrink-0;
   }
 
   /* ================================================================
@@ -154,6 +194,47 @@
      ================================================================ */
   .page-section     { @apply space-y-6; }
   .page-header      { @apply mb-6; }
+
+  /* ---- Admin shell scroll regions (see AdminLayout) ---- */
+  .admin-main {
+    scrollbar-gutter: stable;
+    /* Measured by AdminLayout; used to stack sticky tabs/toolbars
+       directly under the sticky page header. */
+    --admin-page-header-h: 0px;
+  }
+  .admin-page {
+    --admin-pad-x: 1rem;
+    padding: 0.75rem var(--admin-pad-x) 2rem;
+    min-height: 100%;
+  }
+  @media (min-width: 640px)  { .admin-page { --admin-pad-x: 1.5rem; } }
+  @media (min-width: 1024px) { .admin-page { --admin-pad-x: 2rem; } }
+
+  /* Sticky page header: title + primary actions stay visible while
+     only the content below scrolls. Scoped to the admin shell so
+     nothing outside it is affected. */
+  .admin-main .page-header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    margin-bottom: 0;
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+    background-color: rgb(247 248 250 / 0.92);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-bottom: 1px solid rgb(229 231 235 / 0.8);
+  }
+  /* Tab bars stick directly under the page header. */
+  .admin-main .page-tabs {
+    position: sticky;
+    top: var(--admin-page-header-h);
+    z-index: 15;
+    background-color: rgb(247 248 250 / 0.92);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .admin-main .page-tabs > * { flex-shrink: 0; }
   .page-title       { @apply text-2xl font-bold text-gray-900 tracking-tight; }
   .page-subtitle    { @apply text-sm text-gray-500 mt-1 font-normal; }
   .section-title    { @apply text-base font-semibold text-gray-900; }

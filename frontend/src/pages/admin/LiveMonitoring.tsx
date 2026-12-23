@@ -263,7 +263,7 @@ export default function LiveMonitoring() {
   if (projector && snapshot && summary) {
     const alerts = snapshot.events.filter((e) => e.type === 'tab_switch').slice(0, 5);
     return (
-      <div ref={projectorRef} className="fixed inset-0 bg-gray-950 text-white flex flex-col p-10 overflow-auto">
+      <div ref={projectorRef} className="fixed inset-0 bg-gray-950 text-white flex flex-col p-10 overflow-auto overscroll-contain">
         <div className="flex items-start justify-between gap-6">
           <div>
             <div className="text-indigo-300 text-sm font-semibold uppercase tracking-widest">Examination in progress</div>
@@ -308,7 +308,7 @@ export default function LiveMonitoring() {
 
   return (
     <div className="page-section">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Live Monitor</h1>
           <p className="page-subtitle">Seated students, system health, progress and flags. If a PC gets stuck, move the student to a spare system — answers and time are preserved.</p>

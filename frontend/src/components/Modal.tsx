@@ -23,6 +23,7 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
     const prev = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const first = panelRef.current?.querySelector<HTMLElement>(
       'input, select, textarea, button:not([aria-label="Close"])'
@@ -30,7 +31,7 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
     (first || panelRef.current)?.focus();
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
+      document.body.style.overflow = prevOverflow;
       prev?.focus?.();
     };
   }, [open, onClose]);
@@ -39,7 +40,7 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
 
   return (
     <div
-      className="fixed inset-0 bg-black/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-modal-backdrop"
+      className="fixed inset-0 bg-black/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-modal-backdrop"
       onClick={onClose}
     >
       <div
@@ -49,7 +50,7 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className={`relative w-full ${sizeClasses[size]} bg-white rounded-2xl shadow-xl animate-modal-content max-h-[90vh] flex flex-col outline-none`}
+        className={`relative w-full ${sizeClasses[size]} bg-white rounded-2xl shadow-xl animate-modal-content max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden outline-none my-auto`}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 shrink-0">
@@ -65,7 +66,7 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
           </button>
         </div>
         {/* Body */}
-        <div className="p-5 overflow-y-auto">{children}</div>
+        <div className="p-5 overflow-y-auto overscroll-contain min-h-0 flex-1">{children}</div>
       </div>
     </div>
   );

@@ -173,7 +173,7 @@ export default function Seating() {
 
   return (
     <div className="page-section">
-      <div>
+      <div className="page-header">
         <h1 className="page-title">Seating Plans</h1>
         <p className="page-subtitle">Select exam, choose Normal or Toast, save and lock. Then Exams: Publish Seating, Start Kiosk, Start Exam.</p>
       </div>

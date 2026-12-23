@@ -16,6 +16,7 @@ export default function Students() {
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('');
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -44,6 +45,7 @@ export default function Students() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, classFilter]);
+  const pageStudents = students.slice((page - 1) * 50, page * 50);
 
   const openAdd = () => {
     setEditingId(null); setForm(emptyForm); setFormError(''); setModalOpen(true);
@@ -91,9 +93,9 @@ export default function Students() {
 
       {/* Filters */}
       <div className="flex flex-wrap gap-2">
-        <input className="input max-w-xs" placeholder="Search name or admission no." value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className="input w-40" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
-          <option value="">All classes</option>
+        <input className="input max-w-xs" placeholder="Search name or registration no." value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        <select className="input w-40" value={classFilter} onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}>
+          <option value="">All sections</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </div>
@@ -103,18 +105,18 @@ export default function Students() {
         <table className="table">
           <thead>
             <tr>
-              <th>Admission no.</th>
+              <th>Registration no.</th>
               <th>Name</th>
-              <th>Class</th>
+              <th>Section</th>
               <th />
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr><td colSpan={4} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
-            ) : students.length === 0 ? (
+            ) : pageStudents.length === 0 ? (
               <tr><td colSpan={4} className="py-12 text-center text-gray-400 text-sm">No students found.</td></tr>
-            ) : students.map((s) => (
+            ) : pageStudents.map((s) => (
               <tr key={s.id}>
                 <td className="font-mono text-gray-700 text-xs">{s.admission_number}</td>
                 <td className="font-medium text-gray-900">{s.surname} {s.first_name}{s.other_name ? ` ${s.other_name}` : ''}</td>
@@ -135,11 +137,21 @@ export default function Students() {
         </table>
       </div>
 
+      {students.length > 50 && (
+        <div className="flex items-center justify-between text-sm text-gray-500">
+          <span>Showing {pageStudents.length} of {students.length} · Page {page} of {Math.ceil(students.length / 50)}</span>
+          <div className="flex gap-2">
+            <button className="btn-secondary btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+            <button className="btn-secondary btn-sm" disabled={page >= Math.ceil(students.length / 50)} onClick={() => setPage(page + 1)}>Next</button>
+          </div>
+        </div>
+      )}
+
       {/* Add / Edit modal */}
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit student' : 'Add student'}>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="field">
-            <label className="label">Admission number</label>
+            <label className="label">Registration number</label>
             <input className="input" value={form.admission_number} onChange={(e) => setForm({ ...form, admission_number: e.target.value })} required />
           </div>
           <div className="form-row">
@@ -157,7 +169,7 @@ export default function Students() {
             <input className="input" value={form.other_name} onChange={(e) => setForm({ ...form, other_name: e.target.value })} />
           </div>
           <div className="field">
-            <label className="label">Class</label>
+            <label className="label">Section</label>
             <select className="input" value={form.class_id} onChange={(e) => setForm({ ...form, class_id: e.target.value })}>
               <option value="">— None —</option>
               {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

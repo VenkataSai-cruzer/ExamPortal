@@ -12,12 +12,8 @@ const navItems = [
   { to: '/admin/live',      label: 'Live Monitor',   icon: 'activity',       group: 'main' },
   { to: '/admin/results',   label: 'Results',        icon: 'check-circle',   group: 'main' },
   { to: '/admin/certificates', label: 'Certificates',icon: 'award',          group: 'main' },
-  { to: '/admin/reports',   label: 'Reports',        icon: 'bar-chart-2',    group: 'main' },
-  { to: '/admin/cctv',      label: 'CCTV',           icon: 'camera',         group: 'system' },
   { to: '/admin/kiosks',    label: 'Laboratory',         icon: 'monitor',        group: 'system' },
   { to: '/admin/seating',   label: 'Seating Plans',        icon: 'layout',         group: 'system' },
-  { to: '/admin/system-updates', label: 'Updates',   icon: 'refresh-cw',    group: 'system' },
-  { to: '/admin/retention', label: 'Retention',      icon: 'archive',        group: 'system' },
   { to: '/admin/settings',  label: 'Settings',       icon: 'settings',       group: 'system' },
 ];
 
@@ -112,7 +108,7 @@ export default function AdminLayout() {
           </div>
           {!sidebarCollapsed && (
             <span className="font-semibold text-sm text-gray-900 tracking-tight truncate">
-              {admin?.school_name || 'ExamPortal'}
+              {admin?.school_name || 'Proctify'}
             </span>
           )}
         </div>

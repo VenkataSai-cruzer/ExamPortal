@@ -266,7 +266,6 @@ export default function Dashboard() {
         <Link to="/admin/live"            className="btn-secondary btn-sm gap-1.5"><Icon name="clock" size={13} /> Live monitor</Link>
         <Link to="/admin/students/import" className="btn-secondary btn-sm gap-1.5"><Icon name="users" size={13} /> Import students</Link>
         <Link to="/admin/results"         className="btn-secondary btn-sm gap-1.5"><Icon name="award" size={13} /> Results</Link>
-        <Link to="/admin/reports"         className="btn-secondary btn-sm gap-1.5"><Icon name="bar-chart-2" size={13} /> Reports</Link>
       </div>
 
       {/* ── Stats ── */}
@@ -289,7 +288,7 @@ export default function Dashboard() {
         <StatCard
           label="Average score"
           value={summary ? `${summary.averageScore}%` : undefined}
-          to="/admin/reports"
+          to="/admin/results"
         />
       </div>
 

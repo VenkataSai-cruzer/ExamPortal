@@ -9,7 +9,7 @@ const ITEMS = [
   { label: 'Import students', to: '/admin/students/import', hint: 'Excel / CSV' },
   { label: 'Questions', to: '/admin/questions', hint: 'Question bank' },
   { label: 'Exams', to: '/admin/exams', hint: 'Create & release' },
-  { label: 'Live Monitoring', to: '/admin/live', hint: 'Watch the lab' },
+  { label: 'Live Monitor', to: '/admin/live', hint: 'Watch the lab' },
   { label: 'Results', to: '/admin/results', hint: 'Scores & exports' },
   { label: 'Certificates', to: '/admin/certificates', hint: 'Issue & verify' },
   { label: 'Reports', to: '/admin/reports', hint: 'Analytics' },

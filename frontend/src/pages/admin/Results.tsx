@@ -25,6 +25,7 @@ export default function Results() {
   const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const [exams, setExams] = useState<Exam[]>([]);
+  const [resultSearch, setResultSearch] = useState('');
   const [examId, setExamId] = useState(searchParams.get('examId') || '');
   const [results, setResults] = useState<ResultRow[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -141,6 +142,8 @@ export default function Results() {
         </div>
       )}
 
+      <input className="input max-w-xs" placeholder="Search registration no. or name…" value={resultSearch} onChange={(e) => setResultSearch(e.target.value)} />
+
       {/* Tabs */}
       <div className="flex gap-0 border-b border-gray-200" role="tablist" aria-label="Results views">
         {([['results', 'Results'], ['analysis', 'Item analysis']] as const).map(([key, label]) => (
@@ -193,7 +196,7 @@ export default function Results() {
           <table className="table">
             <thead>
               <tr>
-                <th>Admission no.</th><th>Name</th><th>Class</th><th>Assigned System</th>
+                <th>Registration no.</th><th>Name</th><th>Section</th><th>Assigned System</th>
                 <th className="text-center">Tab switches</th><th>Score</th>
                 <th>%</th><th>Result</th><th>Submitted</th><th />
               </tr>
@@ -203,7 +206,7 @@ export default function Results() {
                 <tr><td colSpan={10} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
               ) : results.length === 0 ? (
                 <tr><td colSpan={10} className="py-12 text-center text-gray-400 text-sm">No submissions for this exam.</td></tr>
-              ) : results.map((r) => (
+              ) : results.filter((r) => !resultSearch || `${r.admission_number} ${r.surname} ${r.first_name}`.toLowerCase().includes(resultSearch.toLowerCase())).map((r) => (
                 <tr key={r.id}>
                   <td className="font-mono text-xs text-gray-700">{r.admission_number}</td>
                   <td className="font-medium text-gray-900">{r.surname} {r.first_name}</td>

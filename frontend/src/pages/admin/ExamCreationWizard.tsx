@@ -54,6 +54,8 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const [saving, setSaving] = useState(false);
   const [createdExamId, setCreatedExamId] = useState<number | null>(null);
   const [importingQuestions, setImportingQuestions] = useState(false);
+  const [questionSearch, setQuestionSearch] = useState('');
+  const [questionTotal, setQuestionTotal] = useState(0);
 
   async function importQuestionsCSV(file: File) {
     setImportingQuestions(true);
@@ -72,8 +74,8 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       showToast(`${created} question${created !== 1 ? 's' : ''} imported.`);
       if (errors?.length) showToast(`${errors.length} row(s) skipped — check format.`, 'error');
       // Reload questions
-      const qRes = await api.get('/questions?pageSize=200');
-      setAllQuestions(qRes.data.questions || []);
+      const qRes = await api.get('/questions?pageSize=1000');
+      setAllQuestions(qRes.data.questions || []); setQuestionTotal(qRes.data.total || (qRes.data.questions || []).length);
     } catch (e) {
       setError(apiErrorMessage(e));
     } finally {
@@ -102,7 +104,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       const [subjRes, classRes, qRes] = await Promise.all([
         api.get('/meta/subjects'),
         api.get('/meta/classes'),
-        api.get('/questions?pageSize=200'),
+        api.get('/questions?pageSize=1000'),
       ]);
       setSubjects(subjRes.data.subjects || []);
       setClasses(classRes.data.classes || []);
@@ -113,6 +115,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const availableQuestions = allQuestions.filter((q) => {
     if (subject_id && q.subject_id !== Number(subject_id)) return false;
     if (class_id && q.class_id && Number(q.class_id) !== Number(class_id)) return false;
+    if (questionSearch && !q.question_text.toLowerCase().includes(questionSearch.toLowerCase())) return false;
     return true;
   });
 
@@ -235,7 +238,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   if (!open) return null;
 
   return (
-    <div className="card p-2 space-y-3">
+    <div className="card p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-gray-900">Create Exam</h2>
@@ -244,6 +247,13 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         <button className="btn-ghost btn-sm" onClick={onClose}>Close</button>
       </div>
 
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-600">
+        <span><strong className="text-gray-900">{title || 'Untitled exam'}</strong></span>
+        <span>{subjects.find((s) => s.id === Number(subject_id))?.name || 'No subject'}</span>
+        <span>{classes.find((c) => c.id === Number(class_id))?.name || 'All sections'}</span>
+        <span>{duration_minutes} min · pass {pass_mark_percent}%</span>
+        <span>{selected.length} questions · {totalMarks} marks</span>
+      </div>
       <ol className="flex flex-wrap gap-2">
         {['Details', 'Questions'].map((label, i) => (
           <li key={label} className={i + 1 === step ? 'badge-primary' : 'badge-neutral'}>
@@ -270,9 +280,9 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               </select>
             </div>
             <div>
-              <label className="label">Class/course (optional)</label>
+              <label className="label">Section (optional)</label>
               <select className="input" value={class_id} onChange={(e) => { setClass_id(e.target.value); suggestTitle(subject_id, e.target.value); }}>
-                <option value="">All classes</option>
+                <option value="">All sections</option>
                 {classes.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -310,8 +320,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               </div>
             </div>
           )}
-          <div className="flex justify-between gap-3">
-            <button className="btn-ghost" onClick={onClose}>Cancel</button>
+          <div className="sticky bottom-0 flex justify-end gap-3 bg-white border-t border-gray-100 py-2">
             <button className="btn-primary" onClick={() => { const v = validateStep(); if (v) { setError(v); return; } setStep(2); }}>Next: Questions</button>
           </div>
         </div>
@@ -325,9 +334,11 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
             <button type="button" className="btn-secondary btn-sm" onClick={() => setSelected(availableQuestions.slice(0, Math.max(1, autoPickCount)).map((x) => ({ id: x.id, marks: 1 })))}>Auto-pick {Math.min(autoPickCount, availableQuestions.length)} of {availableQuestions.length}</button>
             <span className="text-xs text-gray-400">or tick questions manually below</span>
           </div>
+          {questionTotal > allQuestions.length && <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Showing first {allQuestions.length} of {questionTotal} questions. Filter by subject/section to narrow the list.</p>}
+          <input className="input" placeholder="Search questions…" value={questionSearch} onChange={(e) => setQuestionSearch(e.target.value)} />
           <div>
             <label className="label">Questions ({availableQuestions.length} available)</label>
-            <div className="max-h-72 overflow-auto border border-gray-200 rounded-lg">
+            <div className="max-h-56 overflow-auto border border-gray-200 rounded-lg">
               {availableQuestions.length === 0 && <div className="p-3 text-sm text-gray-400">No questions match this subject/class.</div>}
               {availableQuestions.map((q) => (
                 <label key={q.id} className="flex items-center gap-3 px-3 py-2 border-b border-gray-100 last:border-0 hover:bg-gray-50">
@@ -340,7 +351,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           </div>
           <div>
             <div className="flex gap-2 items-center">
-              <button className="btn-ghost btn-sm" onClick={() => setShowNewQuestion((v) => !v)}>
+              <button className="btn-ghost btn-sm" onClick={() => { setNewQuestion((q) => ({ ...q, subject_id: q.subject_id || subject_id })); setShowNewQuestion((v) => !v); }}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                 New question
               </button>
@@ -407,6 +418,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           {selected.length > 0 && (
             <div className="space-y-2">
               <label className="label">Selected questions and marks ({selected.length} selected, total marks {totalMarks})</label>
+              <div className="max-h-44 overflow-auto border border-gray-100 rounded-lg px-2">
               {selected.map((s) => {
                 const q = allQuestions.find((x) => x.id === s.id);
                 return (
@@ -420,9 +432,10 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
-          <div className="flex justify-between gap-3">
+          <div className="sticky bottom-0 flex justify-between gap-3 bg-white border-t border-gray-100 py-2">
             <button className="btn-ghost" onClick={() => setStep(1)}>Back</button>
             {createdExamId ? (
               <div className="flex gap-3">

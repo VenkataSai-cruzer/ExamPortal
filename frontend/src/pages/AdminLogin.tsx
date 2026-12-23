@@ -51,7 +51,7 @@ export default function AdminLogin() {
           <div className="w-7 h-7 rounded-lg bg-gray-900 flex items-center justify-center text-white">
             <LogoMark />
           </div>
-          <span className="font-semibold text-sm tracking-tight">ExamPortal</span>
+          <span className="font-semibold text-sm tracking-tight">Proctify</span>
         </Link>
       </header>
 
@@ -105,7 +105,7 @@ export default function AdminLogin() {
               <div className="mb-7">
                 <h1 className="text-xl font-bold text-gray-900">Sign in</h1>
                 <p className="text-sm text-gray-500 mt-1.5">
-                  Faculty access to ExamPortal
+                  Faculty access to Proctify
                 </p>
               </div>
 

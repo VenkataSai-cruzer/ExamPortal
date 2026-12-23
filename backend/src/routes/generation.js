@@ -7,6 +7,9 @@ const { sanitizeText } = require('../utils/sanitize');
 const { generateClozeQuestions } = require('../utils/clozeGenerator');
 
 const router = express.Router();
+const MAX_GENERATE = 100;
+function parseCount(count){ const n=Number(count); if(!Number.isInteger(n)||n<1||n>MAX_GENERATE) return null; return n; }
+function countError(res){ return res.status(400).json({error:`Number of questions must be between 1 and ${MAX_GENERATE}.`}); }
 router.use(requireAdmin);
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -28,6 +31,7 @@ router.get('/status', (req, res) => {
       available: true,
       reason: null,
     },
+    maxCount: MAX_GENERATE,
   });
 });
 
@@ -37,13 +41,14 @@ router.post('/cloze', (req, res) => {
   if (!text || !text.trim()) return res.status(400).json({ error: 'Text passage is required.' });
   if (!subject_id) return res.status(400).json({ error: 'subject_id is required.' });
 
+  const requested = parseCount(count); if (requested === null) return countError(res);
   try {
-    const generated = generateClozeQuestions(text.trim(), { count: Math.min(Number(count) || 5, 20), difficulty });
+    const generated = generateClozeQuestions(text.trim(), { count: requested, difficulty });
     if (generated.length === 0) {
       return res.status(400).json({ error: 'Could not generate questions from the provided text. Try a longer passage with more content words.' });
     }
     // Return generated questions for review (not saved yet)
-    res.json({ questions: generated, mode: 'cloze', count: generated.length });
+    res.json({ questions: generated, mode: 'cloze', count: generated.length, requested, message: generated.length < requested ? `Generated ${generated.length} of ${requested} requested — the passage did not contain enough distinct content for more. Add longer text to generate ${requested}.` : `Generated ${generated.length} of ${requested} requested.` });
   } catch (err) {
     console.error('Cloze generation error:', err);
     res.status(500).json({ error: 'Failed to generate Cloze questions.' });
@@ -60,43 +65,27 @@ router.post('/openai', async (req, res) => {
   if (!text || !text.trim()) return res.status(400).json({ error: 'Text or topic is required.' });
   if (!subject_id) return res.status(400).json({ error: 'subject_id is required.' });
 
+  const requested = parseCount(count); if (requested === null) return countError(res);
   try {
     const OpenAI = require('openai');
     const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
-    const prompt = `Generate ${Math.min(Number(count) || 5, 20)} multiple-choice questions based on the following text/topic. Each question must have exactly 4 options (A, B, C, D) with one correct answer and a brief explanation.
-
-Difficulty: ${difficulty}
-
-Text/Topic:
-${text.trim()}
-
-Respond ONLY with a valid JSON array of objects in this format:
-[
-  {
-    "question_text": "...",
-    "option_a": "...",
-    "option_b": "...",
-    "option_c": "...",
-    "option_d": "...",
-    "correct_option": "A",
-    "explanation": "..."
-  }
-]`;
-
-    const completion = await client.chat.completions.create({
-      model: process.env.OPENAI_MODEL || 'gpt-3.5-turbo',
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0.7,
-    });
-
-    const content = completion.choices[0]?.message?.content || '[]';
-    // Extract JSON array from response
-    const jsonMatch = content.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) {
-      return res.status(500).json({ error: 'Failed to parse OpenAI response.' });
+    const parsed = [];
+    const seen = new Set();
+    while (parsed.length < requested) {
+      const batch = Math.min(20, requested - parsed.length);
+      const prompt = `Generate ${batch} multiple-choice questions based on the following text/topic. Each question must have exactly 4 options (A, B, C, D) with one correct answer and a brief explanation.\n\nDifficulty: ${difficulty}\n\nText/Topic:\n${text.trim()}\n\nRespond ONLY with a valid JSON array of objects in this format:\n[{\"question_text\":\"...\",\"option_a\":\"...\",\"option_b\":\"...\",\"option_c\":\"...\",\"option_d\":\"...\",\"correct_option\":\"A\",\"explanation\":\"...\"}]`;
+      const completion = await client.chat.completions.create({ model: process.env.OPENAI_MODEL || 'gpt-3.5-turbo', messages: [{ role: 'user', content: prompt }], temperature: 0.7 });
+      const content = completion.choices[0]?.message?.content || '[]';
+      const jsonMatch = content.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) break;
+      let batchParsed; try { batchParsed = JSON.parse(jsonMatch[0]); } catch { break; }
+      if (!Array.isArray(batchParsed) || batchParsed.length === 0) break;
+      let added = 0;
+      for (const q of batchParsed) { const key = String(q.question_text||'').trim().toLowerCase(); if (!key || seen.has(key)) continue; seen.add(key); parsed.push(q); added++; if (parsed.length >= requested) break; }
+      if (!added) break;
     }
-    const parsed = JSON.parse(jsonMatch[0]);
+    if (parsed.length === 0) return res.status(500).json({ error: 'Failed to parse OpenAI response.' });
 
     const questions = parsed.map((q) => ({
       question_text: sanitizeText(q.question_text || ''),
@@ -110,7 +99,7 @@ Respond ONLY with a valid JSON array of objects in this format:
       _explanation: q.explanation || '',
     }));
 
-    res.json({ questions, mode: 'openai', count: questions.length });
+    res.json({ questions, mode: 'openai', count: questions.length, requested, message: questions.length < requested ? `Generated ${questions.length} of ${requested} requested — the model returned fewer distinct questions. Try again or add more text.` : `Generated ${questions.length} of ${requested} requested.` });
   } catch (err) {
     console.error('OpenAI generation error:', err);
     res.status(500).json({ error: 'Failed to generate questions via OpenAI: ' + (err.message || 'Unknown error') });
@@ -190,10 +179,10 @@ router.post('/save', (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
 
-  let saved = 0;
+  let saved = 0; let skipped = 0;
   const tx = db.transaction(() => {
     for (const q of questions) {
-      if (!q.question_text || !q.option_a || !q.option_b || !q.option_c || !q.option_d || !q.correct_option) continue;
+      if (!q.question_text || !q.option_a || !q.option_b || !q.option_c || !q.option_d || !q.correct_option) { skipped++; continue; }
       insertStmt.run(
         subject_id,
         class_id || null,
@@ -211,7 +200,7 @@ router.post('/save', (req, res) => {
   tx();
 
   logActivity('admin', 'QUESTIONS_GENERATED_SAVED', `count=${saved}`, req.ip);
-  res.json({ message: `${saved} question(s) saved to question bank.`, saved });
+  res.json({ message: skipped ? `${saved} question(s) saved, ${skipped} incomplete skipped.` : `${saved} question(s) saved to question bank.`, saved, skipped });
 });
 
 module.exports = router;

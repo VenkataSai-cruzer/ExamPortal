@@ -52,6 +52,8 @@ export default function Questions() {
   const [genLoading, setGenLoading] = useState(false);
   const [genQuestions, setGenQuestions] = useState<any[]>([]);
   const [genError, setGenError] = useState('');
+  const [genNotice, setGenNotice] = useState('');
+  const [page, setPage] = useState(1);
   const [genSaving, setGenSaving] = useState(false);
   const [pdfUploading, setPdfUploading] = useState(false);
   const [pdfInfo, setPdfInfo] = useState<{ pages: number; characters: number; filename: string } | null>(null);
@@ -62,7 +64,7 @@ export default function Questions() {
 
   const loadQuestions = () => {
     setLoading(true);
-    const params: any = { pageSize: 200 };
+    const params: any = { page, pageSize: 50 };
     if (search) params.search = search;
     if (subjectFilter) params.subjectId = subjectFilter;
     if (classFilter) params.classId = classFilter;
@@ -84,7 +86,7 @@ export default function Questions() {
     const t = setTimeout(loadQuestions, 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, subjectFilter, classFilter]);
+  }, [search, subjectFilter, classFilter, page]);
 
   const openAdd = () => {
     setEditingId(null);
@@ -123,7 +125,7 @@ export default function Questions() {
   };
 
   const openGenerate = () => {
-    setGenOpen(true); setGenQuestions([]); setGenError(''); setGenText(''); setPdfInfo(null);
+    setGenOpen(true); setGenQuestions([]); setGenError(''); setGenNotice(''); setGenText(''); setPdfInfo(null);
     setGenSubjectId(subjects[0] ? String(subjects[0].id) : ''); setGenClassId(''); setGenCount(5); setGenDifficulty('medium');
     api.get('/generate/status').then((res) => setGenStatus(res.data)).catch(() => setGenStatus(null));
   };
@@ -141,11 +143,11 @@ export default function Questions() {
   };
 
   const handleGenerate = async () => {
-    setGenLoading(true); setGenError(''); setGenQuestions([]);
+    setGenLoading(true); setGenError(''); setGenNotice(''); setGenQuestions([]);
     try {
       const endpoint = genMode === 'openai' ? '/generate/openai' : '/generate/cloze';
       const res = await api.post(endpoint, { text: genText, subject_id: genSubjectId, class_id: genClassId || null, count: genCount, difficulty: genDifficulty });
-      setGenQuestions(res.data.questions || []);
+      setGenQuestions(res.data.questions || []); setGenNotice(res.data.message || `Generated ${(res.data.questions||[]).length} of ${genCount} requested.`);
     } catch (err) { setGenError(apiErrorMessage(err)); }
     finally { setGenLoading(false); }
   };
@@ -182,8 +184,8 @@ export default function Questions() {
     <div className="page-section max-w-6xl">
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="page-title">Question Bank</h1>
-          <p className="page-subtitle">{total} question{total !== 1 ? 's' : ''}</p>
+          <h1 className="page-title">Questions</h1>
+          <p className="page-subtitle">{total} question{total !== 1 ? 's' : ''} · showing {questions.length}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {selected.size > 0 && (
@@ -196,13 +198,13 @@ export default function Questions() {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <input className="input max-w-xs" placeholder="Search questions…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className="input w-44" value={subjectFilter} onChange={(e) => setSubjectFilter(e.target.value)}>
+        <input className="input max-w-xs" placeholder="Search questions…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        <select className="input w-44" value={subjectFilter} onChange={(e) => { setSubjectFilter(e.target.value); setPage(1); }}>
           <option value="">All subjects</option>
           {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <select className="input w-36" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
-          <option value="">All classes</option>
+        <select className="input w-36" value={classFilter} onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}>
+          <option value="">All sections</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </div>
@@ -218,7 +220,7 @@ export default function Questions() {
               </th>
               <th>Question</th>
               <th>Subject</th>
-              <th>Class</th>
+              <th>Section</th>
               <th>Difficulty</th>
               <th />
             </tr>
@@ -251,6 +253,16 @@ export default function Questions() {
         </table>
       </div>
 
+      {total > 50 && (
+        <div className="flex items-center justify-between text-sm text-gray-500">
+          <span>Page {page} of {Math.ceil(total / 50)}</span>
+          <div className="flex gap-2">
+            <button className="btn-secondary btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+            <button className="btn-secondary btn-sm" disabled={page >= Math.ceil(total / 50)} onClick={() => setPage(page + 1)}>Next</button>
+          </div>
+        </div>
+      )}
+
       {/* Add/Edit modal */}
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit question' : 'Add question'} size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -263,9 +275,9 @@ export default function Questions() {
               </select>
             </div>
             <div className="field">
-              <label className="label">Class <span className="text-gray-400 font-normal">(optional)</span></label>
+              <label className="label">Section <span className="text-gray-400 font-normal">(optional)</span></label>
               <select className="input" value={form.class_id} onChange={(e) => setForm({ ...form, class_id: e.target.value })}>
-                <option value="">Any class</option>
+                <option value="">Any section</option>
                 {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
@@ -358,9 +370,9 @@ export default function Questions() {
               </select>
             </div>
             <div className="field">
-              <label className="label">Class <span className="text-gray-400 font-normal">(optional)</span></label>
+              <label className="label">Section <span className="text-gray-400 font-normal">(optional)</span></label>
               <select className="input" value={genClassId} onChange={(e) => setGenClassId(e.target.value)}>
-                <option value="">Any class</option>
+                <option value="">Any section</option>
                 {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
@@ -380,7 +392,7 @@ export default function Questions() {
           <div className="form-row">
             <div className="field">
               <label className="label">Number of questions</label>
-              <input type="number" className="input" min={1} max={20} value={genCount} onChange={(e) => setGenCount(Number(e.target.value))} />
+              <input type="number" className="input" min={1} max={100} value={genCount} onChange={(e) => setGenCount(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} /><p className="text-xs text-gray-400 mt-1">1–100 per generation. Actual generated count is shown after generating.</p>
             </div>
             <div className="field">
               <label className="label">Difficulty</label>
@@ -390,6 +402,7 @@ export default function Questions() {
             </div>
           </div>
           {genError && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{genError}</p>}
+          {genNotice && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{genNotice}</p>}
           <div className="flex justify-end gap-2">
             <button className="btn-ghost" onClick={() => setGenOpen(false)}>Close</button>
             <button className="btn-primary" onClick={handleGenerate}
@@ -402,7 +415,7 @@ export default function Questions() {
             <div className="border-t border-gray-100 pt-4 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold text-gray-900">Review {genQuestions.length} generated questions</span>
-                <button className="btn-primary btn-sm" onClick={handleSaveGenerated} disabled={genSaving}>{genSaving ? 'Saving…' : 'Save all'}</button>
+                <button className="btn-primary btn-sm" onClick={handleSaveGenerated} disabled={genSaving}>{genSaving ? 'Saving…' : `Save all ${genQuestions.length}`}</button>
               </div>
               {genQuestions.map((q, idx) => (
                 <div key={idx} className="border border-gray-200 rounded-xl p-4 space-y-3 bg-gray-50">

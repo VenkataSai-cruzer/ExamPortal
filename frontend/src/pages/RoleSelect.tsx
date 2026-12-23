@@ -21,7 +21,7 @@ export default function RoleSelect() {
           <div className="w-7 h-7 rounded-lg bg-gray-900 flex items-center justify-center text-white">
             <LogoMark />
           </div>
-          <span className="font-semibold text-sm tracking-tight">ExamPortal</span>
+          <span className="font-semibold text-sm tracking-tight">Proctify</span>
         </div>
       </header>
 

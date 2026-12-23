@@ -6,27 +6,15 @@
 //   EXAMPORTAL_URL=http://127.0.0.1:3000 ADMIN_USER=admin ADMIN_PASS=... node scripts/seed-demo.js
 //
 // Creates: III CSE-A section, Data Structures subject, 30 students, 18 DSA questions across
-// easy/medium/hard, one normal exam and one adaptive exam (published).
-// Safe to re-run: existing demo records are detected and skipped where
-// the API allows; student temporary passwords are printed once.
+// easy/medium/hard, one normal exam and one adaptive exam — both DRAFTS only.
+// Never publishes: teacher flow is Seating -> Publish Seating -> Start Kiosk -> Start Exam.
+// Admin password: ADMIN_PASS env, else backend/.env CBT_ADMIN_PASSWORD automatically.
+// Safe to re-run: students/questions/exams are reused, not duplicated.
+// For 1-PC home testing use scripts/seed-test-exam.js instead (1 student).
 
+const { makeApi, login, ensureClass, ensureSubject, ensureQuestions } = require('./seed-common');
 const BASE = (process.env.EXAMPORTAL_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
-const ADMIN_USER = process.env.ADMIN_USER || 'admin';
-const ADMIN_PASS = process.env.ADMIN_PASS || process.env.CBT_ADMIN_PASSWORD || 'admin123';
-
-async function api(method, path, body, token) {
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${data.error || ''}`);
-  return data;
-}
+const api = makeApi(BASE);
 
 const FIRST = ['Aarav', 'Priya', 'Rohan', 'Sneha', 'Kiran', 'Ananya', 'Vikram', 'Divya', 'Arjun', 'Meera',
   'Rahul', 'Kavya', 'Nikhil', 'Pooja', 'Sanjay', 'Ritu', 'Manoj', 'Ishita', 'Varun', 'Naina',
@@ -55,22 +43,10 @@ const QUESTIONS = [
 ];
 
 async function main() {
-  const login = await api('POST', '/api/auth/admin/login', { username: ADMIN_USER, password: ADMIN_PASS });
-  const token = login.token;
-  console.log(`Connected to ${BASE} as ${ADMIN_USER}`);
-
-  let classes = (await api('GET', '/api/meta/classes', null, token)).classes;
-  let demoClass = classes.find((c) => c.name === 'III CSE-A');
-  if (!demoClass) {
-    const created = await api('POST', '/api/meta/classes', { name: 'III CSE-A' }, token);
-    demoClass = { id: created.id, name: 'III CSE-A' };
-  }
-  let subjects = (await api('GET', '/api/meta/subjects', null, token)).subjects;
-  let subject = subjects.find((s) => s.name === 'Data Structures');
-  if (!subject) {
-    const created = await api('POST', '/api/meta/subjects', { name: 'Data Structures' }, token);
-    subject = { id: created.id, name: 'Data Structures' };
-  }
+  const token = await login(api);
+  console.log(`Connected to ${BASE} as admin`);
+  const demoClass = await ensureClass(api, token, 'III CSE-A');
+  const subject = await ensureSubject(api, token, 'Data Structures');
   console.log(`Class #${demoClass.id}, Subject #${subject.id}`);
 
   const existing = (await api('GET', '/api/students', null, token)).students || [];
@@ -85,42 +61,32 @@ async function main() {
       first_name: FIRST[i],
       class_id: demoClass.id,
     }, token);
-    passwords.push([admission, created.temporaryPassword]);
+    passwords.push(admission);
   }
   console.log(`Students: ${passwords.length} created, ${30 - passwords.length} already existed`);
 
-  const questionIds = [];
-  for (const [difficulty, text, options, correct] of QUESTIONS) {
-    const created = await api('POST', '/api/questions', {
-      subject_id: subject.id, class_id: demoClass.id, question_text: text,
-      option_a: options[0], option_b: options[1], option_c: options[2], option_d: options[3],
-      correct_option: correct, difficulty,
-    }, token);
-    questionIds.push(created.id);
-  }
-  console.log(`Questions: ${questionIds.length} created (easy/medium/hard)`);
+  const { ids: questionIds, created: qCreated, reused: qReused } =
+    await ensureQuestions(api, token, subject.id, demoClass.id, QUESTIONS);
+  console.log(`Questions: ${qCreated} created, ${qReused} reused (easy/medium/hard)`);
 
   const today = new Date().toISOString().slice(0, 10);
-  const normal = await api('POST', '/api/exams', {
-    title: 'DSA Mid-1 — III CSE', subject_id: subject.id, class_id: demoClass.id,
-    scheduled_date: today, scheduled_time: '10:00', duration_minutes: 30, num_questions: 10,
-    question_ids: questionIds,
-  }, token);
-  await api('POST', `/api/exams/${normal.id}/publish`, {}, token);
-
-  const adaptive = await api('POST', '/api/exams', {
-    title: 'DSA Adaptive Practice — III CSE', subject_id: subject.id, class_id: demoClass.id,
-    scheduled_date: today, scheduled_time: '11:00', duration_minutes: 20, num_questions: 9,
-    adaptive: true, question_ids: questionIds,
-  }, token);
-  await api('POST', `/api/exams/${adaptive.id}/publish`, {}, token);
-  console.log(`Exams published: normal #${normal.id}, adaptive #${adaptive.id}`);
-
-  if (passwords.length) {
-    console.log('\nStudent temporary passwords (first login forces a change):');
-    for (const [admission, pw] of passwords) console.log(`  ${admission}  ${pw}`);
+  const { exams } = await api('GET', '/api/exams', null, token);
+  async function ensureDraft(title, extra) {
+    const found = exams.find((e) => e.title === title && (e.flow_state === 'draft' || !e.flow_state));
+    if (found) { console.log(`Draft reused: ${title} #${found.id}`); return found; }
+    const created = await api('POST', '/api/exams', {
+      title, subject_id: subject.id, class_id: demoClass.id,
+      scheduled_date: today, question_ids: questionIds, ...extra,
+    }, token);
+    console.log(`Draft created: ${title} #${created.id}`);
+    return created;
   }
-  console.log('\nDemo ready. Exams are published; kiosk mode opens on student systems.');
+  await ensureDraft('DSA Mid-1 — III CSE', { scheduled_time: '10:00', duration_minutes: 30, num_questions: 10 });
+  await ensureDraft('DSA Adaptive Practice — III CSE', { scheduled_time: '11:00', duration_minutes: 20, num_questions: 9, adaptive: true, is_practice: true });
+
+  console.log('Student logins: kiosk-only, no passwords — seating assigns identity to each PC.');
+  console.log('\nDemo ready (drafts only). Teacher flow: Seating Plans -> Normal/Toast -> Exams: Publish Seating -> Start Kiosk -> Start Exam.');
+  console.log('Note: 30 students need 30 approved PCs. For 1-PC testing run: node scripts/seed-test-exam.js');
 }
 
 main().catch((err) => {

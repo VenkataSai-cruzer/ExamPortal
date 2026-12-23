@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const multer = require('multer');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
+const { requireExamAccess } = require('../utils/facultyScope');
 const { logActivity } = require('../utils/activityLog');
 const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('../middleware/auth');
@@ -194,6 +195,9 @@ router.post('/deployments/:id/rollback', requireFacultyScope, (req, res) => {
 router.post('/start', (req, res) => {
   const { examId, planId } = req.body || {};
   if (!examId || !planId) return res.status(400).json({ error: 'examId and planId are required.' });
+  const startExam = db.prepare('SELECT * FROM exams WHERE id = ?').get(examId);
+  if (!startExam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, startExam)) return;
   const { startKiosksForPlan } = require('../utils/kioskLaunch');
   const result = startKiosksForPlan({
     examId, planId,
@@ -211,6 +215,7 @@ router.post('/stop', (req, res) => {
   if (!examId) return res.status(400).json({ error: 'examId is required.' });
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
 
   // finalize all in-progress attempts
   const attempts = db.prepare(`SELECT * FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).all(examId);

@@ -3,6 +3,7 @@ import api, { apiErrorMessage } from '../../api/client';
 import { Exam } from '../../types';
 import { useToast } from '../../context/ToastContext';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import CertificateTemplates from '../../components/CertificateTemplates';
 
 interface CertRow {
   id: number;
@@ -200,6 +201,8 @@ export default function Certificates() {
           </tbody>
         </table>
       </div>
+
+      <CertificateTemplates />
 
       <ConfirmDialog
         open={!!revokeTarget}

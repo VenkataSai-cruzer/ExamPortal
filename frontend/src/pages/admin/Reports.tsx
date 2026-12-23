@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import api from '../../api/client';
+import api, { apiErrorMessage } from '../../api/client';
+import { Exam } from '../../types';
+import { useToast } from '../../context/ToastContext';
 
 interface Row {
   subject_name?: string; class_name?: string;
   attempts: number; average: number; highest: number; lowest: number; pass_count: number; fail_count: number;
 }
+interface AttendanceRow { admission_number: string; name: string; status: string; submitted_at: string | null; }
 interface LeaderRow {
   percentage: number; score: number; total_questions: number;
   admission_number: string; surname: string; first_name: string; exam_title: string;
@@ -56,12 +59,28 @@ export default function Reports() {
   const [byClass, setByClass] = useState<Row[]>([]);
   const [top, setTop] = useState<LeaderRow[]>([]);
   const [bottom, setBottom] = useState<LeaderRow[]>([]);
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [attendanceExamId, setAttendanceExamId] = useState('');
+  const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
+  const { showToast } = useToast();
 
   useEffect(() => {
     api.get('/reports/by-subject').then((r) => setBySubject(r.data.report));
     api.get('/reports/by-class').then((r) => setByClass(r.data.report));
+    api.get('/exams').then((r) => {
+      setExams(r.data.exams);
+      if (r.data.exams.length) setAttendanceExamId(String(r.data.exams[0].id));
+    });
     api.get('/reports/leaderboard', { params: { limit: 5 } }).then((r) => { setTop(r.data.top); setBottom(r.data.bottom); });
   }, []);
+
+  useEffect(() => {
+    if (!attendanceExamId) return;
+    api.get(`/reports/attendance/${attendanceExamId}`)
+      .then((r) => setAttendance(r.data.attendance))
+      .catch((err) => showToast(apiErrorMessage(err), 'error'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attendanceExamId]);
 
   const exportReport = (type: 'by-subject' | 'by-class') =>
     window.open(`/api/reports/export/excel?type=${type}&token=${localStorage.getItem('cbt_admin_token')}`, '_blank');
@@ -75,6 +94,35 @@ export default function Reports() {
 
       <ReportTable rows={bySubject} labelKey="subject_name" title="By subject" onExport={() => exportReport('by-subject')} />
       <ReportTable rows={byClass} labelKey="class_name" title="By class" onExport={() => exportReport('by-class')} />
+
+      <div className="card">
+        <div className="card-header flex flex-wrap items-center justify-between gap-3">
+          <span className="text-sm font-semibold text-gray-900">Attendance</span>
+          <select className="input w-56" value={attendanceExamId} onChange={(e) => setAttendanceExamId(e.target.value)}>
+            {exams.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
+          </select>
+        </div>
+        <div className="px-5 py-3 text-xs text-gray-500">
+          Attempted: {attendance.filter((a) => a.status !== 'Absent').length} · Absent: {attendance.filter((a) => a.status === 'Absent').length} · Total: {attendance.length}
+        </div>
+        <div className="table-container border-0 rounded-none rounded-b-xl max-h-80 overflow-y-auto">
+          <table className="table">
+            <thead><tr><th>Admission No.</th><th>Name</th><th>Status</th><th>Submitted</th></tr></thead>
+            <tbody>
+              {attendance.length === 0 ? (
+                <tr><td colSpan={4} className="py-10 text-center text-gray-400 text-sm">No attendance data yet.</td></tr>
+              ) : attendance.map((a) => (
+                <tr key={a.admission_number}>
+                  <td className="font-mono text-xs">{a.admission_number}</td>
+                  <td className="font-medium text-gray-900">{a.name}</td>
+                  <td><span className={`badge ${a.status === 'Absent' ? 'badge-danger' : 'badge-success'}`}>{a.status}</span></td>
+                  <td className="text-xs text-gray-400">{a.submitted_at || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       <div className="grid md:grid-cols-2 gap-4">
         {[

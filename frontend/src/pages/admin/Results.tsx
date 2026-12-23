@@ -5,6 +5,7 @@ import { Exam } from '../../types';
 import { useToast } from '../../context/ToastContext';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import Modal from '../../components/Modal';
+import { useAdminAuth } from '../../context/AdminAuthContext';
 
 interface ResultRow {
   id: number; student_id: number; admission_number: string; surname: string; first_name: string;
@@ -16,6 +17,7 @@ interface ItemRow {
   question_id: number; question_text: string; difficulty: string | null;
   served: number; correct: number; skipped: number; facility_percent: number;
   discrimination: number | null; discrimination_label: string | null; flag: string | null;
+  correct_option: string | null;
   opt_a: number; opt_b: number; opt_c: number; opt_d: number;
 }
 
@@ -35,6 +37,11 @@ export default function Results() {
   const [tab, setTab] = useState<'results' | 'analysis'>('results');
   const [analysis, setAnalysis] = useState<ItemRow[]>([]);
   const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [regradeTarget, setRegradeTarget] = useState<ItemRow | null>(null);
+  const [regradeOption, setRegradeOption] = useState('A');
+  const [regradeReason, setRegradeReason] = useState('');
+  const { admin } = useAdminAuth();
+  const isAdmin = admin?.role === 'admin';
 
   useEffect(() => {
     api.get('/exams').then((res) => {
@@ -80,6 +87,21 @@ export default function Results() {
       showToast('Result deleted. Student can retake the exam.');
       setDeleteTarget(null);
       setResults((p) => p.filter((r) => r.id !== deleteTarget.id));
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
+
+  const handleRegrade = async () => {
+    if (!regradeTarget || !regradeReason.trim()) return;
+    try {
+      const res = await api.post(`/results/exam/${examId}/regrade`, {
+        questionId: regradeTarget.question_id, correctOption: regradeOption, reason: regradeReason.trim(),
+      });
+      showToast(res.data.message || 'Answer key corrected and attempts regraded.');
+      setRegradeTarget(null); setRegradeReason('');
+      const [r, i] = await Promise.all([
+        api.get(`/results/exam/${examId}`), api.get(`/results/exam/${examId}/item-analysis`),
+      ]);
+      setResults(r.data.results); setStats(r.data.stats); setAbsentees(r.data.absentees); setAnalysis(i.data.items);
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
   };
 
@@ -137,14 +159,14 @@ export default function Results() {
               <tr>
                 <th>#</th><th>Question</th><th className="text-center">Served</th>
                 <th className="text-center">Correct</th><th className="text-center">Facility</th>
-                <th className="text-center">Discrimination</th><th className="text-center">A/B/C/D</th><th>Flag</th>
+                <th className="text-center">Discrimination</th><th className="text-center">A/B/C/D</th><th>Flag</th><th />
               </tr>
             </thead>
             <tbody>
               {analysisLoading ? (
-                <tr><td colSpan={8} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
+                <tr><td colSpan={9} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
               ) : analysis.length === 0 ? (
-                <tr><td colSpan={8} className="py-12 text-center text-gray-400 text-sm">No submitted attempts yet.</td></tr>
+                <tr><td colSpan={9} className="py-12 text-center text-gray-400 text-sm">No submitted attempts yet.</td></tr>
               ) : analysis.map((item, idx) => (
                 <tr key={item.question_id}>
                   <td className="text-gray-400">{idx + 1}</td>
@@ -155,6 +177,9 @@ export default function Results() {
                   <td className="text-center text-xs">{item.discrimination === null ? <span className="text-gray-400">—</span> : `${item.discrimination} (${item.discrimination_label?.replace('_', ' ')})`}</td>
                   <td className="text-center text-xs text-gray-500 tabular-nums">{item.opt_a}/{item.opt_b}/{item.opt_c}/{item.opt_d}</td>
                   <td>{item.flag ? <span className={`badge ${item.flag === 'very_easy' ? 'badge-neutral' : 'badge-warning'}`}>{item.flag === 'very_easy' ? 'Very easy' : 'Review key'}</span> : <span className="text-gray-300">—</span>}</td>
+                  <td className="text-right">{isAdmin
+                    ? <button className="btn-ghost btn-sm" onClick={() => { setRegradeTarget(item); setRegradeOption(item.correct_option || 'A'); }}>Fix key</button>
+                    : <span className="text-xs text-gray-400" title="Only admin can correct answer keys">Admin only</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -213,6 +238,25 @@ export default function Results() {
           </div>
         </div>
       )}
+
+      <Modal open={!!regradeTarget} onClose={() => setRegradeTarget(null)} title="Correct Answer Key & Regrade">
+        {regradeTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-gray-700">{regradeTarget.question_text}</p>
+            <p className="text-xs text-gray-500">Current key: {regradeTarget.correct_option} · Facility {regradeTarget.facility_percent}%. All submitted attempts will be regraded. Issued certificates keep signed values — reissue if scores change.</p>
+            <label className="block text-sm">Correct option
+              <select className="input mt-1" value={regradeOption} onChange={(e) => setRegradeOption(e.target.value)}>
+                {['A','B','C','D'].map((o) => <option key={o} value={o}>{o}</option>)}
+              </select></label>
+            <label className="block text-sm">Reason (required, audit-logged)
+              <input className="input mt-1" value={regradeReason} onChange={(e) => setRegradeReason(e.target.value)} placeholder="e.g. Key was B, verified from textbook" /></label>
+            <div className="flex justify-end gap-2">
+              <button className="btn-secondary" onClick={() => setRegradeTarget(null)}>Cancel</button>
+              <button className="btn-primary" disabled={!regradeReason.trim()} onClick={handleRegrade}>Regrade all attempts</button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <ConfirmDialog open={!!deleteTarget} title="Reset result"
         message={`Delete this result for ${deleteTarget?.surname} ${deleteTarget?.first_name}? They can retake the exam.`}

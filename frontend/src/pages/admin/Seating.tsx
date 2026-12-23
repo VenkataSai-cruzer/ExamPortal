@@ -226,6 +226,39 @@ export default function Seating() {
     }
   };
 
+  const regeneratePlan = async () => {
+    if (!activePlan) return;
+    try {
+      await api.post(`/admin/seating/plans/${activePlan.id}/regenerate`, {
+        student_ids: activeAssignments.map((a) => a.student_id),
+        device_ids: approvedDevices.map((d) => d.device_id),
+      });
+      showToast('Seating plan regenerated with a new random assignment.');
+      const detail = await api.get(`/admin/seating/plans/${activePlan.id}`);
+      setActivePlan(detail.data.plan); setActiveAssignments(detail.data.assignments);
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
+
+  const reassignSeat = async (studentId: number, newDeviceId: string) => {
+    if (!activePlan || !newDeviceId) return;
+    try {
+      await api.post(`/admin/seating/plans/${activePlan.id}/reassign`, {
+        student_id: studentId, new_device_id: newDeviceId,
+      });
+      showToast('Student reassigned to the new device.');
+      const detail = await api.get(`/admin/seating/plans/${activePlan.id}`);
+      setActiveAssignments(detail.data.assignments);
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
+
+  const resumePlan = async () => {
+    if (!activePlan) return;
+    try {
+      await api.post('/admin/seating/resume', { planId: activePlan.id });
+      showToast('Seating plan resumed.');
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
+
   const viewPlan = async (plan: SeatingPlan) => {
     setError('');
     setStartResults([]);
@@ -384,11 +417,13 @@ export default function Seating() {
               </p>
             </div>
             <div className="flex gap-2">
-              {activePlan.status === 'draft' && (
+              {activePlan.status === 'draft' && (<>
+                <button className="btn-secondary btn-sm" onClick={regeneratePlan}>Regenerate (random)</button>
                 <button className="btn-primary btn-sm" onClick={lockPlan} disabled={locking}>
                   {locking ? 'Locking…' : 'Lock Plan'}
                 </button>
-              )}
+              </>)}
+              <button className="btn-secondary btn-sm" onClick={resumePlan}>Resume Plan</button>
               {activePlan.status === 'locked' && (
                 <button className="btn-primary btn-sm" onClick={startKiosk} disabled={starting}>
                   {starting ? 'Starting…' : 'Start Kiosk'}
@@ -405,6 +440,7 @@ export default function Seating() {
                   <th>Student</th>
                   <th>Admission</th>
                   <th>Device</th>
+                  {activePlan.status === 'locked' && <th>Reassign to</th>}
                 </tr>
               </thead>
               <tbody>
@@ -414,6 +450,16 @@ export default function Seating() {
                     <td>{a.surname} {a.first_name}</td>
                     <td className="font-mono text-xs">{a.admission_number}</td>
                     <td className="font-mono text-xs">{a.device_id}</td>
+                    {activePlan.status === 'locked' && (
+                      <td>
+                        <select className="input !py-1 text-xs" value="" onChange={(e) => reassignSeat(a.student_id, e.target.value)}>
+                          <option value="">Choose device…</option>
+                          {approvedDevices.filter((d) => d.device_id !== a.device_id).map((d) => (
+                            <option key={d.device_id} value={d.device_id}>{d.hostname || d.device_id}</option>
+                          ))}
+                        </select>
+                      </td>
+                    )}
                   </tr>
                 ))}
                 {activeAssignments.length === 0 && (

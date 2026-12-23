@@ -121,6 +121,10 @@ export default function Students() {
                 <td className="text-gray-500">{s.class_name || <span className="text-gray-300">—</span>}</td>
                 <td className="text-right">
                   <div className="flex justify-end gap-1">
+                    <button className="btn-ghost btn-sm" onClick={async () => {
+                      try { await api.post(`/students/${s.id}/force-logout`); showToast(`${s.admission_number} signed out. They can sign in again.`); }
+                      catch (err) { showToast(apiErrorMessage(err), 'error'); }
+                    }}>Force Logout</button>
                     <button className="btn-ghost btn-sm" onClick={() => openEdit(s)}>Edit</button>
                     <button className="btn-ghost btn-sm text-red-600 hover:text-red-700 hover:bg-red-50" onClick={() => setDeleteTarget(s)}>Delete</button>
                   </div>

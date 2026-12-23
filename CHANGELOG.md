@@ -4,6 +4,14 @@ All notable changes to ExamPortal are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com); versions
 follow [Semantic Versioning](https://semver.org).
 
+### Fixed (Phase A)
+- Faculty subject scoping now covers results, reports, certificates,
+  seating and kiosk start/stop (assigned teachers only see own subjects).
+- Missing UIs wired: item analysis + answer-key regrade, certificate
+  templates, audit-chain verification, attendance report, student
+  force-logout, seating regenerate/reassign/resume.
+- First-run setup wizard on the dashboard.
+
 ## [Unreleased]
 
 ### Added

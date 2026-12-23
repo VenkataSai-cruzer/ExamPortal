@@ -633,13 +633,30 @@ function BackupTab() {
 }
 
 function ActivityTab() {
+  const { showToast } = useToast();
   const [log, setLog] = useState<ActivityLogEntry[]>([]);
+  const [verifyResult, setVerifyResult] = useState<string>('');
+  const verifyChain = async () => {
+    try {
+      const res = await api.get('/admin/activity-log/verify');
+      setVerifyResult(res.data.valid
+        ? `Audit chain valid — ${res.data.checked} entries checked, no tampering detected.`
+        : `Audit chain BROKEN at entry ${res.data.brokenAtId} (${res.data.checked} checked). Investigate immediately.`);
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
   useEffect(() => {
     api.get('/admin/activity-log').then((res) => setLog(res.data.log));
   }, []);
 
   return (
     <div className="card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200">
+        <div>
+          <h2 className="font-semibold text-slate-900">Tamper-Evident Audit Log</h2>
+          {verifyResult && <p className="text-xs text-slate-500 mt-1">{verifyResult}</p>}
+        </div>
+        <button className="btn-secondary text-xs" onClick={verifyChain}>Verify Audit Chain</button>
+      </div>
       <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-gray-50">

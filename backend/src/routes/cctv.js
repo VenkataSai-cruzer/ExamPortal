@@ -7,6 +7,7 @@ const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { encrypt, decrypt } = require('../utils/cctvCrypto');
+const { generateFrigateConfig } = require('../utils/frigateConfig');
 
 const router = express.Router();
 const { ingestCctvEvent, expectedPeopleCount, ALERT_MESSAGES } = require('../utils/cctvEvents');
@@ -333,7 +334,7 @@ async function frigateStatus() {
   const url = process.env.CBT_FRIGATE_URL || '';
   if (!url) return { configured: false, reachable: false, status: 'not_configured',
     message: 'Detection is OFF: Frigate is not configured. Preview/mock alerts work, but no person/phone detection runs.',
-    startCommand: 'cd deployment/cctv && docker compose up -d',
+    startCommand: '.\\scripts\\start-cctv-detection.ps1',
     envHint: 'Then set CBT_FRIGATE_URL=http://127.0.0.1:5000 in backend/.env and restart Proctify.' };
   if (Date.now() - frigateProbeCache.at < 5000 && frigateProbeCache.value) return frigateProbeCache.value;
   let value;
@@ -350,7 +351,7 @@ async function frigateStatus() {
   } catch (e) {
     value = { configured: true, reachable: false, status: 'offline',
       message: 'Detection OFF: CBT_FRIGATE_URL is set but Frigate is not reachable. Start it and check the URL.',
-      startCommand: 'cd deployment/cctv && docker compose up -d' };
+      startCommand: '.\\scripts\\start-cctv-detection.ps1' };
   }
   frigateProbeCache = { at: Date.now(), value };
   return value;
@@ -414,6 +415,27 @@ router.put('/setup/:slot', requireFacultyScope, (req, res) => {
   logActivity('admin', 'CCTV_CAMERA_SAVED', `slot=${slot} name=${name}`, req.ip);
   const saved = db.prepare('SELECT * FROM cctv_cameras WHERE slot = ?').get(slot);
   res.json({ camera: cameraRow(saved), message: `Camera ${slot} saved.` });
+});
+
+// Download a ready Frigate config.yml generated from saved Camera 1/2
+// (Android IP Webcam /video MJPEG or lab RTSP). Admin-only: the file may
+// contain camera passwords, so it is never returned in normal API JSON.
+router.get('/frigate-config', (req, res) => {
+  const rows = db.prepare(
+    'SELECT * FROM cctv_cameras WHERE slot IN (1, 2) AND enabled = 1 ORDER BY slot ASC'
+  ).all();
+  if (!rows.length) {
+    return res.status(400).json({ error: 'Save Camera 1 (or 2) first, then download the Frigate config.' });
+  }
+  const yaml = generateFrigateConfig(rows.map((cam) => ({
+    ...cam,
+    password: cam.password_enc ? decrypt(cam.password_enc) : null,
+  })));
+  logActivity('admin', 'CCTV_FRIGATE_CONFIG_DOWNLOADED', `cameras=${rows.length}`, req.ip);
+  res.setHeader('Content-Type', 'text/yaml; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="config.yml"');
+  res.setHeader('Cache-Control', 'no-store');
+  return res.send(yaml);
 });
 
 // Test a pasted URL before saving (home phone test / lab RTSP).

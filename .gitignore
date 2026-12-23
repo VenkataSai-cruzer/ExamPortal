@@ -96,3 +96,5 @@ temp/
 # Local test result/output JSON files
 tests/manual/*.json
 deployment/cctv/storage/
+dist-electron-server/
+semantic-review/

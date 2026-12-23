@@ -1,0 +1,56 @@
+{
+  "name": "examportal-server",
+  "version": "1.0.0",
+  "description": "ExamPortal Server — offline LAN examination system",
+  "author": "ExamPortal",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^31.3.1",
+    "electron-builder": "^24.13.3",
+    "electron-updater": "^6.3.9"
+  },
+  "build": {
+    "appId": "com.examportal.server",
+    "productName": "ExamPortal Server",
+    "directories": { "output": "../dist-electron-server" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "first-run.html",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend",
+        "to": "backend",
+        "filter": ["**/*", "!node_modules/**", "!data/**", "!backups/**", "!*.log", "!*.bak*"]
+      },
+      { "from": "../frontend/dist", "to": "frontend/dist" },
+      { "from": "../frontend/dist-student", "to": "frontend/dist-student" },
+      { "from": "../samples", "to": "samples" }
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": true,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "examportal",
+        "repo": "examportal-releases"
+      }
+    ]
+  }
+}

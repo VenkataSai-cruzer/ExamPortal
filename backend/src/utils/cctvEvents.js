@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const db = require('../db/db');
 
 // AI CCTV event ingestion. Frigate (deployment/cctv/) tracks people and
@@ -122,6 +124,7 @@ function ingestCctvEvent({
   source = 'frigate', externalId = null, camera = '', label = '', score = null,
   zones = [], enteredZones = [], personCount = null, expectedPeople = null,
   movement = null, alertType = null, detail = null, io = null,
+  snapshotBase64 = null,
 } = {}) {
   const cleanLabel = String(label || '').trim().toLowerCase();
   if (!cleanLabel) return { ok: false, reason: 'label required' };
@@ -156,6 +159,23 @@ function ingestCctvEvent({
     Number.isFinite(expected) ? expected : null,
     Number.isFinite(cleanScore) ? cleanScore : null, examId
   );
+
+  // Native detector sends a JPEG snapshot with the alert. Cap size and
+  // verify JPEG magic before writing under the data directory.
+  if (snapshotBase64 && String(snapshotBase64).length <= 700000) {
+    try {
+      const buf = Buffer.from(String(snapshotBase64), 'base64');
+      if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf.length <= 512 * 1024) {
+        const dir = path.join(db.DATA_DIR || path.join(__dirname, '..', '..', 'data'),
+          'cctv-snapshots');
+        fs.mkdirSync(dir, { recursive: true });
+        const file = path.join(dir, `event-${result.lastInsertRowid}.jpg`);
+        fs.writeFileSync(file, buf);
+        db.prepare('UPDATE cctv_events SET snapshot_path = ? WHERE id = ?')
+          .run(file, result.lastInsertRowid);
+      }
+    } catch (e) { /* snapshot is evidence bonus, never block the alert */ }
+  }
 
   const event = db.prepare('SELECT * FROM cctv_events WHERE id = ?').get(result.lastInsertRowid);
   event.snapshot_url = `/api/cctv/events/${event.id}/snapshot`;

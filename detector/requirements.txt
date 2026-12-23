@@ -1,0 +1,7 @@
+# Proctify native CCTV detector (no Docker).
+# Windows installer note: bundle an embeddable Python + these wheels and
+# detector/models/yolox_tiny.onnx in the Teacher installer so faculty
+# never run pip manually. For development/home testing:
+#   py -3 -m pip install -r detector/requirements.txt
+numpy>=1.26,<3
+opencv-python-headless>=4.8,<5

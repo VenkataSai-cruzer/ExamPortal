@@ -8,6 +8,8 @@ const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { encrypt, decrypt } = require('../utils/cctvCrypto');
 const { generateFrigateConfig } = require('../utils/frigateConfig');
+const nativeDetector = require('../utils/nativeDetector');
+const fs = require('fs');
 
 const router = express.Router();
 const { ingestCctvEvent, expectedPeopleCount, ALERT_MESSAGES } = require('../utils/cctvEvents');
@@ -16,9 +18,11 @@ const { ingestCctvEvent, expectedPeopleCount, ALERT_MESSAGES } = require('../uti
 // { camera, label, score, id } here. Guarded by a shared secret header;
 // disabled unless CBT_CCTV_WEBHOOK_SECRET is set.
 router.post('/events/webhook', (req, res) => {
-  const secret = process.env.CBT_CCTV_WEBHOOK_SECRET;
-  if (!secret) return res.status(404).json({ error: 'Webhook not enabled.' });
-  if (req.get('x-cctv-secret') !== secret) return res.status(403).json({ error: 'Invalid secret.' });
+  const provided = req.get('x-cctv-secret');
+  const valid = provided && (provided === nativeDetector.secret()
+    || (process.env.CBT_CCTV_WEBHOOK_SECRET
+      && provided === process.env.CBT_CCTV_WEBHOOK_SECRET));
+  if (!valid) return res.status(403).json({ error: 'Invalid secret.' });
   const body = req.body || {};
   // Accept both our shape and Frigate MQTT event shape ({ after: {...} }).
   const ev = body.after || body;
@@ -32,12 +36,23 @@ router.post('/events/webhook', (req, res) => {
     enteredZones: ev.entered_zones || [],
     personCount: ev.person_count ?? body.person_count ?? null,
     movement: ev.movement ?? null,
+    alertType: ev.alert_type || body.alert_type || null,
+    detail: ev.detail || body.detail || null,
+    snapshotBase64: ev.snapshot_base64 || body.snapshot_base64 || null,
     io: req.app.get('io'),
   });
   if (!result.ok) return res.status(400).json({ error: result.reason });
   res.json({ ok: true, duplicate: !!result.duplicate, id: result.id });
 });
 
+
+// Native detector polls expected-people / fps with its shared secret.
+router.get('/native/config', (req, res) => {
+  if (req.get('x-cctv-secret') !== nativeDetector.secret()) {
+    return res.status(403).json({ error: 'Invalid secret.' });
+  }
+  res.json({ expected_people: expectedPeopleCount(), fps: getSettings().native_fps });
+});
 
 // ---- Live preview (MJPEG/snapshot) ----
 // Saved HTTP cameras (Android IP Webcam etc.) preview through a short-lived
@@ -189,6 +204,7 @@ function getSettings() {
     sound_enabled: !!row.sound_enabled,
     popup_enabled: !!row.popup_enabled,
     expected_people_override: row.expected_people_override,
+    native_fps: [2, 5, 10].includes(Number(row.native_fps)) ? Number(row.native_fps) : 5,
   };
 }
 
@@ -363,10 +379,17 @@ router.get('/setup', async (req, res) => {
   for (const row of rows) {
     if (row.slot === 1 || row.slot === 2) bySlot[row.slot] = cameraRow(row);
   }
-  const detection = await frigateStatus();
+  const frigate = await frigateStatus();
+  const native = { ...nativeDetector.status(),
+    environment: await nativeDetector.checkEnvironment() };
+  const detection = native.running
+    ? { configured: true, reachable: true, status: 'native_running', kind: 'native',
+        message: 'Detection ON: native detector running on this PC (no Docker). Person/phone/movement alerts will appear below and in Live Monitor.' }
+    : frigate;
   const frigateConfigured = detection.reachable;
   res.json({
     detection,
+    native,
     cameras: bySlot,
     otherCameras: rows.filter((r) => r.slot !== 1 && r.slot !== 2).map(cameraRow),
     settings: getSettings(),
@@ -375,7 +398,7 @@ router.get('/setup', async (req, res) => {
     checklist: [
       { key: 'camera1', label: 'Camera 1 saved', done: !!bySlot[1] },
       { key: 'camera2', label: 'Camera 2 saved (optional at home)', done: !!bySlot[2] },
-      { key: 'frigate', label: 'Frigate detection connected and reachable', done: detection.reachable },
+      { key: 'detection', label: 'Detection running (native, no Docker — or Frigate)', done: detection.reachable },
       { key: 'mock', label: 'Mock alert tested (no camera needed)', done: !!db.prepare("SELECT id FROM cctv_events WHERE source = 'mock' LIMIT 1").get() },
     ],
     teacherReviewOnly: true,
@@ -466,11 +489,61 @@ router.put('/settings', requireFacultyScope, (req, res) => {
     override = req.body.expected_people_override === null || req.body.expected_people_override === ''
       ? null : Math.max(0, Math.min(500, Number(req.body.expected_people_override) || 0));
   }
+  const fps = [2, 5, 10].includes(Number(req.body.native_fps))
+    ? Number(req.body.native_fps) : current.native_fps;
   db.prepare(
     `UPDATE cctv_settings SET sound_enabled=?, popup_enabled=?,
-     expected_people_override=?, updated_at=datetime('now') WHERE id=1`
-  ).run(sound ? 1 : 0, popup ? 1 : 0, override);
+     expected_people_override=?, native_fps=?, updated_at=datetime('now') WHERE id=1`
+  ).run(sound ? 1 : 0, popup ? 1 : 0, override, fps);
   res.json({ settings: getSettings(), expectedPeople: expectedPeopleCount() });
+});
+
+// Native detection (no Docker): backend spawns the Python detector with
+// saved Camera 1/2. Start/stop/status for the CCTV page.
+function nativeCameraList() {
+  const rows = db.prepare(
+    'SELECT * FROM cctv_cameras WHERE slot IN (1, 2) AND enabled = 1 ORDER BY slot ASC'
+  ).all();
+  return rows.map((cam) => {
+    const scheme = cam.protocol === 'rtsp' ? 'rtsp' : 'http';
+    const paths = previewPaths(cam);
+    const urlPath = cam.protocol === 'rtsp'
+      ? (cam.path || '')
+      : paths.stream;
+    const url = new URL(`${scheme}://${cam.host}${cam.port ? ':' + cam.port : ''}${urlPath}`);
+    if (cam.username) url.username = cam.username;
+    if (cam.password_enc) {
+      const pw = decrypt(cam.password_enc);
+      if (pw) url.password = pw;
+    }
+    return { slot: cam.slot, name: cam.name, zone_preset: cam.zone_preset,
+      url: url.toString() };
+  });
+}
+
+router.get('/native/status', async (req, res) => {
+  res.json({ native: { ...nativeDetector.status(),
+    environment: await nativeDetector.checkEnvironment() } });
+});
+
+router.post('/native/start', requireFacultyScope, async (req, res) => {
+  const port = process.env.PORT || 3000;
+  const result = await nativeDetector.start({
+    cameras: nativeCameraList(),
+    fps: getSettings().native_fps,
+    expectedPeople: expectedPeopleCount(),
+    apiBase: `http://127.0.0.1:${port}`,
+  });
+  if (!result.ok) return res.status(400).json({ error: result.error, native: result });
+  logActivity('admin', 'CCTV_NATIVE_STARTED', `pid=${result.status.pid}`, req.ip);
+  res.json({ message: 'Native detection started (no Docker). Alerts will appear below and in Live Monitor.',
+    native: result });
+});
+
+router.post('/native/stop', requireFacultyScope, (req, res) => {
+  const result = nativeDetector.stop();
+  logActivity('admin', 'CCTV_NATIVE_STOPPED', '', req.ip);
+  res.json({ message: 'Native detection stopped.', native: result });
 });
 
 // Mock/simulated alert: proves the full alert pipeline (CCTV page, Live
@@ -514,6 +587,11 @@ router.post('/events/:id/acknowledge', (req, res) => {
 router.get('/events/:id/snapshot', async (req, res) => {
   const event = db.prepare('SELECT * FROM cctv_events WHERE id = ?').get(req.params.id);
   if (!event) return res.status(404).json({ error: 'Alert not found.' });
+  if (event.snapshot_path && fs.existsSync(event.snapshot_path)) {
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.send(fs.readFileSync(event.snapshot_path));
+  }
   const frigate = process.env.CBT_FRIGATE_URL;
   if (frigate && event.source === 'frigate' && event.external_id
       && !String(event.external_id).startsWith('person-count-')) {

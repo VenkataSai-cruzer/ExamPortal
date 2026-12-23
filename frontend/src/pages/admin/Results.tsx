@@ -9,7 +9,7 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 
 interface ResultRow {
   id: number; student_id: number; admission_number: string; surname: string; first_name: string;
-  class_name: string | null; correct_count: number; total_questions: number;
+  class_name: string | null; system_number: string | null; correct_count: number; total_questions: number;
   percentage: number; passed: number; submitted_at: string; tab_switch_count: number;
 }
 interface Stats { totalAttempts: number; highest: number; lowest: number; average: number; passCount: number; failCount: number; }
@@ -193,21 +193,22 @@ export default function Results() {
           <table className="table">
             <thead>
               <tr>
-                <th>Admission no.</th><th>Name</th><th>Class</th>
+                <th>Admission no.</th><th>Name</th><th>Class</th><th>Assigned System</th>
                 <th className="text-center">Tab switches</th><th>Score</th>
                 <th>%</th><th>Result</th><th>Submitted</th><th />
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={9} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
+                <tr><td colSpan={10} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
               ) : results.length === 0 ? (
-                <tr><td colSpan={9} className="py-12 text-center text-gray-400 text-sm">No submissions for this exam.</td></tr>
+                <tr><td colSpan={10} className="py-12 text-center text-gray-400 text-sm">No submissions for this exam.</td></tr>
               ) : results.map((r) => (
                 <tr key={r.id}>
                   <td className="font-mono text-xs text-gray-700">{r.admission_number}</td>
                   <td className="font-medium text-gray-900">{r.surname} {r.first_name}</td>
                   <td className="text-gray-500">{r.class_name || '—'}</td>
+                  <td className="font-mono text-xs text-gray-700">{r.system_number || '—'}</td>
                   <td className="text-center tabular-nums">{r.tab_switch_count ?? 0}</td>
                   <td className="tabular-nums text-gray-700">{r.correct_count}/{r.total_questions}</td>
                   <td className="font-semibold tabular-nums text-gray-900">{r.percentage}%</td>

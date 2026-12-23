@@ -163,27 +163,27 @@ export default function CCTV() {
 
       <div className="card p-2">
         <div className="flex items-center justify-between mb-2">
-          <div className="font-semibold text-slate-900">AI Detection Alerts</div>
+          <div className="font-semibold text-gray-900">AI Detection Alerts</div>
           <span className={frigateConfigured ? 'badge-success' : 'badge-neutral'}>
             {frigateConfigured ? 'Frigate connected' : 'Frigate not configured'}
           </span>
         </div>
         {!frigateConfigured && (
-          <p className="text-xs text-slate-500 mb-2">
+          <p className="text-xs text-gray-500 mb-2">
             Run the Frigate sidecar (deployment/cctv) and set CBT_FRIGATE_URL to detect people and cell phones on the lab cameras.
           </p>
         )}
         {aiEvents.length === 0 ? (
-          <div className="text-sm text-slate-400">No detections yet.</div>
+          <div className="text-sm text-gray-400">No detections yet.</div>
         ) : (
-          <ul className="divide-y divide-slate-100 max-h-56 overflow-auto">
+          <ul className="divide-y divide-gray-100 max-h-56 overflow-auto">
             {aiEvents.map((ev) => (
               <li key={ev.id} className="py-2 flex items-center justify-between text-sm">
-                <span className={ev.label === 'cell phone' ? 'text-danger-700 font-medium' : 'text-slate-700'}>
+                <span className={ev.label === 'cell phone' ? 'text-red-700 font-medium' : 'text-gray-700'}>
                   {ev.label === 'cell phone' ? 'Cell phone' : ev.label} · {ev.camera || 'camera'}
                   {ev.score != null ? ` · ${Math.round(ev.score * 100)}%` : ''}
                 </span>
-                <span className="text-xs text-slate-400">{new Date(ev.created_at.replace(' ', 'T') + 'Z').toLocaleTimeString()}</span>
+                <span className="text-xs text-gray-400">{new Date(ev.created_at.replace(' ', 'T') + 'Z').toLocaleTimeString()}</span>
               </li>
             ))}
           </ul>
@@ -193,28 +193,28 @@ export default function CCTV() {
       <div className="grid lg:grid-cols-[320px_1fr] gap-5">
         <div className="card p-2 space-y-3 max-h-[70vh] overflow-auto">
           {loading ? (
-            <div className="text-slate-400 text-sm">Loading…</div>
+            <div className="text-gray-400 text-sm">Loading…</div>
           ) : cameras.length === 0 ? (
-            <div className="text-slate-400 text-sm">No cameras configured. Add one to begin.</div>
+            <div className="text-gray-400 text-sm">No cameras configured. Add one to begin.</div>
           ) : (
             halls.map((hall) => (
               <div key={hall} className="space-y-2">
-                <div className="text-xs font-semibold text-slate-500 uppercase tracking-wide">{hall}</div>
+                <div className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{hall}</div>
                 {cameras.filter((c) => (c.hall || 'Unassigned') === hall).map((c) => (
                   <div
                     key={c.id}
-                    className={`p-3 rounded-lg border cursor-pointer transition-colors ${selectedId === c.id ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:bg-slate-50'}`}
+                    className={`p-3 rounded-lg border cursor-pointer transition-colors ${selectedId === c.id ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200 hover:bg-gray-50'}`}
                     onClick={() => setSelectedId(c.id)}
                   >
                     <div className="flex items-center justify-between">
-                      <div className="font-medium text-slate-800 text-sm truncate">{c.name}</div>
+                      <div className="font-medium text-gray-800 text-sm truncate">{c.name}</div>
                       <span className={c.enabled ? 'badge-success' : 'badge-neutral'}>
                         {c.enabled ? 'Enabled' : 'Disabled'}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-400 mt-1">{c.protocol.toUpperCase()} · {c.host}</div>
+                    <div className="text-xs text-gray-400 mt-1">{c.protocol.toUpperCase()} · {c.host}</div>
                     {testResult[c.id] && (
-                      <div className="text-xs mt-1 text-slate-500">Test: {testResult[c.id]}</div>
+                      <div className="text-xs mt-1 text-gray-500">Test: {testResult[c.id]}</div>
                     )}
                     <div className="flex gap-2 mt-2">
                       <button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); handleTest(c); }} disabled={testingId === c.id}>
@@ -224,7 +224,7 @@ export default function CCTV() {
                         {c.enabled ? 'Disable' : 'Enable'}
                       </button>
                       <button className="btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); openEdit(c); }}>Edit</button>
-                      <button className="btn-ghost btn-sm text-danger-700" onClick={(e) => { e.stopPropagation(); handleDelete(c); }}>Delete</button>
+                      <button className="btn-ghost btn-sm text-red-700" onClick={(e) => { e.stopPropagation(); handleDelete(c); }}>Delete</button>
                     </div>
                   </div>
                 ))}
@@ -235,19 +235,19 @@ export default function CCTV() {
 
         <div className="card p-2 min-h-[400px] flex flex-col">
           {!selected ? (
-            <div className="flex-1 flex items-center justify-center text-slate-400 text-sm">Select a camera to view its feed.</div>
+            <div className="flex-1 flex items-center justify-center text-gray-400 text-sm">Select a camera to view its feed.</div>
           ) : !selected.enabled ? (
-            <div className="flex-1 flex items-center justify-center text-slate-400 text-sm">Camera is disabled.</div>
+            <div className="flex-1 flex items-center justify-center text-gray-400 text-sm">Camera is disabled.</div>
           ) : selected.protocol === 'mjpeg' || selected.protocol === 'snapshot' ? (
             <>
               <div className="flex items-center justify-between mb-3">
                 <div>
-                  <div className="font-semibold text-slate-900">{selected.name}</div>
-                  <div className="text-xs text-slate-500">{selected.hall || 'Unassigned'} · {selected.host}</div>
+                  <div className="font-semibold text-gray-900">{selected.name}</div>
+                  <div className="text-xs text-gray-500">{selected.hall || 'Unassigned'} · {selected.host}</div>
                 </div>
                 <button className="btn-ghost btn-sm" onClick={() => setSelectedId(selected.id)}>Refresh</button>
               </div>
-              <div className="flex-1 bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center">
+              <div className="flex-1 bg-gray-900 rounded-lg overflow-hidden flex items-center justify-center">
                 <img
                   key={selectedId}
                   src={`/api/cctv/${selected.id}/stream`}
@@ -256,23 +256,23 @@ export default function CCTV() {
                   onError={(e) => { (e.target as HTMLImageElement).alt = 'Feed unavailable'; }}
                 />
               </div>
-              <p className="text-xs text-slate-400 mt-2">Feed proxied through the server. Credentials are not exposed to the browser.</p>
+              <p className="text-xs text-gray-400 mt-2">Feed proxied through the server. Credentials are not exposed to the browser.</p>
             </>
           ) : selected.bridge_url ? (
             <>
               <div className="flex items-center justify-between mb-3">
                 <div>
-                  <div className="font-semibold text-slate-900">{selected.name}</div>
-                  <div className="text-xs text-slate-500">{selected.hall || 'Unassigned'} · {selected.protocol.toUpperCase()}</div>
+                  <div className="font-semibold text-gray-900">{selected.name}</div>
+                  <div className="text-xs text-gray-500">{selected.hall || 'Unassigned'} · {selected.protocol.toUpperCase()}</div>
                 </div>
               </div>
-              <div className="flex-1 bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center">
+              <div className="flex-1 bg-gray-900 rounded-lg overflow-hidden flex items-center justify-center">
                 <video src={selected.bridge_url} autoPlay muted playsInline controls className="max-w-full max-h-full" />
               </div>
-              <p className="text-xs text-slate-400 mt-2">Using configured LAN bridge URL ({selected.protocol}).</p>
+              <p className="text-xs text-gray-400 mt-2">Using configured LAN bridge URL ({selected.protocol}).</p>
             </>
           ) : (
-            <div className="flex-1 flex items-center justify-center text-slate-400 text-sm text-center px-6">
+            <div className="flex-1 flex items-center justify-center text-gray-400 text-sm text-center px-6">
               {selected.protocol.toUpperCase()} cameras require a browser-compatible bridge (e.g., MediaMTX) on the LAN. Configure a Bridge URL for this camera, or switch to MJPEG/snapshot.
             </div>
           )}
@@ -332,14 +332,14 @@ export default function CCTV() {
             <label className="label">Bridge URL (for HLS/WebRTC/RTSP)</label>
             <input className="input" value={form.bridge_url} onChange={(e) => setForm({ ...form, bridge_url: e.target.value })} placeholder="http://192.168.1.10:8888/cam1/index.m3u8" />
           </div>
-          <label className="flex items-center gap-2 text-sm text-slate-700">
-            <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} className="rounded border-slate-300" />
+          <label className="flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} className="rounded border-gray-300" />
             Enabled
           </label>
-          <p className="text-xs text-slate-500 bg-slate-50 rounded-lg px-3 py-2">
+          <p className="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
             Only private LAN addresses are allowed. Credentials are stored server-side and never returned to the browser.
           </p>
-          {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
+          {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" className="btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>
             <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Camera'}</button>

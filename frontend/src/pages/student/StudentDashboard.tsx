@@ -50,25 +50,25 @@ export default function StudentDashboard() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-gray-50 flex flex-col">
 
       {/* Header — student identity card */}
-      <header className="bg-white border-b border-slate-200 px-6 py-5">
+      <header className="bg-white border-b border-gray-200 px-6 py-5">
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-full bg-brand-600 flex items-center justify-center text-white text-lg font-bold select-none">
+            <div className="w-12 h-12 rounded-full bg-indigo-600 flex items-center justify-center text-white text-lg font-bold select-none">
               {(student?.first_name?.[0] || '?').toUpperCase()}
             </div>
             <div>
-              <div className="text-lg font-bold text-slate-900">
+              <div className="text-lg font-bold text-gray-900">
                 {student?.first_name} {student?.surname}
               </div>
-              <div className="text-sm font-mono text-slate-500">{student?.admission_number}</div>
+              <div className="text-sm font-mono text-gray-500">{student?.admission_number}</div>
             </div>
           </div>
           <button
             onClick={() => { logout(); }}
-            className="text-xs text-slate-400 hover:text-slate-600 transition-colors"
+            className="text-xs text-gray-400 hover:text-gray-600 transition-colors"
           >
             Log out
           </button>
@@ -81,18 +81,18 @@ export default function StudentDashboard() {
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 gap-4">
             <div className="w-8 h-8 border-4 border-brand-600 border-t-transparent rounded-full animate-spin" />
-            <p className="text-slate-500 text-sm">Checking for exams…</p>
+            <p className="text-gray-500 text-sm">Checking for exams…</p>
           </div>
 
         ) : availableExams.length === 0 && doneExams.length === 0 ? (
           <div className="text-center py-20">
-            <div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-4">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.5">
+            <div className="w-14 h-14 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-4">
+              <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.5">
                 <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
               </svg>
             </div>
-            <p className="text-slate-600 font-medium">No exams scheduled yet.</p>
-            <p className="text-slate-400 text-sm mt-1">Your teacher will start the exam shortly. This page refreshes automatically.</p>
+            <p className="text-gray-600 font-medium">No exams scheduled yet.</p>
+            <p className="text-gray-400 text-sm mt-1">Your teacher will start the exam shortly. This page refreshes automatically.</p>
           </div>
 
         ) : (
@@ -105,11 +105,11 @@ export default function StudentDashboard() {
                   const inProgress = exam.attempt_status === 'in_progress';
                   const waiting = !exam.is_released;
                   return (
-                    <div key={exam.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+                    <div key={exam.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div>
-                          <h2 className="text-base font-bold text-slate-900">{exam.title}</h2>
-                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500 mt-1">
+                          <h2 className="text-base font-bold text-gray-900">{exam.title}</h2>
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500 mt-1">
                             <span>{exam.subject_name}</span>
                             <span>{exam.duration_minutes} min</span>
                             <span>{exam.num_questions} questions</span>
@@ -133,7 +133,7 @@ export default function StudentDashboard() {
                       </div>
 
                       {inProgress && (
-                        <div className="mt-3 pt-3 border-t border-slate-100 text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
+                        <div className="mt-3 pt-3 border-t border-gray-100 text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
                           You have an exam in progress. Click Resume to continue where you left off.
                         </div>
                       )}
@@ -146,12 +146,12 @@ export default function StudentDashboard() {
             {/* Completed exams */}
             {doneExams.length > 0 && (
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider px-1">Completed</h3>
+                <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider px-1">Completed</h3>
                 {doneExams.map((exam) => (
-                  <div key={exam.id} className="bg-white rounded-xl border border-slate-100 px-5 py-4 flex items-center justify-between gap-4">
+                  <div key={exam.id} className="bg-white rounded-xl border border-gray-100 px-5 py-4 flex items-center justify-between gap-4">
                     <div>
-                      <div className="font-medium text-slate-700">{exam.title}</div>
-                      <div className="text-xs text-slate-400 mt-0.5">{exam.subject_name}</div>
+                      <div className="font-medium text-gray-700">{exam.title}</div>
+                      <div className="text-xs text-gray-400 mt-0.5">{exam.subject_name}</div>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
                       {exam.result && (

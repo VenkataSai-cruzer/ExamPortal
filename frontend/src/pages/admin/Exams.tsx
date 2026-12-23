@@ -187,7 +187,7 @@ export default function Exams() {
               <div className="flex flex-wrap items-center gap-3 justify-between p-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-semibold text-slate-900">{exam.title}</h3>
+                  <h3 className="font-semibold text-gray-900">{exam.title}</h3>
                   <span className={exam.is_published ? 'badge-success' : 'badge-neutral'}>
                     {exam.is_published ? 'Published' : 'Hidden'}
                   </span>
@@ -195,7 +195,7 @@ export default function Exams() {
                     Results: {exam.results_visibility === 'manual' ? (exam.results_published ? 'Published' : 'Hidden') : 'Immediate'}
                   </span>
                 </div>
-                <div className="text-sm text-slate-500 mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                <div className="text-sm text-gray-500 mt-1 flex flex-wrap gap-x-3 gap-y-1">
                   <span>{exam.subject_name}{exam.class_name ? ` · ${exam.class_name}` : ''}</span>
                   <span>{exam.scheduled_date} at {exam.scheduled_time}</span>
                   <span>{exam.duration_minutes} min</span>
@@ -230,7 +230,7 @@ export default function Exams() {
                 {exam.is_published && exam.is_released && (
                   <span className="badge-success">Released</span>
                 )}
-                <button className="btn-ghost btn-sm text-danger-700" onClick={() => setDeleteTarget(exam)}>Delete</button>
+                <button className="btn-ghost btn-sm text-red-700" onClick={() => setDeleteTarget(exam)}>Delete</button>
               </div>
               </div>
             </div>
@@ -285,12 +285,12 @@ export default function Exams() {
             </div>
           </div>
           <div className="flex gap-6">
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input type="checkbox" checked={form.shuffle_questions} onChange={(e) => setForm({ ...form, shuffle_questions: e.target.checked })} className="rounded border-slate-300" />
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={form.shuffle_questions} onChange={(e) => setForm({ ...form, shuffle_questions: e.target.checked })} className="rounded border-gray-300" />
               Shuffle question order
             </label>
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input type="checkbox" checked={form.shuffle_options} onChange={(e) => setForm({ ...form, shuffle_options: e.target.checked })} className="rounded border-slate-300" />
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={form.shuffle_options} onChange={(e) => setForm({ ...form, shuffle_options: e.target.checked })} className="rounded border-gray-300" />
               Shuffle answer options
             </label>
           </div>
@@ -305,10 +305,10 @@ export default function Exams() {
               <option value="manual">Publish results manually by staff</option>
             </select>
           </div>
-          <p className="text-xs text-slate-500 rounded-lg px-3 py-2 border border-slate-200">
+          <p className="text-xs text-gray-500 rounded-lg px-3 py-2 border border-gray-200">
             The question pool is automatically built from all questions matching this subject (and class, if set). Make sure the question bank has at least as many questions as your question count before publishing.
           </p>
-          {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
+          {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" className="btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>
             <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Exam'}</button>
@@ -359,14 +359,14 @@ export default function Exams() {
       {/* Publish checklist dialog */}
       {publishTarget && !publishTarget.is_published && (
         <div className="modal-overlay animate-modal-backdrop">
-          <div className="bg-white rounded-3xl shadow-card-xl w-full max-w-md animate-modal-content" role="dialog" aria-modal="true" aria-label="Publish Exam">
-            <div className="px-4 py-3 border-b border-slate-100">
-              <h3 className="text-base font-semibold text-slate-900">Publish "{publishTarget.title}"</h3>
-              <p className="text-sm text-slate-500 mt-1">Kiosk mode will open on all student PCs as soon as you confirm.</p>
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md animate-modal-content" role="dialog" aria-modal="true" aria-label="Publish Exam">
+            <div className="px-4 py-3 border-b border-gray-100">
+              <h3 className="text-base font-semibold text-gray-900">Publish "{publishTarget.title}"</h3>
+              <p className="text-sm text-gray-500 mt-1">Kiosk mode will open on all student PCs as soon as you confirm.</p>
             </div>
             <div className="px-3 py-3 space-y-1.5">
               {!preflight ? (
-                <div className="flex items-center gap-2 text-slate-500 text-sm py-4 justify-center">
+                <div className="flex items-center gap-2 text-gray-500 text-sm py-4 justify-center">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.56" /></svg>
                   Checking readiness…
                 </div>
@@ -379,7 +379,7 @@ export default function Exams() {
                   { label: `Online now: ${preflight.pcsOnline} kiosk(s) will open immediately`, ok: preflight.pcsOnline > 0, warn: preflight.pcsOnline === 0 },
                 ];
                 return checks.map((c) => (
-                  <div key={c.label} className={`flex items-start gap-2.5 rounded-lg px-3 py-2 text-sm ${c.ok ? 'bg-success-50 text-success-700' : c.warn ? 'bg-warning-50 text-warning-700' : 'bg-danger-50 text-danger-700'}`}>
+                  <div key={c.label} className={`flex items-start gap-2.5 rounded-lg px-3 py-2 text-sm ${c.ok ? 'bg-emerald-50 text-emerald-700' : c.warn ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-700'}`}>
                     {c.ok
                       ? <svg className="shrink-0 mt-0.5" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
                       : c.warn
@@ -391,7 +391,7 @@ export default function Exams() {
                 ));
               })()}
             </div>
-            <div className="px-4 py-3 border-t border-slate-100 flex justify-end gap-3">
+            <div className="px-4 py-3 border-t border-gray-100 flex justify-end gap-3">
               <button className="btn-ghost" onClick={() => setPublishTarget(null)}>Cancel</button>
               <button
                 className="btn-primary"

@@ -12,12 +12,14 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       proxy: {
         '/api': {
-          target: 'http://localhost:3000',
+          target: 'https://localhost:3000',
           changeOrigin: true,
+          secure: false,          // accept the self-signed LAN cert
         },
         '/socket.io': {
-          target: 'http://localhost:3000',
+          target: 'https://localhost:3000',
           changeOrigin: true,
+          secure: false,
           ws: true,
         },
       },

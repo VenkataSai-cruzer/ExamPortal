@@ -184,7 +184,7 @@ export default function Kiosks() {
 
       <div className="flex gap-2">
         {(['devices','releases','deployments'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ease-out ${tab === t ? 'bg-brand-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+          <button key={t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ease-out ${tab === t ? 'bg-indigo-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
             {t.charAt(0).toUpperCase() + t.slice(1)}
           </button>
         ))}
@@ -207,7 +207,7 @@ export default function Kiosks() {
                   </tr>
                 </thead>
                 <tbody>
-                  {devices.length === 0 && <tr><td colSpan={7} className="py-10 text-center text-slate-400">No devices registered.</td></tr>}
+                  {devices.length === 0 && <tr><td colSpan={7} className="py-10 text-center text-gray-400">No devices registered.</td></tr>}
                   {devices.map((d) => (
                     <tr key={d.id}>
                       <td className="space-y-1">
@@ -233,7 +233,7 @@ export default function Kiosks() {
                           {!d.approved && <button className="btn-primary btn-sm" onClick={() => approveDevice(d)}>Approve</button>}
                           <button className="btn-ghost btn-sm" onClick={() => setLabel(d)}>Label</button>
                           <button className="btn-ghost btn-sm" onClick={() => toggleActive(d)}>{d.is_active ? 'Deactivate' : 'Activate'}</button>
-                          <button className="btn-ghost btn-sm text-danger-700" onClick={() => deleteDevice(d)}>Delete</button>
+                          <button className="btn-ghost btn-sm text-red-700" onClick={() => deleteDevice(d)}>Delete</button>
                         </div>
                       </td>
                     </tr>
@@ -257,7 +257,7 @@ export default function Kiosks() {
                   </tr>
                 </thead>
                 <tbody>
-                  {releases.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-slate-400">No releases.</td></tr>}
+                  {releases.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-gray-400">No releases.</td></tr>}
                   {releases.map((r) => (
                     <tr key={r.id}>
                       <td className="font-medium">{r.version}</td>
@@ -270,7 +270,7 @@ export default function Kiosks() {
                       <td className="text-right">
                         <div className="flex justify-end gap-2">
                           <button className="btn-secondary btn-sm" onClick={() => approveRelease(r, !r.is_approved)}>{r.is_approved ? 'Unapprove' : 'Approve'}</button>
-                          <button className="btn-ghost btn-sm text-danger-700" onClick={() => deleteRelease(r)}>Delete</button>
+                          <button className="btn-ghost btn-sm text-red-700" onClick={() => deleteRelease(r)}>Delete</button>
                         </div>
                       </td>
                     </tr>
@@ -294,7 +294,7 @@ export default function Kiosks() {
                   </tr>
                 </thead>
                 <tbody>
-                  {deployments.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-slate-400">No deployments.</td></tr>}
+                  {deployments.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-gray-400">No deployments.</td></tr>}
                   {deployments.map((d) => (
                     <tr key={d.id}>
                       <td className="font-medium">{d.version}</td>

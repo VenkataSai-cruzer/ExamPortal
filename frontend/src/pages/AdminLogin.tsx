@@ -3,6 +3,16 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { apiErrorMessage } from '../api/client';
 
+function LogoMark() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+    </svg>
+  );
+}
+
 export default function AdminLogin() {
   const { login } = useAdminAuth();
   const navigate = useNavigate();
@@ -12,6 +22,7 @@ export default function AdminLogin() {
   const [loading, setLoading] = useState(false);
   const [needsTotp, setNeedsTotp] = useState(false);
   const [totpCode, setTotpCode] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -32,57 +43,156 @@ export default function AdminLogin() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-sm">
-        <Link to="/" className="flex items-center gap-2 justify-center mb-8 text-slate-500 hover:text-slate-700 text-sm">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5M12 19l-7-7 7-7" /></svg>
-          Back
-        </Link>
+    <div className="min-h-screen bg-white flex flex-col">
 
-        <div className="card p-8">
-          <div className="w-11 h-11 rounded-xl bg-brand-600 flex items-center justify-center mb-5">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.75">
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4 21v-1a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v1" />
-            </svg>
+      {/* Top bar */}
+      <header className="h-14 border-b border-gray-100 flex items-center px-6 sm:px-8">
+        <Link to="/" className="flex items-center gap-2.5 text-gray-900 hover:opacity-80 transition-opacity">
+          <div className="w-7 h-7 rounded-lg bg-gray-900 flex items-center justify-center text-white">
+            <LogoMark />
           </div>
-          <h1 className="text-xl font-bold text-slate-900">Faculty Login</h1>
-          <p className="text-sm text-slate-500 mt-1 mb-6">Sign in to ExamPortal to manage exams, students and results.</p>
+          <span className="font-semibold text-sm tracking-tight">ExamPortal</span>
+        </Link>
+      </header>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="label">Username</label>
-              <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
-            </div>
-            <div>
-              <label className="label">Password</label>
-              <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-            </div>
+      {/* Form centered */}
+      <div className="flex-1 flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-[360px] animate-fade-in">
 
-            {needsTotp && (
-              <div>
-                <label className="label">Two-factor code</label>
-                <input className="input tracking-widest text-center" inputMode="numeric" autoComplete="one-time-code"
-                  placeholder="6-digit code" value={totpCode} autoFocus
-                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))} required />
-                <p className="text-xs text-slate-400 mt-1">From your authenticator app.</p>
+          {needsTotp ? (
+            /* ── 2FA step ── */
+            <>
+              <div className="mb-7">
+                <h1 className="text-xl font-bold text-gray-900">Two-factor authentication</h1>
+                <p className="text-sm text-gray-500 mt-1.5">
+                  Open your authenticator app and enter the 6-digit code.
+                </p>
               </div>
-            )}
 
-            {error && (
-              <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>
-            )}
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="field">
+                  <label className="label">Authentication code</label>
+                  <input
+                    className="input tracking-[0.5em] text-center text-lg font-mono"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="000 000"
+                    value={totpCode}
+                    autoFocus
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    maxLength={6}
+                    required
+                  />
+                </div>
 
-            <button className="btn-primary w-full" disabled={loading}>
-              {loading ? 'Signing in…' : needsTotp ? 'Verify & Sign In' : 'Sign In'}
-            </button>
-          </form>
+                {error && <ErrorBanner message={error} />}
+
+                <button className="btn-primary w-full" disabled={loading}>
+                  {loading ? <Spinner /> : 'Verify'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setNeedsTotp(false); setTotpCode(''); setError(''); }}
+                  className="btn-ghost w-full text-gray-500"
+                >
+                  Back to sign in
+                </button>
+              </form>
+            </>
+          ) : (
+            /* ── Main sign-in step ── */
+            <>
+              <div className="mb-7">
+                <h1 className="text-xl font-bold text-gray-900">Sign in</h1>
+                <p className="text-sm text-gray-500 mt-1.5">
+                  Faculty access to ExamPortal
+                </p>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="field">
+                  <label className="label" htmlFor="username">Username</label>
+                  <input
+                    id="username"
+                    className="input"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    autoFocus
+                    autoComplete="username"
+                    spellCheck={false}
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label className="label" htmlFor="password">Password</label>
+                  <div className="relative">
+                    <input
+                      id="password"
+                      className="input pr-10"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      autoComplete="current-password"
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                    >
+                      {showPassword ? (
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22" />
+                        </svg>
+                      ) : (
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {error && <ErrorBanner message={error} />}
+
+                <button className="btn-primary w-full" disabled={loading}>
+                  {loading ? <Spinner /> : 'Sign in'}
+                </button>
+              </form>
+            </>
+          )}
         </div>
-
-        <p className="text-center text-xs text-slate-400 mt-5">
-          First time here? Use the faculty account configured on this server.
-        </p>
       </div>
     </div>
+  );
+}
+
+function ErrorBanner({ message }: { message: string }) {
+  return (
+    <div className="flex items-start gap-2.5 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-3">
+      <svg aria-hidden="true" className="shrink-0 mt-px" width="14" height="14" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" y1="8" x2="12" y2="12" />
+        <line x1="12" y1="16" x2="12.01" y2="16" />
+      </svg>
+      {message}
+    </div>
+  );
+}
+
+function Spinner() {
+  return (
+    <span className="flex items-center justify-center gap-2">
+      <svg aria-hidden="true" className="animate-spin" width="14" height="14" viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" strokeWidth="2.5">
+        <path d="M21 12a9 9 0 1 1-6.2-8.56" />
+      </svg>
+      Signing in…
+    </span>
   );
 }

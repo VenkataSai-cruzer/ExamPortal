@@ -44,25 +44,25 @@ export default function StudentLogin() {
 
   if (status === 'loading') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+      <div className="min-h-screen flex items-center justify-center bg-navy-950">
         <div className="text-center">
-          <div className="w-10 h-10 border-4 border-brand-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-slate-600">Connecting to exam server…</p>
+          <div className="w-12 h-12 border-[3px] border-indigo-600/30 border-t-indigo-500 rounded-full animate-spin mx-auto mb-5" />
+          <p className="text-sm text-gray-400 font-medium">Connecting to exam server…</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-      <div className="card p-8 w-full max-w-md text-center">
-        <div className="w-11 h-11 rounded-xl bg-red-100 flex items-center justify-center mx-auto mb-4">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="1.75">
+    <div className="min-h-screen flex items-center justify-center bg-navy-950 px-4">
+      <div className="card p-8 w-full max-w-md text-center shadow-xl">
+        <div className="w-12 h-12 rounded-2xl bg-red-50 flex items-center justify-center mx-auto mb-5">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#DC2626" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="10" /><path d="M12 8v4m0 4h.01" />
           </svg>
         </div>
-        <h1 className="text-lg font-bold text-slate-900 mb-2">Cannot Start Exam</h1>
-        <p className="text-sm text-slate-600">{errorMsg}</p>
+        <h1 className="text-lg font-bold text-gray-900 mb-2">Cannot Start Exam</h1>
+        <p className="text-sm text-gray-500 leading-relaxed">{errorMsg}</p>
       </div>
     </div>
   );

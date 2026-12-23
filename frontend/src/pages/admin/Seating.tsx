@@ -260,7 +260,7 @@ export default function Seating() {
         <p className="page-subtitle">Assign approved kiosk devices to students and start a locked exam seating plan.</p>
       </div>
 
-      {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
+      {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
 
       <div className="card p-2 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -291,11 +291,11 @@ export default function Seating() {
           </div>
         </div>
 
-        <div className="border-t border-slate-100 pt-3 grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="border-t border-gray-100 pt-3 grid grid-cols-1 lg:grid-cols-2 gap-3">
           <div className="p-1">
-            <h3 className="font-medium text-slate-800 mb-2">Eligible Students ({selectedStudents.length} selected)</h3>
+            <h3 className="font-medium text-gray-800 mb-2">Eligible Students ({selectedStudents.length} selected)</h3>
             {students.length === 0 ? (
-              <p className="text-sm text-slate-400">No students found for this class.</p>
+              <p className="text-sm text-gray-400">No students found for this class.</p>
             ) : (
               <div className="max-h-64 overflow-auto space-y-1">
                 {students.filter((s) => s.active).map((s) => (
@@ -313,9 +313,9 @@ export default function Seating() {
           </div>
 
           <div className="p-1">
-            <h3 className="font-medium text-slate-800 mb-2">Approved Active Devices ({mode === 'random' ? `${selectedDevices.length} selected` : `${approvedDevices.length} available`})</h3>
+            <h3 className="font-medium text-gray-800 mb-2">Approved Active Devices ({mode === 'random' ? `${selectedDevices.length} selected` : `${approvedDevices.length} available`})</h3>
             {approvedDevices.length === 0 ? (
-              <p className="text-sm text-slate-400">No approved and active devices.</p>
+              <p className="text-sm text-gray-400">No approved and active devices.</p>
             ) : mode === 'random' ? (
               <div className="max-h-64 overflow-auto space-y-1">
                 {approvedDevices.map((d) => (
@@ -330,14 +330,14 @@ export default function Seating() {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-slate-500">Devices are assigned per student below.</p>
+              <p className="text-sm text-gray-500">Devices are assigned per student below.</p>
             )}
           </div>
         </div>
 
         {mode === 'normal' && selectedStudents.length > 0 && (
-          <div className="border-t border-slate-100 pt-3 p-1">
-            <h3 className="font-medium text-slate-800 mb-2">Manual Device Assignment</h3>
+          <div className="border-t border-gray-100 pt-3 p-1">
+            <h3 className="font-medium text-gray-800 mb-2">Manual Device Assignment</h3>
             <div className="space-y-2">
               {selectedStudents.map((sid) => {
                 const student = students.find((s) => s.id === sid);
@@ -377,8 +377,8 @@ export default function Seating() {
         <div className="card p-2 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h3 className="font-semibold text-slate-900">Seating Plan #{activePlan.id}</h3>
-              <p className="text-sm text-slate-500">
+              <h3 className="font-semibold text-gray-900">Seating Plan #{activePlan.id}</h3>
+              <p className="text-sm text-gray-500">
                 Exam {activePlan.exam_id} · Mode {activePlan.mode} · Status {activePlan.status}
                 {activePlan.locked_at ? ` · Locked ${activePlan.locked_at}` : ''}
               </p>
@@ -417,7 +417,7 @@ export default function Seating() {
                   </tr>
                 ))}
                 {activeAssignments.length === 0 && (
-                  <tr><td colSpan={4} className="py-8 text-center text-slate-400">No assignments.</td></tr>
+                  <tr><td colSpan={4} className="py-8 text-center text-gray-400">No assignments.</td></tr>
                 )}
               </tbody>
             </table>
@@ -425,9 +425,9 @@ export default function Seating() {
 
           {startResults.length > 0 && (
             <div className="space-y-1">
-              <h4 className="font-medium text-slate-800">Kiosk Start Results</h4>
+              <h4 className="font-medium text-gray-800">Kiosk Start Results</h4>
               {startResults.map((r, i) => (
-                <div key={i} className={`text-sm rounded-lg px-3 py-2 ${r.status === 'sent' ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'}`}>
+                <div key={i} className={`text-sm rounded-lg px-3 py-2 ${r.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                   Device {r.deviceId?.slice(0, 12)}… · Student {r.studentId} · {r.status}
                   {r.reason ? ` · ${r.reason}` : ''}
                 </div>
@@ -465,7 +465,7 @@ export default function Seating() {
                     <div className="flex justify-end gap-2">
                       <button className="btn-ghost btn-sm" onClick={() => viewPlan(p)}>View</button>
                       {p.status === 'draft' && (
-                        <button className="btn-ghost btn-sm text-danger-700" onClick={() => deletePlan(p.id)}>Delete</button>
+                        <button className="btn-ghost btn-sm text-red-700" onClick={() => deletePlan(p.id)}>Delete</button>
                       )}
                     </div>
                   </td>

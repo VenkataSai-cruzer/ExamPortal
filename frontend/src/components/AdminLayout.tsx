@@ -9,20 +9,19 @@ const navItems = [
   { to: '/admin/students',  label: 'Students',       icon: 'users',          group: 'main' },
   { to: '/admin/questions', label: 'Questions',      icon: 'file-text',      group: 'main' },
   { to: '/admin/exams',     label: 'Exams',          icon: 'calendar',       group: 'main' },
-  { to: '/admin/live',      label: 'Live Monitoring',icon: 'activity',       group: 'main' },
+  { to: '/admin/live',      label: 'Live Monitor',   icon: 'activity',       group: 'main' },
   { to: '/admin/results',   label: 'Results',        icon: 'check-circle',   group: 'main' },
   { to: '/admin/certificates', label: 'Certificates',icon: 'award',          group: 'main' },
   { to: '/admin/reports',   label: 'Reports',        icon: 'bar-chart-2',    group: 'main' },
   { to: '/admin/cctv',      label: 'CCTV',           icon: 'camera',         group: 'system' },
   { to: '/admin/kiosks',    label: 'Kiosks',         icon: 'monitor',        group: 'system' },
   { to: '/admin/seating',   label: 'Seating',        icon: 'layout',         group: 'system' },
-  { to: '/admin/system-updates', label: 'System Updates', icon: 'refresh-cw', group: 'system' },
+  { to: '/admin/system-updates', label: 'Updates',   icon: 'refresh-cw',    group: 'system' },
   { to: '/admin/retention', label: 'Retention',      icon: 'archive',        group: 'system' },
   { to: '/admin/settings',  label: 'Settings',       icon: 'settings',       group: 'system' },
 ];
 
-// Lucide-standard paths, strokeWidth 1.75, size 20
-const Icon = ({ name }: { name: string }) => {
+const Icon = ({ name, size = 16 }: { name: string; size?: number }) => {
   const paths: Record<string, JSX.Element> = {
     grid: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
     users: <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></>,
@@ -39,14 +38,15 @@ const Icon = ({ name }: { name: string }) => {
     archive: <><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></>,
     settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></>,
     'log-out': <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></>,
-    'chevrons-left': <><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></>,
-    'chevrons-right': <><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></>,
+    'panel-left': <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></>,
     menu: <><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></>,
     search: <><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></>,
-    upload: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></>,
+    wifi: <><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></>,
+    pencil: <><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></>,
   };
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {paths[name] ?? null}
     </svg>
   );
@@ -77,100 +77,137 @@ export default function AdminLayout() {
   }, []);
 
   const handleLogout = () => { logout(); navigate('/admin/login'); };
-
   const mainNav   = navItems.filter((n) => n.group === 'main');
   const systemNav = navItems.filter((n) => n.group === 'system');
 
+  const initials = admin?.full_name
+    ? admin.full_name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
+    : 'FA';
+
   return (
-    <div className="min-h-screen flex" style={{ backgroundColor: '#f4f5f8' }}>
+    <div className="min-h-screen flex" style={{ backgroundColor: '#F7F8FA' }}>
+
       {/* Mobile overlay */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 bg-slate-900/50 z-40 md:hidden" onClick={() => setMobileMenuOpen(false)} />
+        <div
+          className="fixed inset-0 bg-black/30 backdrop-blur-sm z-40 md:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        />
       )}
 
-      {/* Sidebar */}
+      {/* ============================================================
+          SIDEBAR — clean white/gray, left border only
+          ============================================================ */}
       <aside
-        className={`bg-navy-950 text-white flex flex-col shrink-0 transition-[width] duration-200 ease-out z-50
-          ${sidebarCollapsed ? 'w-16' : 'w-60'}
-          ${mobileMenuOpen ? 'fixed inset-y-0 left-0' : 'hidden md:flex'}`}
+        className={`bg-white border-r border-gray-200 flex flex-col shrink-0
+          transition-all duration-200 ease-out z-50
+          ${sidebarCollapsed ? 'w-[56px]' : 'w-[220px]'}
+          ${mobileMenuOpen ? 'fixed inset-y-0 left-0 shadow-xl' : 'hidden md:flex'}`}
       >
-        {/* Logo */}
-        <div className={`px-4 py-4 border-b border-navy-800 flex items-center gap-3 ${sidebarCollapsed ? 'justify-center' : ''}`}>
-          <div className="w-8 h-8 rounded-lg bg-brand-700 flex items-center justify-center shrink-0">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-            </svg>
+        {/* Wordmark */}
+        <div className={`h-14 border-b border-gray-100 flex items-center shrink-0
+          ${sidebarCollapsed ? 'justify-center px-0' : 'px-4 gap-2.5'}`}>
+          <div className="w-7 h-7 rounded-lg bg-gray-900 flex items-center justify-center shrink-0 text-white">
+            <Icon name="pencil" size={14} />
           </div>
           {!sidebarCollapsed && (
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-white truncate">{admin?.school_name || 'ExamPortal'}</div>
-              <div className="text-xs text-navy-400">Faculty panel</div>
-            </div>
+            <span className="font-semibold text-sm text-gray-900 tracking-tight truncate">
+              {admin?.school_name || 'ExamPortal'}
+            </span>
           )}
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 px-2 py-3 overflow-y-auto space-y-0.5">
+        {/* Nav */}
+        <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
           {mainNav.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end
               onClick={() => setMobileMenuOpen(false)}
-              className={({ isActive }) =>
-                `sidebar-nav-item ${isActive ? 'sidebar-nav-item-active' : 'sidebar-nav-item-inactive'} ${sidebarCollapsed ? 'justify-center px-0' : ''}`
-              }
               title={sidebarCollapsed ? item.label : undefined}
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium
+                 transition-colors duration-100
+                 ${sidebarCollapsed ? 'justify-center px-0' : ''}
+                 ${isActive
+                   ? 'bg-gray-900 text-white'
+                   : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'}`
+              }
             >
-              <Icon name={item.icon} />
-              {!sidebarCollapsed && item.label}
+              <Icon name={item.icon} size={15} />
+              {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
             </NavLink>
           ))}
-          <div className="my-2 mx-2 border-t border-navy-800" />
+
+          {/* Divider */}
+          <div className="my-2 mx-1 border-t border-gray-100" />
+
+          {!sidebarCollapsed && (
+            <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400 select-none">
+              System
+            </div>
+          )}
+
           {systemNav.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end
               onClick={() => setMobileMenuOpen(false)}
-              className={({ isActive }) =>
-                `sidebar-nav-item ${isActive ? 'sidebar-nav-item-active' : 'sidebar-nav-item-inactive'} ${sidebarCollapsed ? 'justify-center px-0' : ''}`
-              }
               title={sidebarCollapsed ? item.label : undefined}
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium
+                 transition-colors duration-100
+                 ${sidebarCollapsed ? 'justify-center px-0' : ''}
+                 ${isActive
+                   ? 'bg-gray-900 text-white'
+                   : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'}`
+              }
             >
-              <Icon name={item.icon} />
-              {!sidebarCollapsed && item.label}
+              <Icon name={item.icon} size={15} />
+              {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
             </NavLink>
           ))}
         </nav>
 
-        {/* User + Logout */}
-        <div className="px-2 py-3 border-t border-navy-800 space-y-1">
+        {/* User + logout */}
+        <div className="border-t border-gray-100 px-2 py-3 space-y-0.5">
           {!sidebarCollapsed && (
-            <div className="px-3 py-2 rounded-lg">
-              <div className="text-sm font-medium text-white truncate">{admin?.full_name}</div>
-              <div className="text-xs text-navy-400 capitalize">{admin?.role || 'admin'}</div>
+            <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg">
+              <div className="w-6 h-6 rounded-full bg-gray-900 text-white flex items-center justify-center text-[10px] font-bold shrink-0 select-none">
+                {initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-gray-900 truncate leading-tight">{admin?.full_name}</div>
+                <div className="text-[10px] text-gray-400 capitalize leading-tight">{admin?.role || 'admin'}</div>
+              </div>
             </div>
           )}
           <button
             onClick={handleLogout}
-            className={`sidebar-nav-item sidebar-nav-item-inactive w-full ${sidebarCollapsed ? 'justify-center px-0' : ''}`}
-            title={sidebarCollapsed ? 'Log Out' : undefined}
+            title={sidebarCollapsed ? 'Sign out' : undefined}
+            className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium w-full
+              text-gray-400 hover:bg-gray-100 hover:text-gray-900 transition-colors duration-100
+              ${sidebarCollapsed ? 'justify-center px-0' : ''}`}
           >
-            <Icon name="log-out" />
-            {!sidebarCollapsed && 'Log Out'}
+            <Icon name="log-out" size={15} />
+            {!sidebarCollapsed && <span>Sign out</span>}
           </button>
         </div>
       </aside>
 
-      {/* Main content */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top header */}
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            {/* Mobile hamburger */}
+      {/* ============================================================
+          MAIN
+          ============================================================ */}
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+
+        {/* Topbar */}
+        <header className="h-14 bg-white border-b border-gray-200 px-4 flex items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-1">
+            {/* Mobile */}
             <button
-              className="md:hidden btn-ghost btn-icon"
+              className="md:hidden btn-ghost btn-icon -ml-1"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open menu"
             >
@@ -178,41 +215,55 @@ export default function AdminLayout() {
             </button>
             {/* Desktop collapse */}
             <button
-              className="hidden md:flex btn-ghost btn-icon"
+              className="hidden md:flex btn-ghost btn-icon -ml-1"
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             >
-              <Icon name={sidebarCollapsed ? 'chevrons-right' : 'chevrons-left'} />
+              <Icon name="panel-left" />
             </button>
           </div>
 
-          {/* Command palette trigger */}
+          {/* Command palette */}
           <button
             onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}
-            className="hidden sm:flex items-center gap-2 text-sm text-slate-400 bg-slate-100 rounded-lg px-3 py-1.5 hover:text-slate-600 transition-colors duration-150"
+            className="hidden sm:flex flex-1 max-w-[280px] items-center gap-2 text-sm text-gray-400
+              bg-gray-50 border border-gray-200 rounded-lg px-3 py-1.5
+              hover:border-gray-300 hover:text-gray-600 transition-colors duration-150"
             aria-label="Quick navigation (Ctrl K)"
           >
-            <Icon name="search" />
-            Jump to…
-            <kbd className="text-[10px] font-mono bg-white border border-slate-200 rounded px-1 py-0.5">Ctrl K</kbd>
+            <Icon name="search" size={14} />
+            <span className="flex-1 text-left text-sm">Search…</span>
+            <kbd className="text-[11px] font-mono bg-white border border-gray-200 rounded px-1.5 py-0.5 text-gray-400">
+              ⌘K
+            </kbd>
           </button>
 
-          {/* Right: IP + connected */}
-          <div className="flex items-center gap-4 shrink-0 text-sm text-slate-600">
-            <span className="hidden sm:block font-mono text-slate-700">
-              {primaryIP}:{port}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="status-dot-green" aria-hidden="true" />
-              {connectedCount} connected
-            </span>
+          {/* Right cluster */}
+          <div className="flex items-center gap-3 shrink-0">
+            {/* Server */}
+            <div className="hidden sm:flex items-center gap-1.5 text-xs text-gray-400 bg-gray-50 border border-gray-200 rounded-lg px-3 py-1.5">
+              <Icon name="wifi" size={13} />
+              <span className="font-mono text-gray-600">{primaryIP}:{port}</span>
+            </div>
+
+            {/* Connected */}
+            <div className="flex items-center gap-1.5 text-xs font-medium text-gray-600">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+              {connectedCount} online
+            </div>
+
+            {/* Avatar */}
+            <div className="w-7 h-7 rounded-full bg-gray-900 text-white flex items-center justify-center text-[11px] font-bold select-none">
+              {initials}
+            </div>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        {/* Page */}
+        <main className="flex-1 overflow-y-auto p-5 sm:p-6 lg:p-8">
           <Outlet />
         </main>
+
         <CommandPalette />
       </div>
     </div>

@@ -21,7 +21,7 @@ export default function Students() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
 
@@ -30,8 +30,7 @@ export default function Students() {
     const params: any = {};
     if (search) params.search = search;
     if (classFilter) params.classId = classFilter;
-    api
-      .get('/students', { params })
+    api.get('/students', { params })
       .then((res) => setStudents(res.data.students))
       .finally(() => setLoading(false));
   };
@@ -47,154 +46,121 @@ export default function Students() {
   }, [search, classFilter]);
 
   const openAdd = () => {
-    setEditingId(null);
-    setForm(emptyForm);
-    setError('');
-    setModalOpen(true);
+    setEditingId(null); setForm(emptyForm); setFormError(''); setModalOpen(true);
   };
-
   const openEdit = (s: Student) => {
     setEditingId(s.id);
-    setForm({
-      admission_number: s.admission_number,
-      surname: s.surname,
-      first_name: s.first_name,
-      other_name: s.other_name || '',
-      class_id: s.class_id ? String(s.class_id) : '',
-    });
-    setError('');
-    setModalOpen(true);
+    setForm({ admission_number: s.admission_number, surname: s.surname, first_name: s.first_name, other_name: s.other_name || '', class_id: s.class_id ? String(s.class_id) : '' });
+    setFormError(''); setModalOpen(true);
   };
 
   const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError('');
+    e.preventDefault(); setSaving(true); setFormError('');
     try {
       const payload = { ...form, class_id: form.class_id || null };
-      if (editingId) {
-        await api.put(`/students/${editingId}`, payload);
-        showToast('Student updated successfully.');
-      } else {
-        await api.post('/students', payload);
-        showToast('Student added successfully.');
-      }
-      setModalOpen(false);
-      loadStudents();
-    } catch (err) {
-      setError(apiErrorMessage(err));
-    } finally {
-      setSaving(false);
-    }
+      if (editingId) { await api.put(`/students/${editingId}`, payload); showToast('Student updated.'); }
+      else { await api.post('/students', payload); showToast('Student added.'); }
+      setModalOpen(false); loadStudents();
+    } catch (err) { setFormError(apiErrorMessage(err)); }
+    finally { setSaving(false); }
   };
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
       await api.delete(`/students/${deleteTarget.id}`);
-      showToast('Student deleted.');
-      setDeleteTarget(null);
-      loadStudents();
-    } catch (err) {
-      showToast(apiErrorMessage(err), 'error');
-    }
+      showToast('Student removed.');
+      setDeleteTarget(null); loadStudents();
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
   };
 
   return (
-    <div className="page-section">
+    <div className="page-section max-w-5xl">
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Students</h1>
-          <p className="page-subtitle">{students.length} student{students.length !== 1 ? 's' : ''} registered</p>
+          <p className="page-subtitle">{students.length} registered</p>
         </div>
         <div className="flex gap-2">
           <button className="btn-secondary" onClick={() => navigate('/admin/students/import')}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5M12 15V3" /></svg>
             Import
           </button>
-          <button className="btn-primary" onClick={openAdd}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-            Add Student
-          </button>
+          <button className="btn-primary" onClick={openAdd}>Add student</button>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-3">
-        <input className="input max-w-xs" placeholder="Search by name or admission no." value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className="input max-w-[160px]" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
+      {/* Filters */}
+      <div className="flex flex-wrap gap-2">
+        <input className="input max-w-xs" placeholder="Search name or admission no." value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select className="input w-40" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
           <option value="">All classes</option>
-          {classes.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
+          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </div>
 
+      {/* Table */}
       <div className="table-container">
         <table className="table">
           <thead>
             <tr>
-              <th>Admission No.</th>
+              <th>Admission no.</th>
               <th>Name</th>
               <th>Class</th>
-              <th></th>
+              <th />
             </tr>
           </thead>
           <tbody>
-              {loading ? (
-                <tr><td colSpan={4} className="py-10 text-center text-slate-400">Loading…</td></tr>
-              ) : students.length === 0 ? (
-                <tr><td colSpan={4} className="py-10 text-center text-slate-400">No students found. Add one above or import a class list.</td></tr>
-              ) : (
-                students.map((s) => (
-                  <tr key={s.id}>
-                    <td className="font-mono text-slate-700">{s.admission_number}</td>
-                    <td className="text-slate-800">{s.surname} {s.first_name} {s.other_name || ''}</td>
-                    <td className="text-slate-500">{s.class_name || '—'}</td>
-                    <td className="text-right">
-                      <div className="flex justify-end gap-1">
-                        <button className="btn-ghost btn-sm" onClick={() => openEdit(s)}>Edit</button>
-                        <button className="btn-ghost btn-sm text-danger-700" onClick={() => setDeleteTarget(s)}>Delete</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
+            {loading ? (
+              <tr><td colSpan={4} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
+            ) : students.length === 0 ? (
+              <tr><td colSpan={4} className="py-12 text-center text-gray-400 text-sm">No students found.</td></tr>
+            ) : students.map((s) => (
+              <tr key={s.id}>
+                <td className="font-mono text-gray-700 text-xs">{s.admission_number}</td>
+                <td className="font-medium text-gray-900">{s.surname} {s.first_name}{s.other_name ? ` ${s.other_name}` : ''}</td>
+                <td className="text-gray-500">{s.class_name || <span className="text-gray-300">—</span>}</td>
+                <td className="text-right">
+                  <div className="flex justify-end gap-1">
+                    <button className="btn-ghost btn-sm" onClick={() => openEdit(s)}>Edit</button>
+                    <button className="btn-ghost btn-sm text-red-600 hover:text-red-700 hover:bg-red-50" onClick={() => setDeleteTarget(s)}>Delete</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
 
-      {/* Add/Edit modal */}
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit Student' : 'Add Student'}>
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div>
-            <label className="label">Admission Number</label>
+      {/* Add / Edit modal */}
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit student' : 'Add student'}>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="field">
+            <label className="label">Admission number</label>
             <input className="input" value={form.admission_number} onChange={(e) => setForm({ ...form, admission_number: e.target.value })} required />
           </div>
           <div className="form-row">
-            <div>
+            <div className="field">
               <label className="label">Surname</label>
               <input className="input" value={form.surname} onChange={(e) => setForm({ ...form, surname: e.target.value })} required />
             </div>
-            <div>
-              <label className="label">First Name</label>
+            <div className="field">
+              <label className="label">First name</label>
               <input className="input" value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} required />
             </div>
           </div>
-          <div>
-            <label className="label">Other Name (optional)</label>
+          <div className="field">
+            <label className="label">Other name <span className="text-gray-400 font-normal">(optional)</span></label>
             <input className="input" value={form.other_name} onChange={(e) => setForm({ ...form, other_name: e.target.value })} />
           </div>
-          <div>
+          <div className="field">
             <label className="label">Class</label>
             <select className="input" value={form.class_id} onChange={(e) => setForm({ ...form, class_id: e.target.value })}>
               <option value="">— None —</option>
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
+              {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </div>
-          {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
-          <div className="flex justify-end gap-3 pt-2">
+          {formError && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{formError}</p>}
+          <div className="flex justify-end gap-2 pt-1">
             <button type="button" className="btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>
             <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
           </div>
@@ -203,9 +169,9 @@ export default function Students() {
 
       <ConfirmDialog
         open={!!deleteTarget}
-        title="Delete Student"
-        message={`Are you sure you want to delete ${deleteTarget?.surname} ${deleteTarget?.first_name}? This also removes their exam history.`}
-        confirmLabel="Delete"
+        title="Remove student"
+        message={`Remove ${deleteTarget?.surname} ${deleteTarget?.first_name}? Their exam history will also be deleted.`}
+        confirmLabel="Remove"
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />

@@ -230,8 +230,8 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     <div className="card p-2 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Create Exam - Wizard</h2>
-          <p className="text-sm text-slate-500">Basic details -&gt; configuration -&gt; questions -&gt; review.</p>
+          <h2 className="text-xl font-bold text-gray-900">Create Exam - Wizard</h2>
+          <p className="text-sm text-gray-500">Basic details -&gt; configuration -&gt; questions -&gt; review.</p>
         </div>
         <button className="btn-ghost btn-sm" onClick={onClose}>Close</button>
       </div>
@@ -244,7 +244,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         ))}
       </ol>
 
-      {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
+      {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
 
       {/* STEP 1: basic details */}
       {step === 1 && (
@@ -277,7 +277,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               {class_id && (() => {
                 const cls = classes.find(c => c.id === Number(class_id));
                 return cls ? (
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-gray-500 mt-1">
                     {cls.student_count ?? 0} students · {cls.question_count ?? 0} questions in question bank
                   </p>
                 ) : null;
@@ -316,8 +316,8 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               <input type="number" min={0} max={100} className="input" value={pass_mark_percent} onChange={(e) => setPass_mark_percent(Number(e.target.value))} />
             </div>
           </div>
-          <label className="flex items-center gap-2 text-sm text-slate-700">
-            <input type="checkbox" checked={negative_marking} onChange={(e) => setNegative_marking(e.target.checked)} className="rounded border-slate-300" />
+          <label className="flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={negative_marking} onChange={(e) => setNegative_marking(e.target.checked)} className="rounded border-gray-300" />
             Enable negative marking
           </label>
           <div>
@@ -325,20 +325,20 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
             <textarea className="input" rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Rules the students must follow" />
           </div>
           <div className="flex gap-6">
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input type="checkbox" checked={shuffle_questions} onChange={(e) => setShuffle_questions(e.target.checked)} className="rounded border-slate-300" />
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={shuffle_questions} onChange={(e) => setShuffle_questions(e.target.checked)} className="rounded border-gray-300" />
               Shuffle question order
             </label>
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input type="checkbox" checked={shuffle_options} onChange={(e) => setShuffle_options(e.target.checked)} className="rounded border-slate-300" />
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={shuffle_options} onChange={(e) => setShuffle_options(e.target.checked)} className="rounded border-gray-300" />
               Shuffle answer options
             </label>
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input type="checkbox" checked={adaptive} onChange={(e) => setAdaptive(e.target.checked)} className="rounded border-slate-300" />
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={adaptive} onChange={(e) => setAdaptive(e.target.checked)} className="rounded border-gray-300" />
               Adaptive difficulty (starts easy, steps up/down; hard = 3 pts)
             </label>
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input type="checkbox" checked={is_practice} onChange={(e) => setIs_practice(e.target.checked)} className="rounded border-slate-300" />
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={is_practice} onChange={(e) => setIs_practice(e.target.checked)} className="rounded border-gray-300" />
               Practice / dry-run exam (no certificates)
             </label>
           </div>
@@ -354,13 +354,13 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         <div className="space-y-3">
           <div>
             <label className="label">Add existing questions from the question bank ({availableQuestions.length} available)</label>
-            <div className="max-h-72 overflow-auto border border-slate-200 rounded-lg">
-              {availableQuestions.length === 0 && <div className="p-3 text-sm text-slate-400">No questions match this subject/class.</div>}
+            <div className="max-h-72 overflow-auto border border-gray-200 rounded-lg">
+              {availableQuestions.length === 0 && <div className="p-3 text-sm text-gray-400">No questions match this subject/class.</div>}
               {availableQuestions.map((q) => (
-                <label key={q.id} className="flex items-center gap-3 px-3 py-2 border-b border-slate-100 last:border-0 hover:bg-slate-50">
-                  <input type="checkbox" checked={selected.some((s) => s.id === q.id)} onChange={() => toggleQuestion(q)} className="rounded border-slate-300" />
-                  <span className="text-sm text-slate-800">{q.question_text}</span>
-                  <span className="text-xs text-slate-400">({q.subject_name || ''}{q.class_name ? ` - ${q.class_name}` : ''})</span>
+                <label key={q.id} className="flex items-center gap-3 px-3 py-2 border-b border-gray-100 last:border-0 hover:bg-gray-50">
+                  <input type="checkbox" checked={selected.some((s) => s.id === q.id)} onChange={() => toggleQuestion(q)} className="rounded border-gray-300" />
+                  <span className="text-sm text-gray-800">{q.question_text}</span>
+                  <span className="text-xs text-gray-400">({q.subject_name || ''}{q.class_name ? ` - ${q.class_name}` : ''})</span>
                 </label>
               ))}
             </div>
@@ -384,12 +384,12 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                   onChange={(e) => { const f = e.target.files?.[0]; if (f) importQuestionsCSV(f); e.target.value = ''; }}
                 />
               </label>
-              <span className="text-xs text-slate-400">CSV columns: subject, question_text, option_a–d, correct_answer (A/B/C/D), difficulty</span>
+              <span className="text-xs text-gray-400">CSV columns: subject, question_text, option_a–d, correct_answer (A/B/C/D), difficulty</span>
             </div>
           </div>
 
           {showNewQuestion && (
-            <div className="rounded-lg border border-slate-200 p-3 space-y-3">
+            <div className="rounded-lg border border-gray-200 p-3 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="label">Subject</label>
@@ -437,13 +437,13 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               {selected.map((s) => {
                 const q = allQuestions.find((x) => x.id === s.id);
                 return (
-                  <div key={s.id} className="flex items-center gap-3 border-b border-slate-100 px-2 py-2.5 last:border-0">
-                    <span className="text-sm text-slate-800 flex-1">{q ? q.question_text : `#${s.id}`}</span>
-                    <label className="flex items-center gap-1 text-sm text-slate-600">
+                  <div key={s.id} className="flex items-center gap-3 border-b border-gray-100 px-2 py-2.5 last:border-0">
+                    <span className="text-sm text-gray-800 flex-1">{q ? q.question_text : `#${s.id}`}</span>
+                    <label className="flex items-center gap-1 text-sm text-gray-600">
                       Mark
                       <input type="number" min={0} className="input w-20" value={s.marks} onChange={(e) => setMark(s.id, Number(e.target.value))} />
                     </label>
-                    <button className="btn-ghost btn-sm text-danger-700" onClick={() => removeQuestion(s.id)}>Remove</button>
+                    <button className="btn-ghost btn-sm text-red-700" onClick={() => removeQuestion(s.id)}>Remove</button>
                   </div>
                 );
               })}
@@ -461,17 +461,17 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         <div className="space-y-3">
           <div>
             <label className="label">Basic details</label>
-            <p className="text-sm text-slate-700">Name: {title} - Subject: {subjects.find((s) => s.id === Number(subject_id))?.name || subject_id} - Class: {class_id ? classes.find((c) => c.id === Number(class_id))?.name : 'All classes'}</p>
-            <p className="text-sm text-slate-700 mt-1">Description: {description || ' - '}</p>
+            <p className="text-sm text-gray-700">Name: {title} - Subject: {subjects.find((s) => s.id === Number(subject_id))?.name || subject_id} - Class: {class_id ? classes.find((c) => c.id === Number(class_id))?.name : 'All classes'}</p>
+            <p className="text-sm text-gray-700 mt-1">Description: {description || ' - '}</p>
           </div>
           <div>
             <label className="label">Configuration</label>
-            <p className="text-sm text-slate-700">Duration: {duration_minutes} min - Passing marks: {pass_mark_percent}% - Negative marking: {negative_marking ? 'yes' : 'no'} - Schedule: {scheduled_date} {scheduled_time}</p>
-            <p className="text-sm text-slate-700 mt-1">Instructions: {instructions || ' - '}</p>
+            <p className="text-sm text-gray-700">Duration: {duration_minutes} min - Passing marks: {pass_mark_percent}% - Negative marking: {negative_marking ? 'yes' : 'no'} - Schedule: {scheduled_date} {scheduled_time}</p>
+            <p className="text-sm text-gray-700 mt-1">Instructions: {instructions || ' - '}</p>
           </div>
           <div>
             <label className="label">Questions ({selected.length}) and marks (total {totalMarks})</label>
-            <ul className="text-sm text-slate-700 space-y-1">
+            <ul className="text-sm text-gray-700 space-y-1">
               {selected.map((s) => (
                 <li key={s.id}>Q#{s.id} - mark {s.marks}</li>
               ))}

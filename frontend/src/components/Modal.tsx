@@ -18,14 +18,10 @@ const sizeClasses = {
 export default function Modal({ open, onClose, title, children, size = 'md' }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
 
-  // Escape closes; focus moves into the dialog and returns on close;
-  // background scrolling is locked while open.
   useEffect(() => {
     if (!open) return;
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
+    const prev = document.activeElement as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     const first = panelRef.current?.querySelector<HTMLElement>(
@@ -35,7 +31,7 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
     return () => {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
-      previouslyFocused?.focus?.();
+      prev?.focus?.();
     };
   }, [open, onClose]);
 
@@ -43,7 +39,7 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
 
   return (
     <div
-      className="modal-overlay animate-modal-backdrop"
+      className="fixed inset-0 bg-black/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-modal-backdrop"
       onClick={onClose}
     >
       <div
@@ -53,21 +49,23 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className={`relative w-full ${sizeClasses[size]} bg-white rounded-3xl shadow-card-xl animate-modal-content max-h-[90vh] flex flex-col outline-none`}
+        className={`relative w-full ${sizeClasses[size]} bg-white rounded-2xl shadow-xl animate-modal-content max-h-[90vh] flex flex-col outline-none`}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 shrink-0">
-          <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 shrink-0">
+          <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
           <button
             onClick={onClose}
-            className="text-slate-500 hover:text-slate-800 rounded-lg p-1.5 hover:bg-slate-100 transition-colors duration-150 ease-out"
             aria-label="Close"
+            className="text-gray-400 hover:text-gray-700 rounded-lg p-1.5 hover:bg-gray-100 transition-colors duration-150"
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M18 6 6 18M6 6l12 12" />
             </svg>
           </button>
         </div>
-        <div className="p-3 overflow-y-auto">{children}</div>
+        {/* Body */}
+        <div className="p-5 overflow-y-auto">{children}</div>
       </div>
     </div>
   );

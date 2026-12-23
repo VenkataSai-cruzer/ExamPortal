@@ -542,15 +542,15 @@ export default function StudentImport() {
   );
 
   if (loading) {
-    return <div className="p-6 text-slate-500">Loading import…</div>;
+    return <div className="p-6 text-gray-500">Loading import…</div>;
   }
 
   return (
     <div className="space-y-6 max-w-6xl">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-800">Import Students</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <h1 className="text-2xl font-semibold text-gray-800">Import Students</h1>
+          <p className="text-sm text-gray-500 mt-1">
             Upload, validate and confirm student records. Nothing is written until you confirm the final summary.
           </p>
         </div>
@@ -572,7 +572,7 @@ export default function StudentImport() {
           <li
             key={s.id}
             aria-current={step === s.id ? 'step' : undefined}
-            className={`rounded-md px-2.5 py-1 border ${step === s.id ? 'bg-brand-50 border-brand-300 text-brand-800 font-medium' : step > s.id ? 'bg-success-50 border-success-500/30 text-success-700' : 'bg-white border-slate-200 text-slate-500'}`}
+            className={`rounded-md px-2.5 py-1 border ${step === s.id ? 'bg-indigo-50 border-brand-300 text-brand-800 font-medium' : step > s.id ? 'bg-emerald-50 border-emerald-200/30 text-emerald-700' : 'bg-white border-gray-200 text-gray-500'}`}
           >
             {s.id}. {s.label}
           </li>
@@ -580,13 +580,13 @@ export default function StudentImport() {
       </ol>
 
       <div role="alert" aria-live="polite">
-        {error && <div className="text-sm text-danger-700 bg-danger-50 border border-danger-500/30 rounded-lg px-3 py-2">{error}</div>}
+        {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
       </div>
 
       {step === 1 && (
         <section className="card p-2 space-y-3">
-          <h2 className="font-semibold text-slate-800">1. Upload student data</h2>
-          <p className="text-sm text-slate-600">
+          <h2 className="font-semibold text-gray-800">1. Upload student data</h2>
+          <p className="text-sm text-gray-600">
             Supported formats: CSV, XLSX, or text-based PDF. Maximum 10 MB and 5,000 rows. The file is stored privately and cleaned up automatically.
           </p>
           <input
@@ -598,7 +598,7 @@ export default function StudentImport() {
             onChange={(e) => chooseFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
           />
           {file && (
-            <div className="text-sm text-slate-600 flex flex-wrap gap-x-4">
+            <div className="text-sm text-gray-600 flex flex-wrap gap-x-4">
               <span className="font-medium">{file.name}</span>
               <span>{formatBytes(file.size)}</span>
             </div>
@@ -615,19 +615,19 @@ export default function StudentImport() {
         <section className="card p-2 space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="font-semibold text-slate-800">2. Extracted data</h2>
-              <p className="text-sm text-slate-500">
+              <h2 className="font-semibold text-gray-800">2. Extracted data</h2>
+              <p className="text-sm text-gray-500">
                 {source.source.file_name || 'Uploaded file'} · {formatBytes(source.source.size_bytes)} · {source.source.format.toUpperCase()}
               </p>
             </div>
             <div className="flex gap-4 text-sm">
-              <div><div className="text-slate-400">Rows</div><div className="text-lg font-semibold">{source.source.total_rows}</div></div>
-              <div><div className="text-slate-400">Columns</div><div className="text-lg font-semibold">{source.columns.length}</div></div>
+              <div><div className="text-gray-400">Rows</div><div className="text-lg font-semibold">{source.source.total_rows}</div></div>
+              <div><div className="text-gray-400">Columns</div><div className="text-lg font-semibold">{source.columns.length}</div></div>
             </div>
           </div>
 
           {source.warnings.length > 0 && (
-            <div className="bg-warning-50 border border-warning-500/30 text-warning-700 rounded-lg px-3 py-2 text-sm space-y-1">
+            <div className="bg-amber-50 border border-amber-200/30 text-amber-700 rounded-lg px-3 py-2 text-sm space-y-1">
               <div className="font-medium">Extraction warnings</div>
               {source.warnings.map((w, i) => (
                 <div key={`${w.code}-${i}`}>{w.message}{w.pages && w.pages.length ? ` (pages ${w.pages.join(', ')})` : ''}</div>
@@ -638,18 +638,18 @@ export default function StudentImport() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-slate-500 text-left border-b border-slate-200">
+                <tr className="bg-gray-50 text-gray-500 text-left border-b border-gray-200">
                   {source.columns.map((c) => <th key={c.ordinal} className="px-3 py-2 font-medium">{c.source_header || `Column ${c.ordinal + 1}`}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {(source.sample_rows && source.sample_rows.length > 0 ? source.sample_rows.slice(0, 5) : []).map((row) => (
-                  <tr key={row.row_number} className="border-b border-slate-100">
-                    {source.columns.map((c) => <td key={c.ordinal} className="px-3 py-2 text-slate-700">{row.values[c.ordinal] ?? ''}</td>)}
+                  <tr key={row.row_number} className="border-b border-gray-100">
+                    {source.columns.map((c) => <td key={c.ordinal} className="px-3 py-2 text-gray-700">{row.values[c.ordinal] ?? ''}</td>)}
                   </tr>
                 ))}
                 {(source.sample_rows || []).length === 0 && (
-                  <tr><td colSpan={Math.max(1, source.columns.length)} className="px-3 py-6 text-center text-slate-400">No sample rows available.</td></tr>
+                  <tr><td colSpan={Math.max(1, source.columns.length)} className="px-3 py-6 text-center text-gray-400">No sample rows available.</td></tr>
                 )}
               </tbody>
             </table>
@@ -657,8 +657,8 @@ export default function StudentImport() {
 
           {source.source.text_preview && (
             <details className="text-sm">
-              <summary className="cursor-pointer text-slate-600">Source text preview (first 4,000 characters)</summary>
-              <pre className="mt-2 max-h-48 overflow-auto bg-slate-50 rounded-lg p-3 text-xs whitespace-pre-wrap">{source.source.text_preview}</pre>
+              <summary className="cursor-pointer text-gray-600">Source text preview (first 4,000 characters)</summary>
+              <pre className="mt-2 max-h-48 overflow-auto bg-gray-50 rounded-lg p-3 text-xs whitespace-pre-wrap">{source.source.text_preview}</pre>
             </details>
           )}
 
@@ -670,14 +670,14 @@ export default function StudentImport() {
 
       {step === 3 && source && (
         <section className="card p-2 space-y-3">
-          <h2 className="font-semibold text-slate-800">3. Column mapping</h2>
-          <p className="text-sm text-slate-600">
+          <h2 className="font-semibold text-gray-800">3. Column mapping</h2>
+          <p className="text-sm text-gray-600">
             Choose which student field each column supplies. Required fields are marked; unmapped columns are kept in the source file but not imported.
           </p>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-slate-500 text-left border-b border-slate-200">
+                <tr className="bg-gray-50 text-gray-500 text-left border-b border-gray-200">
                   <th className="px-3 py-2 font-medium">Source column</th>
                   <th className="px-3 py-2 font-medium">Sample</th>
                   <th className="px-3 py-2 font-medium">Maps to</th>
@@ -685,12 +685,12 @@ export default function StudentImport() {
               </thead>
               <tbody>
                 {mapping.map((column, index) => (
-                  <tr key={column.ordinal} className="border-b border-slate-100">
-                    <td className="px-3 py-2 text-slate-700">
+                  <tr key={column.ordinal} className="border-b border-gray-100">
+                    <td className="px-3 py-2 text-gray-700">
                       {column.source_header || `Column ${column.ordinal + 1}`}
-                      {column.duplicate_header && <span className="ml-1 text-xs text-warning-700">(duplicate header)</span>}
+                      {column.duplicate_header && <span className="ml-1 text-xs text-amber-700">(duplicate header)</span>}
                     </td>
-                    <td className="px-3 py-2 text-slate-500">{column.sample_values?.[0] || '—'}</td>
+                    <td className="px-3 py-2 text-gray-500">{column.sample_values?.[0] || '—'}</td>
                     <td className="px-3 py-2">
                       <select
                         className="input"
@@ -714,7 +714,7 @@ export default function StudentImport() {
             </table>
           </div>
           {source.missing_required.length > 0 && (
-            <p className="text-sm text-warning-700 bg-warning-50 border border-warning-500/30 rounded-lg px-3 py-2">
+            <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200/30 rounded-lg px-3 py-2">
               Required fields not mapped yet: {source.missing_required.join(', ')}.
             </p>
           )}
@@ -738,8 +738,8 @@ export default function StudentImport() {
         <section className="card p-2 space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="font-semibold text-slate-800">4. Validation</h2>
-              <p className="text-sm text-slate-500">Errors must be corrected or the row excluded. Warnings are shown for review.</p>
+              <h2 className="font-semibold text-gray-800">4. Validation</h2>
+              <p className="text-sm text-gray-500">Errors must be corrected or the row excluded. Warnings are shown for review.</p>
             </div>
             <button className="btn-secondary" onClick={revalidate} disabled={busy}>Revalidate all rows</button>
           </div>
@@ -747,14 +747,14 @@ export default function StudentImport() {
           {summary && (
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
               {[
-                { label: 'Total', value: summary.total_rows, tone: 'text-slate-800' },
-                { label: 'Valid', value: summary.valid_rows, tone: 'text-success-700' },
-                { label: 'Warnings', value: summary.warning_rows, tone: 'text-warning-700' },
-                { label: 'Invalid', value: summary.invalid_rows, tone: 'text-danger-700' },
-                { label: 'Excluded', value: summary.excluded_rows, tone: 'text-slate-500' },
+                { label: 'Total', value: summary.total_rows, tone: 'text-gray-800' },
+                { label: 'Valid', value: summary.valid_rows, tone: 'text-emerald-700' },
+                { label: 'Warnings', value: summary.warning_rows, tone: 'text-amber-700' },
+                { label: 'Invalid', value: summary.invalid_rows, tone: 'text-red-700' },
+                { label: 'Excluded', value: summary.excluded_rows, tone: 'text-gray-500' },
               ].map((card) => (
-                <div key={card.label} className="rounded-lg border border-slate-200 px-3 py-2">
-                  <div className="text-xs text-slate-400">{card.label}</div>
+                <div key={card.label} className="rounded-lg border border-gray-200 px-3 py-2">
+                  <div className="text-xs text-gray-400">{card.label}</div>
                   <div className={`text-xl font-semibold ${card.tone}`}>{card.value}</div>
                 </div>
               ))}
@@ -765,7 +765,7 @@ export default function StudentImport() {
             {([['', 'All rows'], ['invalid', 'Invalid'], ['warning', 'Warnings'], ['excluded', 'Excluded']] as const).map(([value, label]) => (
               <button
                 key={label}
-                className={`rounded-md px-2.5 py-1 border transition-colors duration-150 ease-out ${rowFilter === value ? 'bg-brand-700 text-white border-brand-700' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                className={`rounded-md px-2.5 py-1 border transition-colors duration-150 ease-out ${rowFilter === value ? 'bg-indigo-700 text-white border-brand-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
                 onClick={() => applyFilter(value)}
                 disabled={busy}
               >
@@ -777,7 +777,7 @@ export default function StudentImport() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-slate-500 text-left border-b border-slate-200">
+                <tr className="bg-gray-50 text-gray-500 text-left border-b border-gray-200">
                   <th className="px-3 py-2 font-medium">Row</th>
                   <th className="px-3 py-2 font-medium">Admission</th>
                   <th className="px-3 py-2 font-medium">Name</th>
@@ -789,29 +789,29 @@ export default function StudentImport() {
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.row_number} className={`border-b border-slate-100 align-top ${row.excluded ? 'opacity-60' : ''}`}>
-                    <td className="px-3 py-2 text-slate-500">{row.row_number}</td>
-                    <td className="px-3 py-2 font-mono text-slate-700">{String(row.values?.admission_number || '—')}</td>
-                    <td className="px-3 py-2 text-slate-700">
+                  <tr key={row.row_number} className={`border-b border-gray-100 align-top ${row.excluded ? 'opacity-60' : ''}`}>
+                    <td className="px-3 py-2 text-gray-500">{row.row_number}</td>
+                    <td className="px-3 py-2 font-mono text-gray-700">{String(row.values?.admission_number || '—')}</td>
+                    <td className="px-3 py-2 text-gray-700">
                       {[row.values?.surname, row.values?.first_name, row.values?.other_name].filter(Boolean).join(' ') || '—'}
-                      {row.matched_student_id && <div className="text-xs text-slate-400">Matches student #{row.matched_student_id}</div>}
+                      {row.matched_student_id && <div className="text-xs text-gray-400">Matches student #{row.matched_student_id}</div>}
                     </td>
-                    <td className="px-3 py-2 text-slate-600">
+                    <td className="px-3 py-2 text-gray-600">
                       {String(row.values?.class || '—')}{row.values?.section ? ` / ${row.values.section}` : ''}
                     </td>
                     <td className="px-3 py-2">
                       {row.excluded ? (
                         <span className="badge-neutral">Excluded</span>
                       ) : row.status === 'invalid' ? (
-                        <span className="text-xs rounded-md px-2 py-0.5 bg-danger-50 text-danger-700">Invalid</span>
+                        <span className="text-xs rounded-md px-2 py-0.5 bg-red-50 text-red-700">Invalid</span>
                       ) : (
-                        <span className="text-xs rounded-md px-2 py-0.5 bg-success-50 text-success-700">Valid</span>
+                        <span className="text-xs rounded-md px-2 py-0.5 bg-emerald-50 text-emerald-700">Valid</span>
                       )}
                     </td>
                     <td className="px-3 py-2 text-xs space-y-1 max-w-md">
-                      {row.errors.map((e, i) => <div key={`e${i}`} className="text-danger-700">{e.message}</div>)}
-                      {row.warnings.map((w, i) => <div key={`w${i}`} className="text-warning-700">{w.message}</div>)}
-                      {row.errors.length === 0 && row.warnings.length === 0 && <span className="text-slate-400">—</span>}
+                      {row.errors.map((e, i) => <div key={`e${i}`} className="text-red-700">{e.message}</div>)}
+                      {row.warnings.map((w, i) => <div key={`w${i}`} className="text-amber-700">{w.message}</div>)}
+                      {row.errors.length === 0 && row.warnings.length === 0 && <span className="text-gray-400">—</span>}
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       <button className="btn-ghost btn-sm text-xs" onClick={() => beginEdit(row)} disabled={busy || row.excluded}>Edit</button>
@@ -822,17 +822,17 @@ export default function StudentImport() {
                   </tr>
                 ))}
                 {rows.length === 0 && (
-                  <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-400">No rows match this filter.</td></tr>
+                  <tr><td colSpan={7} className="px-3 py-8 text-center text-gray-400">No rows match this filter.</td></tr>
                 )}
               </tbody>
             </table>
           </div>
 
           {editing && (
-            <div className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50">
+            <div className="border border-gray-200 rounded-lg p-4 space-y-3 bg-gray-50">
               <div className="flex items-center justify-between">
-                <h3 className="font-medium text-slate-800">Correct row {editing.row_number}</h3>
-                <button className="text-xs text-slate-500" onClick={() => setEditing(null)}>Close</button>
+                <h3 className="font-medium text-gray-800">Correct row {editing.row_number}</h3>
+                <button className="text-xs text-gray-500" onClick={() => setEditing(null)}>Close</button>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {(['admission_number', 'surname', 'first_name', 'other_name'] as const).map((field) => (
@@ -873,7 +873,7 @@ export default function StudentImport() {
                   </div>
                 )}
               </div>
-              <div className="text-xs text-slate-500">
+              <div className="text-xs text-gray-500">
                 Original source values are preserved for review: {editing.source_values.join(' | ') || '—'}
               </div>
               <div className="flex justify-end gap-2">
@@ -894,10 +894,10 @@ export default function StudentImport() {
 
       {step === 5 && (
         <section className="card p-2 space-y-3">
-          <h2 className="font-semibold text-slate-800">5. Import configuration</h2>
+          <h2 className="font-semibold text-gray-800">5. Import configuration</h2>
           <div className="space-y-2">
             {MODE_INFO.map((option) => (
-              <label key={option.id} className={`flex gap-3 items-start border rounded-lg px-4 py-3 cursor-pointer ${mode === option.id ? 'border-brand-300 bg-brand-50' : 'border-slate-200'}`}>
+              <label key={option.id} className={`flex gap-3 items-start border rounded-lg px-4 py-3 cursor-pointer ${mode === option.id ? 'border-brand-300 bg-indigo-50' : 'border-gray-200'}`}>
                 <input
                   type="radio"
                   name="import-mode"
@@ -907,25 +907,25 @@ export default function StudentImport() {
                   className="mt-1"
                 />
                 <span>
-                  <span className="block font-medium text-slate-800">{option.label}</span>
-                  <span className="block text-sm text-slate-600">{option.description}</span>
+                  <span className="block font-medium text-gray-800">{option.label}</span>
+                  <span className="block text-sm text-gray-600">{option.description}</span>
                 </span>
               </label>
             ))}
           </div>
 
-          <div className="rounded-lg border border-slate-200 p-4 text-sm space-y-2">
-            <div className="font-medium text-slate-800">Impact summary</div>
+          <div className="rounded-lg border border-gray-200 p-4 text-sm space-y-2">
+            <div className="font-medium text-gray-800">Impact summary</div>
             {impact ? (
               <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
                 <div>New records: <strong>{impact.insert_count}</strong></div>
                 <div>Updated: <strong>{impact.update_count}</strong></div>
-                <div>Conflicts: <strong className={impact.conflict_count ? 'text-danger-700' : ''}>{impact.conflict_count}</strong></div>
+                <div>Conflicts: <strong className={impact.conflict_count ? 'text-red-700' : ''}>{impact.conflict_count}</strong></div>
                 <div>Skipped: <strong>{impact.skipped_count}</strong></div>
                 <div>Excluded: <strong>{impact.excluded_count}</strong></div>
               </div>
-            ) : <div className="text-slate-400">Loading impact…</div>}
-            <p className="text-xs text-slate-500">
+            ) : <div className="text-gray-400">Loading impact…</div>}
+            <p className="text-xs text-gray-500">
               Existing students keep their ID, password, account state, login session, creation date and all exam history. This import can insert new students and update profile fields only — it never deletes students or resets passwords.
             </p>
           </div>
@@ -939,18 +939,18 @@ export default function StudentImport() {
 
       {step === 6 && impact && (
         <section className="card p-2 space-y-3">
-          <h2 className="font-semibold text-slate-800">6. Final confirmation</h2>
-          <div className="rounded-lg border border-warning-500/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
+          <h2 className="font-semibold text-gray-800">6. Final confirmation</h2>
+          <div className="rounded-lg border border-amber-200/30 bg-amber-50 px-3 py-2.5 text-sm text-amber-700">
             This will write {impact.insert_count} new student(s) and update {impact.update_count} existing student(s) using <strong>{MODE_INFO.find((m) => m.id === mode)?.label}</strong>.
             {impact.skipped_count > 0 && ` ${impact.skipped_count} row(s) will be skipped.`}
             {impact.excluded_count > 0 && ` ${impact.excluded_count} row(s) are excluded.`}
           </div>
-          <div className="text-sm text-slate-600 space-y-1">
+          <div className="text-sm text-gray-600 space-y-1">
             <div>Preview: #{previewId} · {source?.source.file_name}</div>
             <div>Mode: {MODE_INFO.find((m) => m.id === mode)?.label}</div>
             <div>Confirmation expires with the preview at {preview ? new Date(preview.expires_at).toLocaleString() : '—'}.</div>
           </div>
-          <label className="flex items-start gap-3 text-sm text-slate-700">
+          <label className="flex items-start gap-3 text-sm text-gray-700">
             <input type="checkbox" className="mt-1" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
             <span>I have reviewed the rows and understand that existing student profiles will be updated where matched. New students receive temporary passwords shown after completion.</span>
           </label>
@@ -965,9 +965,9 @@ export default function StudentImport() {
 
       {step === 7 && result && (
         <section className="card p-2 space-y-3">
-          <h2 className="font-semibold text-slate-800">7. Import complete</h2>
+          <h2 className="font-semibold text-gray-800">7. Import complete</h2>
           {result.replayed && (
-            <p className="text-sm text-brand-800 bg-brand-50 border border-brand-200 rounded-lg px-3 py-2">
+            <p className="text-sm text-brand-800 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
               This confirmation was already processed; the original result is shown. No duplicate students were created.
               Temporary passwords were displayed once and are not shown again.
             </p>
@@ -980,28 +980,28 @@ export default function StudentImport() {
               ['Excluded', result.excluded],
               ['Failed', result.failed],
             ].map(([label, value]) => (
-              <div key={String(label)} className="rounded-lg border border-slate-200 px-3 py-2">
-                <div className="text-xs text-slate-400">{label}</div>
-                <div className="text-xl font-semibold text-slate-800">{value as number}</div>
+              <div key={String(label)} className="rounded-lg border border-gray-200 px-3 py-2">
+                <div className="text-xs text-gray-400">{label}</div>
+                <div className="text-xl font-semibold text-gray-800">{value as number}</div>
               </div>
             ))}
           </div>
-          <div className="text-xs text-slate-500">
+          <div className="text-xs text-gray-500">
             Import ID: <span className="font-mono">{result.import_id}</span>
             {result.completed_at && <> · Completed {new Date(result.completed_at).toLocaleString()}</>}
           </div>
 
           {(!result.temporary_passwords || result.temporary_passwords.length === 0) && (
-            <p className="text-sm text-warning-700 bg-warning-50 border border-warning-500/30 rounded-lg px-3 py-2">
+            <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200/30 rounded-lg px-3 py-2">
               Temporary passwords are shown only once and cannot be retrieved again. If one was missed, reset that
               student&apos;s password from the student record.
             </p>
           )}
 
           {result.temporary_passwords && result.temporary_passwords.length > 0 && (
-            <div className="rounded-lg border border-success-500/30 bg-success-50 px-3 py-2 text-sm">
-              <div className="font-medium text-success-700">Temporary passwords — save them now, they are shown once</div>
-              <div className="mt-2 max-h-48 overflow-auto font-mono text-xs text-slate-800">
+            <div className="rounded-lg border border-emerald-200/30 bg-emerald-50 px-3 py-2 text-sm">
+              <div className="font-medium text-emerald-700">Temporary passwords — save them now, they are shown once</div>
+              <div className="mt-2 max-h-48 overflow-auto font-mono text-xs text-gray-800">
                 {result.temporary_passwords.map((t) => (
                   <div key={t.admission_number}>{t.admission_number}: {t.password}</div>
                 ))}
@@ -1011,8 +1011,8 @@ export default function StudentImport() {
 
           {result.review?.inserted_admission_numbers && result.review.inserted_admission_numbers.length > 0 && (
             <details className="text-sm">
-              <summary className="cursor-pointer text-slate-600">Review inserted admission numbers</summary>
-              <div className="mt-2 text-xs text-slate-600 break-words">{result.review.inserted_admission_numbers.join(', ')}</div>
+              <summary className="cursor-pointer text-gray-600">Review inserted admission numbers</summary>
+              <div className="mt-2 text-xs text-gray-600 break-words">{result.review.inserted_admission_numbers.join(', ')}</div>
             </details>
           )}
 
@@ -1025,7 +1025,7 @@ export default function StudentImport() {
 
       {step === 7 && !result && confirmed && (
         <section className="card p-2">
-          <p className="text-sm text-slate-600">This import has been confirmed. Loading the result…</p>
+          <p className="text-sm text-gray-600">This import has been confirmed. Loading the result…</p>
         </section>
       )}
     </div>

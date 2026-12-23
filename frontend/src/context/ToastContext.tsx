@@ -33,10 +33,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role={t.type === 'error' ? 'alert' : 'status'}
             className={`animate-modal-content rounded-lg px-4 py-3 text-sm font-medium shadow-card-lg border ${
               t.type === 'success'
-                ? 'bg-success-50 text-success-700 border-success-500/30'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200/30'
                 : t.type === 'error'
-                ? 'bg-danger-50 text-danger-700 border-danger-500/30'
-                : 'bg-brand-50 text-brand-700 border-brand-200'
+                ? 'bg-red-50 text-red-700 border-red-200/30'
+                : 'bg-indigo-50 text-indigo-700 border-indigo-200'
             }`}
           >
             {t.message}

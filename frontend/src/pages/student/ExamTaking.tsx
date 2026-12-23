@@ -422,19 +422,19 @@ export default function ExamTaking() {
 
   // ---------------- Render states ----------------
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center text-slate-400">Loading exam…</div>;
+    return <div className="min-h-screen flex items-center justify-center text-gray-400">Loading exam…</div>;
   }
 
   if (waitingForRelease) {
     return (
-      <div className="min-h-screen flex items-center justify-center px-4 bg-slate-50">
+      <div className="min-h-screen flex items-center justify-center px-4 bg-gray-50">
         <div className="card p-8 max-w-md w-full text-center animate-fade-in">
           <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
           </div>
-          <h1 className="text-xl font-bold text-slate-900">Waiting for Teacher</h1>
-          <p className="text-slate-500 text-sm mt-2">Your teacher has not started this exam yet. Please wait on this screen.</p>
-          <p className="text-slate-400 text-xs mt-4">This page will update automatically when the exam starts.</p>
+          <h1 className="text-xl font-bold text-gray-900">Waiting for Teacher</h1>
+          <p className="text-gray-500 text-sm mt-2">Your teacher has not started this exam yet. Please wait on this screen.</p>
+          <p className="text-gray-400 text-xs mt-4">This page will update automatically when the exam starts.</p>
           <button className="btn-ghost w-full mt-6" onClick={() => navigate('/student/dashboard')}>Back to Dashboard</button>
         </div>
       </div>
@@ -454,11 +454,11 @@ export default function ExamTaking() {
 
   if (resultHidden) {
     return (
-      <div className="min-h-screen flex items-center justify-center px-4 bg-slate-50">
+      <div className="min-h-screen flex items-center justify-center px-4 bg-gray-50">
         <div className="card p-8 max-w-md w-full text-center animate-fade-in">
-          <h1 className="text-xl font-bold text-slate-900">Exam Submitted</h1>
-          <p className="text-slate-500 text-sm mt-2">{session?.examTitle}</p>
-          <p className="text-slate-600 text-sm mt-4">Your answers have been recorded. Results will be available after publication by your administrator.</p>
+          <h1 className="text-xl font-bold text-gray-900">Exam Submitted</h1>
+          <p className="text-gray-500 text-sm mt-2">{session?.examTitle}</p>
+          <p className="text-gray-600 text-sm mt-4">Your answers have been recorded. Results will be available after publication by your administrator.</p>
           <button className="btn-primary w-full mt-6" onClick={() => navigate('/student/dashboard')}>Back to Dashboard</button>
         </div>
       </div>
@@ -467,27 +467,27 @@ export default function ExamTaking() {
 
   if (result) {
     return (
-      <div className="min-h-screen flex items-center justify-center px-4 bg-slate-50">
+      <div className="min-h-screen flex items-center justify-center px-4 bg-gray-50">
         <div className="card p-8 max-w-md w-full text-center animate-fade-in">
           <div className={`w-16 h-16 rounded-full mx-auto flex items-center justify-center mb-4 ${result.passed ? 'bg-emerald-100' : 'bg-red-100'}`}>
             {result.passed ? (
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth="2.5"><path d="M20 6 9 17l-5-5" /></svg>
+              <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth="2.5"><path d="M20 6 9 17l-5-5" /></svg>
             ) : (
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12" /></svg>
+              <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12" /></svg>
             )}
           </div>
-          <h1 className="text-xl font-bold text-slate-900">{result.passed ? 'Well done!' : 'Exam Submitted'}</h1>
-          <p className="text-slate-500 text-sm mt-1">{session?.examTitle}</p>
+          <h1 className="text-xl font-bold text-gray-900">{result.passed ? 'Well done!' : 'Exam Submitted'}</h1>
+          <p className="text-gray-500 text-sm mt-1">{session?.examTitle}</p>
 
-          <div className="text-4xl font-extrabold text-slate-900 mt-5">{result.percentage}%</div>
+          <div className="text-4xl font-extrabold text-gray-900 mt-5">{result.percentage}%</div>
           <div className={`badge mt-2 ${result.passed ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
             {result.passed ? 'PASS' : 'FAIL'}
           </div>
 
           <div className="grid grid-cols-3 gap-3 mt-6 text-sm">
-            <div className="bg-slate-50 rounded-lg py-2.5">
-              <div className="font-bold text-slate-800">{result.totalQuestions}</div>
-              <div className="text-slate-400 text-xs">Total</div>
+            <div className="bg-gray-50 rounded-lg py-2.5">
+              <div className="font-bold text-gray-800">{result.totalQuestions}</div>
+              <div className="text-gray-400 text-xs">Total</div>
             </div>
             <div className="bg-emerald-50 rounded-lg py-2.5">
               <div className="font-bold text-emerald-700">{result.correctAnswers}</div>
@@ -535,39 +535,39 @@ export default function ExamTaking() {
   };
 
   const statusStyles: Record<string, string> = {
-    current: 'bg-brand-600 text-white ring-2 ring-brand-300',
+    current: 'bg-indigo-600 text-white ring-2 ring-indigo-300',
     answered: 'bg-emerald-100 text-emerald-800',
     flagged: 'bg-amber-100 text-amber-800',
-    unanswered: 'bg-slate-100 text-slate-500',
+    unanswered: 'bg-gray-100 text-gray-500',
   };
 
   return (
-    <div ref={containerRef} className="min-h-screen bg-slate-50 select-none" onCopy={(e) => e.preventDefault()} onPaste={(e) => e.preventDefault()}>
+    <div ref={containerRef} className="min-h-screen bg-gray-50 select-none" onCopy={(e) => e.preventDefault()} onPaste={(e) => e.preventDefault()}>
       {/* Skip-to-content link for keyboard users */}
-      <a href="#question-panel" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:bg-white focus:rounded focus:shadow focus:text-brand-700 focus:text-sm focus:font-medium">
+      <a href="#question-panel" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:bg-white focus:rounded focus:shadow focus:text-indigo-700 focus:text-sm focus:font-medium">
         Skip to question
       </a>
 
       {/* Top bar */}
-      <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-20" role="banner">
+      <div className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-20" role="banner">
         <div className="min-w-0">
-          <div className="font-semibold text-slate-900 truncate">{session.examTitle}</div>
-          <div className="text-xs text-slate-400" aria-live="polite" aria-atomic="true">
+          <div className="font-semibold text-gray-900 truncate">{session.examTitle}</div>
+          <div className="text-xs text-gray-400" aria-live="polite" aria-atomic="true">
             Question {session.adaptive ? (session.answeredCount || 0) + 1 : current + 1} of {session.adaptive ? session.totalQuestions : questions.length}
             {session.adaptive && (
-              <span className="ml-2 px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 font-semibold capitalize">
+              <span className="ml-2 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold capitalize">
                 {q.difficulty || session.currentDifficulty} level
               </span>
             )}
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-slate-400 hidden sm:inline" aria-live="polite">
+          <span className="text-xs text-gray-400 hidden sm:inline" aria-live="polite">
             {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved' : saveStatus === 'failed' ? 'Save failed' : ''}
             {pendingCount > 0 ? ` (${pendingCount} pending)` : ''}
           </span>
           <div
-            className={`font-mono font-bold text-lg px-4 py-1.5 rounded-lg ${lowTime ? 'bg-red-50 text-red-600' : 'bg-brand-50 text-brand-700'}`}
+            className={`font-mono font-bold text-lg px-4 py-1.5 rounded-lg ${lowTime ? 'bg-red-50 text-red-600' : 'bg-indigo-50 text-indigo-700'}`}
             role="timer"
             aria-label={`Time remaining: ${mins} minutes ${secs} seconds`}
             aria-live={lowTime ? 'assertive' : 'off'}
@@ -587,12 +587,12 @@ export default function ExamTaking() {
         {/* Question panel */}
         <main id="question-panel" className="card p-6" role="main" aria-label={`Question ${current + 1}: ${q.question_text}`}>
           <div className="flex items-start justify-between gap-4 mb-5">
-            <p className="text-slate-900 font-medium leading-relaxed" id={`q-text-${q.id}`}>{q.question_text}</p>
+            <p className="text-gray-900 font-medium leading-relaxed" id={`q-text-${q.id}`}>{q.question_text}</p>
             <button
               onClick={() => toggleFlag(q.id)}
               aria-pressed={ans.flagged}
               aria-label={ans.flagged ? 'Remove flag from this question' : 'Flag this question for review'}
-              className={`shrink-0 btn ${ans.flagged ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'} !px-2.5 !py-1.5 text-xs`}
+              className={`shrink-0 btn ${ans.flagged ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'} !px-2.5 !py-1.5 text-xs`}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill={ans.flagged ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><path d="M4 22V15" /></svg>
               {ans.flagged ? 'Flagged' : 'Flag'}
@@ -609,19 +609,19 @@ export default function ExamTaking() {
                   aria-pressed={ans.selected === opt.key}
                   aria-label={`Option ${opt.key}: ${opt.text}`}
                   className={`w-full text-left px-4 py-3 rounded-lg border transition-colors flex items-center gap-3 ${
-                    ans.selected === opt.key ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    ans.selected === opt.key ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
                   }`}
                 >
-                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${ans.selected === opt.key ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'}`} aria-hidden="true">
+                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${ans.selected === opt.key ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-500'}`} aria-hidden="true">
                     {opt.key}
                   </span>
-                  <span className="text-sm text-slate-800">{opt.text}</span>
+                  <span className="text-sm text-gray-800">{opt.text}</span>
                 </button>
               ))}
             </div>
           </fieldset>
 
-          <div className="flex items-center justify-between mt-6 pt-5 border-t border-slate-100">
+          <div className="flex items-center justify-between mt-6 pt-5 border-t border-gray-100">
             <button className="btn-secondary" disabled={current === 0 || !!session.adaptive} onClick={() => setCurrent((c) => c - 1)}>
               Previous
             </button>            <div className="flex gap-2">
@@ -651,12 +651,12 @@ export default function ExamTaking() {
 
         {/* Palette */}
         <aside className="card p-5 h-fit lg:sticky lg:top-20" aria-label="Question navigator">
-          <div className="flex justify-between text-xs text-slate-500 mb-3">
+          <div className="flex justify-between text-xs text-gray-500 mb-3">
             <span>{answeredCount} answered</span>
             <span>{flaggedCount} flagged</span>
           </div>
           {session.adaptive && (
-            <div className="text-sm text-slate-600 mb-5">
+            <div className="text-sm text-gray-600 mb-5">
               Adaptive exam: questions get harder as you answer correctly.
               Current level: <span className="font-semibold capitalize">{session.currentDifficulty}</span>
               {' '}· Highest reached: <span className="font-semibold capitalize">{session.difficultyReached}</span>.
@@ -676,10 +676,10 @@ export default function ExamTaking() {
               </button>
             ))}
           </div>
-          <div className="space-y-1.5 text-xs text-slate-500 mb-5">
+          <div className="space-y-1.5 text-xs text-gray-500 mb-5">
             <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-emerald-100" /> Answered</div>
             <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-amber-100" /> Flagged</div>
-            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-slate-100" /> Unanswered</div>
+            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-gray-100" /> Unanswered</div>
           </div>
           <button className="btn-primary w-full" onClick={() => setSubmitConfirmOpen(true)}>
             Finish Exam
@@ -698,23 +698,23 @@ export default function ExamTaking() {
       />
 
       {teacherWarning && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 px-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 px-4">
           <div className="card p-6 max-w-sm text-center">
-            <h3 className="font-semibold text-slate-900">Message from your teacher</h3>
-            <p className="text-sm text-slate-500 mt-1">{teacherWarning}</p>
+            <h3 className="font-semibold text-gray-900">Message from your teacher</h3>
+            <p className="text-sm text-gray-500 mt-1">{teacherWarning}</p>
             <button className="btn-primary w-full mt-4" onClick={() => setTeacherWarning(null)}>Return to Exam</button>
           </div>
         </div>
       )}
 
       {tabWarning && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 px-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 px-4">
           <div className="card p-6 max-w-sm text-center">
             <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-3">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L14.7 3.86a2 2 0 0 0-3.4 0Z" /></svg>
+              <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L14.7 3.86a2 2 0 0 0-3.4 0Z" /></svg>
             </div>
-            <h3 className="font-semibold text-slate-900">Tab switch detected</h3>
-            <p className="text-sm text-slate-500 mt-1">
+            <h3 className="font-semibold text-gray-900">Tab switch detected</h3>
+            <p className="text-sm text-gray-500 mt-1">
               Leaving the exam window is recorded ({tabSwitchCount} time{tabSwitchCount !== 1 ? 's' : ''}). Repeated switching may result in automatic submission.
             </p>
             <button className="btn-primary w-full mt-4" onClick={() => setTabWarning(false)}>Return to Exam</button>

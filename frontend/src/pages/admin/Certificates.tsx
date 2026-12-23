@@ -140,8 +140,8 @@ export default function Certificates() {
       </div>
 
       <div className="card p-3 flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={regenerate} onChange={(e) => setRegenerate(e.target.checked)} className="rounded border-slate-300" />
+        <label className="flex items-center gap-2 text-sm text-gray-700">
+          <input type="checkbox" checked={regenerate} onChange={(e) => setRegenerate(e.target.checked)} className="rounded border-gray-300" />
           Regenerate existing
         </label>
         <button className="btn-primary btn-sm" onClick={handleGenerate} disabled={generating || !examId}>
@@ -167,22 +167,22 @@ export default function Certificates() {
           </thead>
           <tbody>
               {loading ? (
-                <tr><td colSpan={7} className="py-10 text-center text-slate-400">Loading…</td></tr>
+                <tr><td colSpan={7} className="py-10 text-center text-gray-400">Loading…</td></tr>
               ) : certs.length === 0 ? (
-                <tr><td colSpan={7} className="py-10 text-center text-slate-400">No certificates for this exam yet.</td></tr>
+                <tr><td colSpan={7} className="py-10 text-center text-gray-400">No certificates for this exam yet.</td></tr>
               ) : (
                 certs.map((c) => (
                   <tr key={c.id}>
                     <td className="font-mono text-xs">{c.certificate_number}</td>
-                    <td className="text-slate-800">{c.surname} {c.first_name} ({c.admission_number})</td>
-                    <td className="text-slate-700">{c.score}/{c.total_questions}</td>
-                    <td className="font-medium text-slate-800">{c.percentage}%</td>
+                    <td className="text-gray-800">{c.surname} {c.first_name} ({c.admission_number})</td>
+                    <td className="text-gray-700">{c.score}/{c.total_questions}</td>
+                    <td className="font-medium text-gray-800">{c.percentage}%</td>
                     <td>
                       <span className={c.status === 'issued' ? 'badge-success' : 'badge-danger'}>
                         {c.status.toUpperCase()}
                       </span>
                     </td>
-                    <td className="text-slate-400 text-xs">{c.issued_at}</td>
+                    <td className="text-gray-400 text-xs">{c.issued_at}</td>
                     <td className="text-right">
                       <div className="flex justify-end gap-1">
                         {c.status === 'issued' && (
@@ -190,7 +190,7 @@ export default function Certificates() {
                         )}
                         <button className="btn-ghost btn-sm" onClick={() => handleReissue(c)}>Reissue</button>
                         {c.status === 'issued' && (
-                          <button className="btn-ghost btn-sm text-danger-700" onClick={() => setRevokeTarget(c)}>Revoke</button>
+                          <button className="btn-ghost btn-sm text-red-700" onClick={() => setRevokeTarget(c)}>Revoke</button>
                         )}
                       </div>
                     </td>

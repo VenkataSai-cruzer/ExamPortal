@@ -167,10 +167,10 @@ export default function LiveMonitoring() {
   if (projector && snapshot && summary) {
     const alerts = snapshot.events.filter((e) => e.type === 'tab_switch').slice(0, 5);
     return (
-      <div ref={projectorRef} className="fixed inset-0 bg-navy-950 text-white flex flex-col p-10 overflow-auto">
+      <div ref={projectorRef} className="fixed inset-0 bg-gray-950 text-white flex flex-col p-10 overflow-auto">
         <div className="flex items-start justify-between gap-6">
           <div>
-            <div className="text-brand-300 text-sm font-semibold uppercase tracking-widest">Examination in progress</div>
+            <div className="text-indigo-300 text-sm font-semibold uppercase tracking-widest">Examination in progress</div>
             <h1 className="text-5xl font-bold mt-2">{snapshot.exam.title}</h1>
           </div>
           <button className="btn-secondary" onClick={toggleProjector}>Exit projector mode</button>
@@ -184,26 +184,26 @@ export default function LiveMonitoring() {
           ].map((c) => (
             <div key={c.label} className="rounded-2xl bg-white/10 border border-white/10 p-8 text-center">
               <div className="text-7xl font-bold">{c.value}</div>
-              <div className="text-brand-200 mt-2 text-lg">{c.label}</div>
+              <div className="text-indigo-200 mt-2 text-lg">{c.label}</div>
             </div>
           ))}
         </div>
         <div className="mt-10">
           <h2 className="text-2xl font-semibold mb-4">Recent alerts</h2>
           {alerts.length === 0 ? (
-            <p className="text-brand-200 text-xl">No alerts. The room is quiet.</p>
+            <p className="text-indigo-200 text-xl">No alerts. The room is quiet.</p>
           ) : (
             <ul className="space-y-3">
               {alerts.map((e) => (
                 <li key={e.id} className="rounded-xl bg-amber-500/20 border border-amber-400/40 px-6 py-4 text-2xl">
                   {e.admission_number || 'Student'} — left the exam window
-                  <span className="text-brand-200 text-lg ml-3">{e.created_at}</span>
+                  <span className="text-indigo-200 text-lg ml-3">{e.created_at}</span>
                 </li>
               ))}
             </ul>
           )}
         </div>
-        <p className="mt-auto pt-10 text-brand-300 text-lg">
+        <p className="mt-auto pt-10 text-indigo-300 text-lg">
           Please remain seated and keep your eyes on your own screen. Raise your hand if you need help.
         </p>
       </div>
@@ -237,11 +237,11 @@ export default function LiveMonitoring() {
         </div>
       </div>
 
-      {error && <div className="card p-3 text-warning-700 bg-warning-50 border-warning-500/30">{error}</div>}
+      {error && <div className="card p-3 text-amber-700 bg-amber-50 border-amber-200/30">{error}</div>}
 
       {summary && summary.total > 0 && summary.in_progress === 0 && summary.submitted >= summary.total && examId !== null && (
-        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 bg-success-50 border-success-500/30">
-          <div className="text-success-700 font-medium">
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 bg-emerald-50 border-emerald-200/30">
+          <div className="text-emerald-700 font-medium">
             Everyone has submitted. End the exam to close kiosk mode on all systems.
           </div>
           <button
@@ -294,8 +294,8 @@ export default function LiveMonitoring() {
               <div key={s.attempt_id} className={cardClass}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="font-semibold text-slate-900 truncate">{s.name}</div>
-                    <div className="text-slate-400 font-mono">{s.admission_number}</div>
+                    <div className="font-semibold text-gray-900 truncate">{s.name}</div>
+                    <div className="text-gray-400 font-mono">{s.admission_number}</div>
                   </div>
                   <span className="badge-neutral shrink-0">
                     <span className={dot} aria-hidden="true" />{statusText}
@@ -305,12 +305,12 @@ export default function LiveMonitoring() {
                   <div>{s.answered_count}/{s.total_questions ?? '—'} answered{s.flagged_count > 0 ? ` · ${s.flagged_count} marked` : ''}</div>
                   {snapshot?.exam?.adaptive && <div className="capitalize">Level: {s.current_difficulty || '—'}</div>}
                   <div className="font-mono">{submitted ? '—' : formatTime(s.remaining_seconds)} left</div>
-                  <div className={s.tab_switch_count > 0 ? 'text-warning-700 font-medium' : 'text-slate-400'}>
+                  <div className={s.tab_switch_count > 0 ? 'text-amber-700 font-medium' : 'text-gray-400'}>
                     {s.tab_switch_count > 0 ? `${s.tab_switch_count} tab switch${s.tab_switch_count > 1 ? 'es' : ''}` : 'No flags'}
                   </div>
                 </div>
                 {!submitted && (
-                  <div className="flex flex-wrap gap-1.5 mt-3 pt-2 border-t border-slate-100">
+                  <div className="flex flex-wrap gap-1.5 mt-3 pt-2 border-t border-gray-100">
                     <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'warn' })}>Warn</button>
                     <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'extend' })}>+ Time</button>
                     <button className="btn-danger btn-sm" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'force-submit' })}>Submit</button>
@@ -320,27 +320,27 @@ export default function LiveMonitoring() {
             );
           })}
           {snapshot && snapshot.students.length === 0 && (
-            <div className="card p-6 text-slate-400 text-sm sm:col-span-2 xl:col-span-3">No students have started this exam yet.</div>
+            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No students have started this exam yet.</div>
           )}
         </div>
 
         <div className="card p-2">
           <h2 className="font-semibold px-2 pt-2 pb-2">Live feed</h2>
-          <ul className="divide-y divide-slate-100 border-t border-slate-100 text-sm">
+          <ul className="divide-y divide-gray-100 border-t border-gray-100 text-sm">
             {(snapshot?.events || []).slice(0, 30).map((e) => (
-              <li key={e.id} className={`px-2 py-2.5 ${e.type === 'tab_switch' || e.type.startsWith('cctv_') ? 'text-warning-700' : 'text-slate-600'}`}>
+              <li key={e.id} className={`px-2 py-2.5 ${e.type === 'tab_switch' || e.type.startsWith('cctv_') ? 'text-amber-700' : 'text-gray-600'}`}>
                 <span className="font-medium">
                   {[e.surname, e.first_name].filter(Boolean).join(' ') || e.admission_number || 'Student'}
                 </span>{' '}
                 — {EVENT_LABELS[e.type] || e.type}
-                <div className="text-slate-500 text-xs mt-1">{e.created_at}</div>
+                <div className="text-gray-500 text-xs mt-1">{e.created_at}</div>
               </li>
             ))}
             {snapshot && snapshot.events.length === 0 && (
-              <li className="px-2 py-3 text-slate-400">Events will appear here as students start, submit or leave the exam window.</li>
+              <li className="px-2 py-3 text-gray-400">Events will appear here as students start, submit or leave the exam window.</li>
             )}
           </ul>
-          <p className="text-slate-500 text-xs px-2 py-3">
+          <p className="text-gray-500 text-xs px-2 py-3">
             Flags are evidence for you to review, not proof of cheating. Talk to the student before acting on them.
           </p>
         </div>

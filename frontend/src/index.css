@@ -3,172 +3,250 @@
 @tailwind utilities;
 
 /* ------------------------------------------------------------------
-   ExamPortal faculty panel design rules
-   1. Neutral background #f4f5f8, white surfaces, one dark accent.
-   2. Line icons only (Lucide paths, 1.75 stroke, 16-20 px).
-   3. Status badges only - no decorative badges.
-   4. One surface per section - no cards inside cards. Use dividers.
-   5. Label/value 2-4 px, items 8-12 px, sections 24 px+.
-   6. Nested corners: inner radius = outer radius - padding
-      (outer 16 px, padding 8 px -> inner 8 px).
-   7. Motion only on user action: 150-250 ms, ease-out. No loops.
+   ExamPortal — Professional design system
+   Inspired by: Linear, Vercel, Craft, Notion
+   ------------------------------------------------------------------
+   Principles:
+   1. Inter / system-ui, tight tracking, strong hierarchy.
+   2. Light theme: #FAFAFA bg, white surfaces, deep navy sidebar.
+   3. One brand accent (#4F46E5 indigo), warm neutrals otherwise.
+   4. Micro-animations on user actions only. No loops.
+   5. Generous whitespace, subtle shadows, 8-pt grid.
    ------------------------------------------------------------------ */
 
 @layer base {
   html, body, #root { height: 100%; }
+
   body {
-    background-color: #f4f5f8;
-    @apply text-slate-900 antialiased;
+    background-color: #F7F8FA;
+    @apply text-gray-900 antialiased;
     font-feature-settings: 'cv11', 'ss01';
   }
-  ::selection { @apply bg-brand-100 text-brand-900; }
+
+  ::selection { background: #EEF2FF; color: #3730A3; }
+
   *:focus-visible {
-    @apply outline-none ring-2 ring-brand-700 ring-offset-2 ring-offset-white;
+    @apply outline-none ring-2 ring-indigo-500 ring-offset-2 ring-offset-white;
   }
-  h1, h2, h3, h4, h5, h6 { @apply tracking-tight font-semibold text-slate-900; }
-  ::-webkit-scrollbar { width: 6px; height: 6px; }
-  ::-webkit-scrollbar-track { @apply bg-transparent; }
-  ::-webkit-scrollbar-thumb { @apply bg-slate-300 rounded-full; }
-  ::-webkit-scrollbar-thumb:hover { @apply bg-slate-400; }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply tracking-tight font-semibold text-gray-900;
+  }
+
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
 }
 
 @layer components {
-  /* ---- Buttons (radius 8 px, action-only 150 ms ease-out) ---- */
+
+  /* ================================================================
+     BUTTONS
+     ================================================================ */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold
-           transition-colors duration-150 ease-out disabled:opacity-50 disabled:cursor-not-allowed
-           select-none;
+    @apply inline-flex items-center justify-center gap-2 font-medium
+           transition-all duration-150 ease-out
+           disabled:opacity-40 disabled:cursor-not-allowed select-none
+           rounded-lg text-sm px-4 py-2;
   }
-  .btn:active:not(:disabled) { @apply scale-[0.98]; }
-  .btn-primary   { @apply btn bg-brand-700 text-white hover:bg-brand-800; }
-  .btn-secondary { @apply btn bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:border-slate-300; }
-  .btn-danger    { @apply btn bg-danger-600 text-white hover:bg-danger-700; }
-  .btn-ghost     { @apply btn text-slate-600 hover:bg-slate-100 hover:text-slate-900; }
-  .btn-success   { @apply btn bg-success-600 text-white hover:bg-success-700; }
-  .btn-warning   { @apply btn bg-warning-600 text-white hover:bg-warning-700; }
-  .btn-sm  { @apply px-3 py-1.5 text-xs; }
-  .btn-lg  { @apply px-6 py-3 text-base; }
+  .btn:active:not(:disabled) { transform: scale(0.98); }
+
+  .btn-primary {
+    @apply btn bg-gray-900 text-white
+           hover:bg-gray-800 active:bg-black;
+  }
+  .btn-secondary {
+    @apply btn bg-white text-gray-700 border border-gray-200
+           hover:bg-gray-50 hover:border-gray-300;
+  }
+  .btn-ghost {
+    @apply btn text-gray-500 hover:bg-gray-100 hover:text-gray-900;
+  }
+  .btn-danger {
+    @apply btn bg-red-600 text-white hover:bg-red-700;
+  }
+  .btn-success {
+    @apply btn bg-emerald-600 text-white hover:bg-emerald-700;
+  }
+  .btn-warning {
+    @apply btn bg-amber-500 text-white hover:bg-amber-600;
+  }
+  .btn-sm   { @apply px-3 py-1.5 text-xs; }
+  .btn-lg   { @apply px-6 py-2.5 text-base font-semibold; }
   .btn-icon { @apply btn p-2; }
 
-  /* ---- Surfaces (outer 16 px; padding 8 px; inner elements 8 px) ---- */
-  .card       { @apply bg-white rounded-2xl border border-slate-200 shadow-card; }
-  .card-hover { @apply card transition-colors duration-150 ease-out hover:border-slate-300 cursor-pointer; }
-  /* Container card: 8 px padding around inner 8 px tiles */
-  .card-tiles { @apply card p-2; }
-  .card-header { @apply px-4 py-3 border-b border-slate-100; }
-  .card-body   { @apply p-2; }
-  .card-footer { @apply px-4 py-3 border-t border-slate-100 bg-slate-50 rounded-b-2xl; }
-  /* Inner tile inside a .card-tiles container: 16 - 8 = 8 px */
-  .tile       { @apply rounded-lg border border-slate-200 bg-white p-3; }
-  .tile-hover { @apply tile transition-colors duration-150 ease-out hover:border-slate-300 hover:bg-slate-50; }
+  /* ================================================================
+     SURFACES / CARDS
+     ================================================================ */
+  .card {
+    @apply bg-white rounded-xl border border-gray-200/80 shadow-sm;
+  }
+  .card-hover {
+    @apply card transition-all duration-150 ease-out
+           hover:border-gray-300 hover:shadow-md cursor-pointer;
+  }
+  .card-header { @apply px-5 py-4 border-b border-gray-100; }
+  .card-body   { @apply p-5; }
+  .card-footer {
+    @apply px-5 py-3.5 border-t border-gray-100 bg-gray-50/60 rounded-b-xl;
+  }
 
-  /* ---- Inputs (radius 8 px) ---- */
+  /* ================================================================
+     INPUTS
+     ================================================================ */
   .input {
-    @apply w-full rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm placeholder:text-slate-400
-           focus:border-brand-700 focus:ring-2 focus:ring-brand-700/15 transition-colors duration-150 ease-out bg-white;
-  }
-  .input-sm    { @apply px-3 py-1.5 text-sm; }
-  .input-error { @apply border-danger-500 focus:border-danger-600 focus:ring-danger-500/15; }
-  .label       { @apply block text-sm font-medium text-slate-700 mb-1; }
-  .label-required::after { content: ' *'; @apply text-danger-600; }
-
-  /* ---- Status badges only (never decorative) ---- */
-  .badge         { @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium; }
-  .badge-primary { @apply badge bg-brand-50 text-brand-700; }
-  .badge-success { @apply badge bg-success-50 text-success-700; }
-  .badge-warning { @apply badge bg-warning-50 text-warning-700; }
-  .badge-danger  { @apply badge bg-danger-50 text-danger-700; }
-  .badge-neutral { @apply badge bg-slate-100 text-slate-600; }
-
-  /* ---- Tables (one surface, 1 px dividers) ---- */
-  .table-container { @apply overflow-x-auto rounded-2xl border border-slate-200 bg-white; }
-  .table           { @apply w-full text-sm; }
-  .table thead     { @apply bg-slate-50; }
-  .table th {
-    @apply px-4 py-3 text-left font-semibold text-slate-500 text-xs uppercase tracking-wider
-           border-b border-slate-200;
-  }
-  .table td              { @apply px-4 py-3 text-slate-700 border-b border-slate-100; }
-  .table tbody tr        { @apply transition-colors duration-150 ease-out hover:bg-slate-50; }
-  .table tbody tr:last-child td { @apply border-b-0; }
-
-  /* ---- Modals (outer 20 px, body padding 12 px -> inner 8 px) ---- */
-  .modal-overlay    { @apply fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4; }
-  .modal-container  { @apply bg-white rounded-3xl shadow-card-xl max-h-[90vh] overflow-y-auto w-full; }
-  .modal-header     { @apply px-4 py-3 border-b border-slate-100 flex items-center justify-between; }
-  .modal-body       { @apply p-3; }
-  .modal-footer     { @apply px-4 py-3 border-t border-slate-100 flex justify-end gap-3 bg-slate-50 rounded-b-3xl; }
-
-  /* ---- Page layout (sections 24 px apart) ---- */
-  .page-section     { @apply space-y-6; }
-  .page-header      { @apply mb-6; }
-  .page-title       { @apply text-2xl font-bold text-slate-900 tracking-tight; }
-  .page-subtitle    { @apply text-sm text-slate-500 mt-1; }
-  .section-title    { @apply text-base font-semibold text-slate-900; }
-  .section-subtitle { @apply text-sm text-slate-500 mt-0.5; }
-  .field            { @apply space-y-1; } /* label to value: 4 px */
-  .field-row        { @apply flex flex-wrap gap-3; } /* 12 px between items */
-
-  /* ---- Stat helpers ---- */
-  .stat-value { @apply text-2xl font-bold text-slate-900 tabular-nums; }
-  .stat-label { @apply text-sm text-slate-500 font-medium; }
-  .stat-delta-up   { @apply text-xs font-medium text-success-700; }
-  .stat-delta-down { @apply text-xs font-medium text-danger-700; }
-  .stat-icon { @apply w-9 h-9 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center; }
-
-  /* ---- Empty states ---- */
-  .empty-state      { @apply flex flex-col items-center justify-center py-16 text-center; }
-  .empty-state-icon { @apply w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center mb-4 text-slate-400; }
-  .empty-state-title { @apply text-base font-semibold text-slate-700; }
-  .empty-state-desc  { @apply text-sm text-slate-500 mt-1 max-w-sm; }
-
-  /* ---- Static loading (no looping animation) ---- */
-  .skeleton { @apply bg-slate-100 rounded-lg; }
-
-  /* ---- Divider ---- */
-  .divider { @apply border-t border-slate-200 my-4; }
-
-  /* ---- Sidebar ---- */
-  .sidebar-nav-item {
-    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium
+    @apply w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5
+           text-sm text-gray-900 placeholder:text-gray-400
+           focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15
            transition-colors duration-150 ease-out;
   }
-  .sidebar-nav-item-active   { @apply bg-brand-700 text-white; }
-  .sidebar-nav-item-inactive { @apply text-navy-300 hover:bg-navy-800 hover:text-white; }
+  .input-sm    { @apply px-3 py-1.5 text-xs; }
+  .input-error { @apply border-red-400 focus:border-red-500 focus:ring-red-500/15; }
+  .label       { @apply block text-sm font-medium text-gray-700 mb-1.5; }
+  .label-required::after { content: ' *'; @apply text-red-500; }
 
-  /* ---- Status dots (solid, no animation) ---- */
+  /* ================================================================
+     BADGES / CHIPS
+     ================================================================ */
+  .badge         { @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium; }
+  .badge-primary { @apply badge bg-indigo-50 text-indigo-700 ring-1 ring-indigo-100; }
+  .badge-success { @apply badge bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100; }
+  .badge-warning { @apply badge bg-amber-50 text-amber-700 ring-1 ring-amber-100; }
+  .badge-danger  { @apply badge bg-red-50 text-red-700 ring-1 ring-red-100; }
+  .badge-neutral { @apply badge bg-gray-100 text-gray-600; }
+
+  /* ================================================================
+     TABLES
+     ================================================================ */
+  .table-container { @apply overflow-x-auto rounded-xl border border-gray-200 bg-white; }
+  .table           { @apply w-full text-sm; }
+  .table thead     { @apply bg-gray-50/80; }
+  .table th {
+    @apply px-4 py-3 text-left font-semibold text-gray-500 text-xs uppercase
+           tracking-wider border-b border-gray-200;
+  }
+  .table td              { @apply px-4 py-3.5 text-gray-700 border-b border-gray-100; }
+  .table tbody tr        { @apply transition-colors duration-100 hover:bg-gray-50/60; }
+  .table tbody tr:last-child td { @apply border-b-0; }
+
+  /* ================================================================
+     MODALS
+     ================================================================ */
+  .modal-overlay    {
+    @apply fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-50
+           flex items-center justify-center p-4;
+  }
+  .modal-container  {
+    @apply bg-white rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto w-full;
+  }
+  .modal-header     {
+    @apply px-5 py-4 border-b border-gray-100 flex items-center justify-between;
+  }
+  .modal-body       { @apply p-5; }
+  .modal-footer     {
+    @apply px-5 py-4 border-t border-gray-100 flex justify-end gap-2.5
+           bg-gray-50/60 rounded-b-2xl;
+  }
+
+  /* ================================================================
+     PAGE LAYOUT
+     ================================================================ */
+  .page-section     { @apply space-y-6; }
+  .page-header      { @apply mb-6; }
+  .page-title       { @apply text-2xl font-bold text-gray-900 tracking-tight; }
+  .page-subtitle    { @apply text-sm text-gray-500 mt-1 font-normal; }
+  .section-title    { @apply text-base font-semibold text-gray-900; }
+  .section-subtitle { @apply text-sm text-gray-500 mt-0.5; }
+  .field            { @apply space-y-1.5; }
+  .field-row        { @apply flex flex-wrap gap-3; }
+
+  /* ================================================================
+     STAT CARDS
+     ================================================================ */
+  .stat-value     { @apply text-2xl font-bold text-gray-900 tabular-nums; }
+  .stat-label     { @apply text-xs font-medium text-gray-500 uppercase tracking-wide; }
+  .stat-delta-up  { @apply text-xs font-medium text-emerald-600; }
+  .stat-delta-down{ @apply text-xs font-medium text-red-600; }
+  .stat-icon {
+    @apply w-10 h-10 rounded-lg flex items-center justify-center;
+  }
+
+  /* ================================================================
+     EMPTY STATES
+     ================================================================ */
+  .empty-state       { @apply flex flex-col items-center justify-center py-16 text-center; }
+  .empty-state-icon  {
+    @apply w-12 h-12 rounded-xl bg-gray-100 flex items-center justify-center
+           mb-4 text-gray-400;
+  }
+  .empty-state-title { @apply text-sm font-semibold text-gray-700; }
+  .empty-state-desc  { @apply text-sm text-gray-500 mt-1 max-w-xs; }
+
+  /* ================================================================
+     SKELETON
+     ================================================================ */
+  .skeleton { @apply bg-gray-100 rounded-lg; }
+
+  /* ================================================================
+     DIVIDER
+     ================================================================ */
+  .divider { @apply border-t border-gray-200 my-5; }
+
+  /* ================================================================
+     STATUS DOTS
+     ================================================================ */
   .status-dot        { @apply w-2 h-2 rounded-full inline-block shrink-0; }
-  .status-dot-green  { @apply status-dot bg-success-500; }
-  .status-dot-amber  { @apply status-dot bg-warning-500; }
-  .status-dot-red    { @apply status-dot bg-danger-500; }
-  .status-dot-blue   { @apply status-dot bg-brand-700; }
-  .status-dot-grey   { @apply status-dot bg-slate-400; }
+  .status-dot-green  { @apply status-dot bg-emerald-500; }
+  .status-dot-amber  { @apply status-dot bg-amber-400; }
+  .status-dot-red    { @apply status-dot bg-red-500; }
+  .status-dot-blue   { @apply status-dot bg-indigo-500; }
+  .status-dot-grey   { @apply status-dot bg-gray-400; }
 
-  /* ---- Live monitoring student tiles (state-driven colours) ---- */
-  .student-card           { @apply bg-white rounded-lg border p-3 text-xs transition-colors duration-150 ease-out; }
-  .student-card-writing   { @apply student-card border-brand-200 bg-brand-50/40; }
-  .student-card-flagged   { @apply student-card border-warning-500 bg-warning-50; }
-  .student-card-submitted { @apply student-card border-slate-200 opacity-70; }
-  .student-card-offline   { @apply student-card border-slate-200 opacity-40; }
+  /* ================================================================
+     LIVE MONITORING TILES
+     ================================================================ */
+  .student-card           { @apply bg-white rounded-lg border p-3 text-xs transition-colors duration-150; }
+  .student-card-writing   { @apply student-card border-indigo-200 bg-indigo-50/40; }
+  .student-card-flagged   { @apply student-card border-amber-400 bg-amber-50; }
+  .student-card-submitted { @apply student-card border-gray-200 opacity-60; }
+  .student-card-offline   { @apply student-card border-gray-200 opacity-30; }
 
-  /* ---- Form groups ---- */
-  .form-row   { @apply grid grid-cols-1 sm:grid-cols-2 gap-3; }
-  .form-row-3 { @apply grid grid-cols-1 sm:grid-cols-3 gap-3; }
+  /* ================================================================
+     FORM GRIDS
+     ================================================================ */
+  .form-row   { @apply grid grid-cols-1 sm:grid-cols-2 gap-4; }
+  .form-row-3 { @apply grid grid-cols-1 sm:grid-cols-3 gap-4; }
+
 }
-
-/* ---- Action-only motion (modal open, user-triggered; 200 ms ease-out) ---- */
+/* ================================================================
+   ANIMATIONS — user-triggered only
+   ================================================================ */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
 @keyframes modal-backdrop-in {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
 @keyframes modal-content-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
 }
-.animate-modal-backdrop { animation: modal-backdrop-in 150ms ease-out both; }
-.animate-modal-content  { animation: modal-content-in  200ms ease-out both; }
+@keyframes slide-in-left {
+  from { opacity: 0; transform: translateX(-8px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
 
-/* ---- Reduced motion ---- */
+.animate-fade-in         { animation: fade-in 300ms cubic-bezier(0.16,1,0.3,1) both; }
+.animate-modal-backdrop  { animation: modal-backdrop-in 150ms ease-out both; }
+.animate-modal-content   { animation: modal-content-in  220ms cubic-bezier(0.16,1,0.3,1) both; }
+.animate-slide-in-left   { animation: slide-in-left 220ms cubic-bezier(0.16,1,0.3,1) both; }
+
+/* ================================================================
+   REDUCED MOTION
+   ================================================================ */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -176,5 +254,5 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  .animate-modal-backdrop, .animate-modal-content { animation: none !important; }
 }
+

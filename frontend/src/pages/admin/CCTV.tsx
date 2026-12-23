@@ -178,6 +178,20 @@ export default function CCTV() {
     } finally { setBusy(''); }
   };
 
+  const downloadFrigateConfig = async () => {
+    setBusy('frigate-config');
+    try {
+      const res = await api.get('/cctv/frigate-config', { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'config.yml'; a.click();
+      URL.revokeObjectURL(url);
+      showToast('Frigate config downloaded. It may contain camera passwords — do not share or commit it.');
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    } finally { setBusy(''); }
+  };
+
   const acknowledge = async (id: number) => {
     if (busy) return;
     setBusy(`ack-${id}`);
@@ -256,6 +270,21 @@ export default function CCTV() {
             </code>
             <p>{detection?.envHint || 'Set CBT_FRIGATE_URL=http://127.0.0.1:5000 in backend/.env and restart Proctify.'}
               {' '}Until then, use mock alerts to test pop-up/sound/Live Monitor. No detections are faked.</p>
+            <ol className="list-decimal ml-5 space-y-1 mt-2">
+              <li>Install <b>Docker Desktop</b> (free, docker.com/products/docker-desktop), start it, wait until it says running. Check: <code>docker --version</code></li>
+              <li>Press <b>Download Frigate config</b> — generated from your saved Camera 1/2 (phone /video or RTSP). May contain camera passwords: do not share/commit.</li>
+              <li>Run one command from the repo folder (installs config with backup, starts Frigate, health-checks it):</li>
+            </ol>
+            <code className="block bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto mt-1">
+              {'.\\scripts\\start-cctv-detection.ps1 -ConfigFile "$env:USERPROFILE\\Downloads\\config.yml"'}
+            </code>
+            <p className="mt-1">Linux/Mint: <code>./scripts/start-cctv-detection.sh ~/Downloads/config.yml</code></p>
+            <p>Then add <code>CBT_FRIGATE_URL=http://127.0.0.1:5000</code> to <code>backend/.env</code>, restart Proctify.
+              This page polls every 5 seconds and flips to Detection ON automatically.
+              CPU honesty: 1 phone camera at 5 fps is OK on a modern laptop; 2 cameras may lag without a Coral TPU / Intel iGPU.</p>
+            <button className="btn-primary btn-sm mt-2" disabled={busy === 'frigate-config'} onClick={downloadFrigateConfig}>
+              {busy === 'frigate-config' ? 'Preparing…' : 'Download Frigate config (from saved cameras)'}
+            </button>
           </div>
         )}
       </div>

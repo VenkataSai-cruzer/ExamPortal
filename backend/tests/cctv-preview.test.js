@@ -42,7 +42,7 @@ test('root IP-webcam URL: test derives /video preview, detection explicitly OFF'
   assert.strictEqual(setup.data.detection.status, 'not_configured');
   assert.strictEqual(setup.data.detection.reachable, false);
   assert.match(setup.data.detection.message, /Detection is OFF/);
-  assert.match(setup.data.detection.startCommand, /docker compose up/);
+  assert.match(setup.data.detection.startCommand, /start-cctv-detection/);
 });
 test('saved phone camera previews MJPEG + snapshot via signed token only', async () => {
   const saved = await axios.put(`${BASE}/api/cctv/setup/1`,

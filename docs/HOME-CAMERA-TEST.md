@@ -122,3 +122,33 @@ running and reachable (`cd deployment/cctv && docker compose up -d`, then
 Proctify). Without Frigate there are no real detections — only mock alerts,
 which are labelled TEST. RTSP lab cameras preview via Frigate's latest
 frame once Frigate is connected.
+
+## 5. Turn ON real detection at home (Frigate + Docker)
+
+Preview is not detection. Detection (person/phone/movement) runs in
+Frigate, which needs Docker:
+
+1. Install **Docker Desktop** (free): https://www.docker.com/products/docker-desktop/
+   Start it and wait until it says running. Check in PowerShell:
+   `docker --version`
+2. Proctify → CCTV → **Download Frigate config**. It is generated from
+   your saved Camera 1/2 (Android `/video` MJPEG or lab RTSP). It may
+   contain camera passwords — do not share or commit it.
+3. One command from the repo folder (backs up any existing config,
+   starts Frigate + Mosquitto, health-checks Frigate):
+
+   ```powershell
+   .\scripts\start-cctv-detection.ps1 -ConfigFile "$env:USERPROFILE\Downloads\config.yml"
+   ```
+
+   Linux/Mint: `./scripts/start-cctv-detection.sh ~/Downloads/config.yml`
+4. Add `CBT_FRIGATE_URL=http://127.0.0.1:5000` to `backend/.env`,
+   restart Proctify (`npm start`). CCTV page polls every 5 seconds and
+   flips to **Detection ON**. Open `http://127.0.0.1:5000` to see boxes.
+5. Walk in front of the phone / hold up a phone: alerts should appear
+   on the CCTV page and in Live Monitor.
+
+CPU honesty: the default CPU detector handles 1 phone camera at 5 fps
+on a modern laptop (MJPEG transcoding adds load). Two lab cameras may
+lag without a Google Coral USB TPU or Intel iGPU (OpenVINO). First
+Frigate start downloads a large image — give it several minutes.

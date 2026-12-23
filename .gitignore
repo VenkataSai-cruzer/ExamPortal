@@ -103,3 +103,6 @@ semantic-review/
 website/node_modules/
 website/dist/
 *.tsbuildinfo
+
+# Generated Frigate config backups may contain camera passwords
+deployment/cctv/config/*.bak-*

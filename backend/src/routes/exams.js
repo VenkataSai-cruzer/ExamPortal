@@ -63,6 +63,23 @@ function validateQuestionPool(questionIds, subjectId, classId) {
   return null;
 }
 
+// Question delivery: 'same' = every student gets the identical set;
+// 'random' = each student gets a random subset (num_questions) drawn
+// from the selected pool at attempt start. Random requires equal marks
+// per question so every student's total marks are identical, and is
+// incompatible with adaptive (which already personalises per student).
+function validateDelivery({ question_delivery, adaptive, numQuestions, questionIds, marksById }) {
+  const delivery = question_delivery || 'same';
+  if (!['same', 'random'].includes(delivery)) return "question_delivery must be 'same' or 'random'.";
+  if (delivery === 'random' && adaptive) return 'Random questions per student cannot be combined with Adaptive difficulty. Choose one.';
+  if (delivery === 'random' && Array.isArray(questionIds) && questionIds.length) {
+    if (numQuestions > questionIds.length) return `Questions per student (${numQuestions}) cannot exceed the selected pool (${questionIds.length}). Select more questions or reduce per-student count.`;
+    const marks = questionIds.map((id) => (marksById && marksById[String(id)] !== undefined ? marksById[String(id)] : 1));
+    if (new Set(marks).size > 1) return 'Random delivery needs equal marks for every pool question, so all students have the same total marks.';
+  }
+  return null;
+}
+
 function examRow(e) {
   return {
     ...e,
@@ -124,9 +141,28 @@ router.post('/', (req, res) => {
     negative_marking,
     adaptive,
     is_practice,
+    subject_name,
+    question_delivery,
   } = req.body;
 
-  if (subject_id && !requireSubjectAccess(req, res, subject_id)) return;
+  // Subject may be typed by name (autocomplete): reuse existing subject
+  // case-insensitively, otherwise create it on save.
+  let resolvedSubjectId = subject_id;
+  if (!resolvedSubjectId && subject_name && String(subject_name).trim()) {
+    const name = sanitizeText(String(subject_name).trim());
+    const existing = db.prepare('SELECT id FROM subjects WHERE LOWER(name) = LOWER(?)').get(name);
+    if (existing) resolvedSubjectId = existing.id;
+    else {
+      // A faculty member restricted to assigned subjects cannot invent a
+      // new subject outside their assignment; admin/unrestricted can.
+      if (assignedSubjectIds(req.admin) !== null) {
+        return res.status(403).json({ error: 'This subject is not assigned to you. Ask the admin to assign it.' });
+      }
+      resolvedSubjectId = db.prepare('INSERT INTO subjects (name) VALUES (?)').run(name).lastInsertRowid;
+      logActivity('admin', 'SUBJECT_CREATED', `${name} (ID ${resolvedSubjectId}) via exam creation`, req.ip);
+    }
+  }
+  if (resolvedSubjectId && !requireSubjectAccess(req, res, resolvedSubjectId)) return;
   // Date/time of conduct are not teacher inputs: default to today/now here and
   // stamp the real conduct date/time when Start Exam is pressed.
   const now = new Date();
@@ -134,8 +170,8 @@ router.post('/', (req, res) => {
   const conductTime = scheduled_time || now.toTimeString().slice(0, 5);
   const duration = duration_minutes || 60;
   const numQuestions = num_questions || (Array.isArray(question_ids) && question_ids.length) || 20;
-  if (!title || !subject_id) {
-    return res.status(400).json({ error: 'title and subject_id are required.' });
+  if (!title || !resolvedSubjectId) {
+    return res.status(400).json({ error: 'title and subject (subject_id or subject_name) are required.' });
   }
   if (!Number.isInteger(Number(duration)) || Number(duration_minutes) < 1) {
     return res.status(400).json({ error: 'duration_minutes must be a positive integer.' });
@@ -162,8 +198,10 @@ router.post('/', (req, res) => {
     }
   }
 
+  const deliveryErr = validateDelivery({ question_delivery, adaptive, numQuestions: Number(numQuestions), questionIds: question_ids, marksById });
+  if (deliveryErr) return res.status(400).json({ error: deliveryErr });
   if (Array.isArray(question_ids) && question_ids.length > 0) {
-    const qErr = validateQuestionPool(question_ids, subject_id, class_id);
+    const qErr = validateQuestionPool(question_ids, resolvedSubjectId, class_id);
     if (qErr) return res.status(400).json({ error: qErr });
   }
 
@@ -172,12 +210,12 @@ router.post('/', (req, res) => {
       .prepare(
         `INSERT INTO exams (title, subject_id, class_id, session_id, scheduled_date, scheduled_time, duration_minutes,
           num_questions, pass_mark_percent, shuffle_questions, shuffle_options, instructions, results_visibility,
-          description, negative_marking, adaptive, is_practice)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          description, negative_marking, adaptive, is_practice, question_delivery)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         sanitizeText(title),
-        subject_id,
+        resolvedSubjectId,
         class_id || null,
         session_id || null,
         conductDate,
@@ -192,7 +230,8 @@ router.post('/', (req, res) => {
         sanitizeText(description) || null,
         negative_marking ? 1 : 0,
         adaptive ? 1 : 0,
-        is_practice ? 1 : 0
+        is_practice ? 1 : 0,
+        question_delivery === 'random' ? 'random' : 'same'
       );
 
     const examId = result.lastInsertRowid;
@@ -201,7 +240,7 @@ router.post('/', (req, res) => {
     if (!pool || pool.length === 0) {
       // Auto-pick questions matching subject (and class if given)
       let query = 'SELECT id FROM questions WHERE subject_id = ?';
-      const params = [subject_id];
+      const params = [resolvedSubjectId];
       if (class_id) {
         query += ' AND (class_id = ? OR class_id IS NULL)';
         params.push(class_id);
@@ -226,7 +265,7 @@ router.post('/', (req, res) => {
     return res.status(500).json({ error: 'Failed to create exam.' });
   }
   logActivity('admin', 'EXAM_CREATED', `${title} (ID ${examId})`, req.ip);
-  res.status(201).json({ id: examId, message: 'Exam created successfully.' });
+  res.status(201).json({ id: examId, subject_id: resolvedSubjectId, message: 'Exam created successfully.' });
 });
 
 router.put('/:id', (req, res) => {
@@ -241,11 +280,17 @@ router.put('/:id', (req, res) => {
   }
 
   const merged = { ...existing, ...req.body };
+  const deliveryErr = validateDelivery({
+    question_delivery: merged.question_delivery, adaptive: merged.adaptive,
+    numQuestions: Number(merged.num_questions), questionIds: req.body.question_ids,
+    marksById: req.body.question_marks || {},
+  });
+  if (deliveryErr) return res.status(400).json({ error: deliveryErr });
   const resultsVisibility = ['manual','immediate'].includes(req.body.results_visibility) ? req.body.results_visibility : (merged.results_visibility || 'manual');
   db.prepare(
     `UPDATE exams SET title=?, subject_id=?, class_id=?, session_id=?, scheduled_date=?, scheduled_time=?,
      duration_minutes=?, num_questions=?, pass_mark_percent=?, shuffle_questions=?, shuffle_options=?, instructions=?,
-     results_visibility=?, description=?, negative_marking=?, adaptive=?, is_practice=?, updated_at=datetime('now') WHERE id=?`
+     results_visibility=?, description=?, negative_marking=?, adaptive=?, is_practice=?, question_delivery=?, updated_at=datetime('now') WHERE id=?`
   ).run(
     sanitizeText(merged.title),
     merged.subject_id,
@@ -264,6 +309,7 @@ router.put('/:id', (req, res) => {
     merged.negative_marking ? 1 : 0,
     merged.adaptive ? 1 : 0,
     merged.is_practice ? 1 : 0,
+    merged.question_delivery === 'random' ? 'random' : 'same',
     req.params.id
   );
 

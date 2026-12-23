@@ -83,6 +83,7 @@ export interface Exam {
   pool_size?: number;
   attempt_count?: number;
   flow_state?: 'draft' | 'seating_published' | 'kiosk_lobby' | 'live' | 'ended';
+  question_delivery?: 'same' | 'random';
 }
 
 export interface StudentExamListItem {
@@ -98,6 +99,7 @@ export interface StudentExamListItem {
   instructions: string | null;
   is_released?: boolean;
   flow_state?: 'draft' | 'seating_published' | 'kiosk_lobby' | 'live' | 'ended';
+  question_delivery?: 'same' | 'random';
   system_number?: string | null;
   lab_row?: number | null;
   lab_seat?: number | null;

@@ -185,7 +185,7 @@ export default function Exams() {
                 <div className="text-sm text-gray-500 mt-1 flex flex-wrap gap-x-3 gap-y-1">
                   <span>{exam.subject_name}{exam.class_name ? ` · ${exam.class_name}` : ''}</span>
                   <span>{exam.duration_minutes} min</span>
-                  <span>{exam.num_questions} questions ({exam.pool_size} in pool)</span>
+                  <span>{exam.question_delivery === 'random' ? `Random ${exam.num_questions} per student (${exam.pool_size} pool)` : `${exam.num_questions} questions, same for all`}</span>
                   <span>Pass mark {exam.pass_mark_percent}%</span>
                   <span>{exam.attempt_count} attempt{exam.attempt_count !== 1 ? 's' : ''}</span>
                 </div>

@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS exams (
   description         TEXT,
   negative_marking    INTEGER NOT NULL DEFAULT 0,
   adaptive            INTEGER NOT NULL DEFAULT 0,  -- 1 = adaptive difficulty (easy start, step up/down)
+  question_delivery   TEXT NOT NULL DEFAULT 'same' CHECK (question_delivery IN ('same','random')),
   is_practice         INTEGER NOT NULL DEFAULT 0,  -- 1 = practice/dry-run, no certificates
   is_published        INTEGER NOT NULL DEFAULT 0,
   published_at        TEXT,

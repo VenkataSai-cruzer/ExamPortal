@@ -177,8 +177,16 @@ router.post('/:examId/start', (req, res) => {
     orderedIds = [first.id];
   } else {
     const ids = snapshotQuestions.length ? snapshotQuestions.map((q) => q.id) : livePool;
-    const selected = exam.shuffle_questions ? shuffleArray(ids).slice(0, exam.num_questions) : ids.slice(0, exam.num_questions);
-    orderedIds = selected;
+    if (exam.question_delivery === 'random') {
+      // Random per student: unique subset of the pool, drawn now and
+      // frozen in question_order so resume/reassign keep the same set.
+      orderedIds = shuffleArray([...new Set(ids)]).slice(0, exam.num_questions);
+    } else {
+      // Same for all: identical set for every student (deterministic
+      // pool order); shuffle only changes display order, never the set.
+      const sameSet = [...new Set(ids)].sort((a, b) => a - b).slice(0, exam.num_questions);
+      orderedIds = exam.shuffle_questions ? shuffleArray(sameSet) : sameSet;
+    }
   }
 
   const now = new Date();

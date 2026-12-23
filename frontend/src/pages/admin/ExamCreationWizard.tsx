@@ -31,6 +31,9 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const [step, setStep] = useState(1);
   const [title, setTitle] = useState('');
   const [subject_id, setSubject_id] = useState('');
+  const [subject_name, setSubject_name] = useState('');
+  const [question_delivery, setQuestion_delivery] = useState<'same' | 'random'>('same');
+  const [questions_per_student, setQuestions_per_student] = useState(20);
   const [class_id, setClass_id] = useState('');
   const [description, setDescription] = useState('');
   const [duration_minutes, setDuration_minutes] = useState(60);
@@ -88,7 +91,8 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     setStep(1);
     setTitle(''); setDescription('');
     // Remember last subject/class so repeat exams are one click.
-    setSubject_id(localStorage.getItem('proctify-last-subject') || '');
+    setSubject_id(localStorage.getItem('proctify-last-subject') || ''); setSubject_name(localStorage.getItem('proctify-last-subject-name') || '');
+    setQuestion_delivery('same'); setQuestions_per_student(20);
     setClass_id(localStorage.getItem('proctify-last-class') || '');
     setDuration_minutes(60); setPass_mark_percent(40); setNegative_marking(false);
     setInstructions(''); setShowAdvanced(false); setAutoPickCount(20);
@@ -107,13 +111,16 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         api.get('/questions?pageSize=1000'),
       ]);
       setSubjects(subjRes.data.subjects || []);
+      setSubject_name((prev) => prev || (subjRes.data.subjects || []).find((x: Subject) => String(x.id) === localStorage.getItem('proctify-last-subject'))?.name || '');
       setClasses(classRes.data.classes || []);
       setAllQuestions(qRes.data.questions || []);
     } catch (e) { /* handled on use */ }
   }
 
   const availableQuestions = allQuestions.filter((q) => {
-    if (subject_id && q.subject_id !== Number(subject_id)) return false;
+    const matched = subjects.find((x) => x.name.toLowerCase() === subject_name.trim().toLowerCase());
+    if (matched && q.subject_id !== matched.id) return false;
+    if (!matched && subject_name.trim()) return false;
     if (class_id && q.class_id && Number(q.class_id) !== Number(class_id)) return false;
     if (questionSearch && !q.question_text.toLowerCase().includes(questionSearch.toLowerCase())) return false;
     return true;
@@ -138,15 +145,15 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
 
   function suggestTitle(subjId: string, clsId: string) {
     if (title.trim()) return;
-    const subj = subjects.find((x) => x.id === Number(subjId))?.name;
+    const subj = subject_name.trim() || subjects.find((x) => x.id === Number(subjId))?.name;
     const cls = classes.find((x) => x.id === Number(clsId))?.name;
     if (subj) setTitle(cls ? `${subj} — ${cls}` : subj);
   }
 
   function validateStep(): string {
     if (step === 1) {
-      if (!title.trim()) return 'Examination name is required.';
-      if (!subject_id) return 'Subject is required.';
+      if (!class_id) return 'Choose the class/section first (students are already set up per class).';
+      if (!subject_name.trim()) return 'Type the subject name.';
     }
     if (step === 1) {
       if (!Number(duration_minutes) || Number(duration_minutes) < 1) return 'Duration must be at least 1 minute.';
@@ -154,6 +161,12 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     }
     if (step === 2) {
       if (selected.length < 1) return 'Select at least one question.';
+      if (question_delivery === 'random') {
+        if (questions_per_student < 1) return 'Questions per student must be at least 1.';
+        if (questions_per_student > selected.length) return `Questions per student (${questions_per_student}) cannot exceed selected pool (${selected.length}).`;
+        if (new Set(selected.map((x) => x.marks)).size > 1) return 'Random delivery needs equal marks for every pool question (same total for all students).';
+        if (adaptive) return 'Random delivery cannot combine with Adaptive difficulty.';
+      }
       for (const s of selected) {
         if (!Number.isInteger(Number(s.marks)) || Number(s.marks) < 0) return 'Each question mark must be a non-negative integer.';
       }
@@ -163,7 +176,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
 
   async function createQuestion() {
     const b = newQuestion;
-    if (!b.question_text.trim() || !b.subject_id) {
+    if (!b.question_text.trim() || (!b.subject_id && !subject_name.trim())) {
       setError('Question text and subject are required.');
       return;
     }
@@ -173,8 +186,20 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     }
     setError('');
     try {
+      let sid = Number(b.subject_id);
+      if (!sid && subject_name.trim()) {
+        const matched = subjects.find((x) => x.name.toLowerCase() === subject_name.trim().toLowerCase());
+        if (matched) sid = matched.id;
+        else {
+          const created = await api.post('/meta/subjects', { name: subject_name.trim() });
+          sid = Number(created.data.id);
+          setSubjects((prev) => [...prev, { id: sid, name: subject_name.trim() } as Subject]);
+          setSubject_id(String(sid));
+        }
+      }
+      if (!sid) { setError('Type the subject name first.'); return; }
       const res = await api.post('/questions', {
-        subject_id: Number(b.subject_id),
+        subject_id: sid,
         question_text: b.question_text,
         option_a: b.option_a, option_b: b.option_b, option_c: b.option_c, option_d: b.option_d,
         correct_option: b.correct_option, difficulty: b.difficulty,
@@ -189,7 +214,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         id: createdId, question_text: b.question_text,
         option_a: b.option_a, option_b: b.option_b, option_c: b.option_c, option_d: b.option_d,
         correct_option: b.correct_option, difficulty: b.difficulty,
-        subject_id: Number(b.subject_id), subject_name: '', class_id: null, class_name: null,
+        subject_id: sid, subject_name: subject_name.trim(), class_id: null, class_name: null,
       }]);
       showToast('Question created.');
     } catch (e) {
@@ -204,11 +229,13 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     setError('');
     try {
       const payload: Record<string, unknown> = {
-        title: title.trim(),
-        subject_id: Number(subject_id),
+        title: title.trim() || `${subject_name.trim()} — ${classes.find((c) => c.id === Number(class_id))?.name || ''}`.trim(),
+        subject_id: subjects.find((x) => x.name.toLowerCase() === subject_name.trim().toLowerCase())?.id || undefined,
+        subject_name: subject_name.trim(),
+        question_delivery,
         class_id: class_id ? Number(class_id) : null,
         duration_minutes: Number(duration_minutes),
-        num_questions: selected.length,
+        num_questions: question_delivery === 'random' ? Number(questions_per_student) : selected.length,
         pass_mark_percent: Number(pass_mark_percent),
         shuffle_questions,
         shuffle_options,
@@ -221,6 +248,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         question_marks: selected.reduce<Record<string, number>>((acc, s) => { acc[String(s.id)] = s.marks; return acc; }, {}),
       };
       localStorage.setItem('proctify-last-subject', subject_id);
+      localStorage.setItem('proctify-last-subject-name', subject_name.trim());
       localStorage.setItem('proctify-last-class', class_id);
       const res = await api.post('/exams', payload);
       const id = res.data.id;
@@ -249,7 +277,8 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
 
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-600">
         <span><strong className="text-gray-900">{title || 'Untitled exam'}</strong></span>
-        <span>{subjects.find((s) => s.id === Number(subject_id))?.name || 'No subject'}</span>
+        <span>{subject_name.trim() || 'No subject'}</span>
+        <span>{question_delivery === 'random' ? `Random ${questions_per_student} of ${selected.length} pool` : 'Same questions for all'}</span>
         <span>{classes.find((c) => c.id === Number(class_id))?.name || 'All sections'}</span>
         <span>{duration_minutes} min · pass {pass_mark_percent}%</span>
         <span>{selected.length} questions · {totalMarks} marks</span>
@@ -268,39 +297,41 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       {step === 1 && (
         <div className="space-y-3">
           <div>
-            <label className="label">Examination name</label>
+            <label className="label">Examination name (optional — auto from subject + class)</label>
             <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. DSA Mid-1 — III CSE" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="label">Subject</label>
-              <select className="input" value={subject_id} onChange={(e) => { setSubject_id(e.target.value); suggestTitle(e.target.value, class_id); }}>
-                <option value="">Select subject</option>
-                {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="label">Section (optional)</label>
+              <label className="label">Class / Section</label>
               <select className="input" value={class_id} onChange={(e) => { setClass_id(e.target.value); suggestTitle(subject_id, e.target.value); }}>
-                <option value="">All sections</option>
+                <option value="">Choose class</option>
                 {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {(c.student_count || c.question_count)
-                      ? ` — ${c.student_count ?? 0} students, ${c.question_count ?? 0} questions`
-                      : ''}
-                  </option>
+                  <option key={c.id} value={c.id}>{c.name} — {c.student_count ?? 0} students</option>
                 ))}
               </select>
-              {class_id && (() => {
-                const cls = classes.find(c => c.id === Number(class_id));
-                return cls ? (
-                  <p className="text-xs text-gray-500 mt-1">
-                    {cls.student_count ?? 0} students · {cls.question_count ?? 0} questions in question bank
-                  </p>
-                ) : null;
-              })()}
+              <p className="text-xs text-gray-500 mt-1">Students list is already set up per class (one-time setup).</p>
             </div>
+            <div>
+              <label className="label">Subject name</label>
+              <input className="input" list="proctify-subjects" value={subject_name} placeholder="Type subject, e.g. Data Structures"
+                onChange={(e) => { setSubject_name(e.target.value); const m = subjects.find((x) => x.name.toLowerCase() === e.target.value.trim().toLowerCase()); setSubject_id(m ? String(m.id) : ''); }} />
+              <datalist id="proctify-subjects">{subjects.map((x) => <option key={x.id} value={x.name} />)}</datalist>
+              <p className="text-xs text-gray-500 mt-1">{subject_name.trim() && !subjects.some((x) => x.name.toLowerCase() === subject_name.trim().toLowerCase()) ? 'New subject — created on save.' : 'Pick existing or type a new subject.'}</p>
+            </div>
+          </div>
+          <div>
+            <label className="label">Questions for students</label>
+            <div className="flex flex-wrap gap-4">
+              <label className="flex items-center gap-2 text-sm text-gray-700"><input type="radio" checked={question_delivery === 'same'} onChange={() => setQuestion_delivery('same')} /> Same questions for all students</label>
+              <label className="flex items-center gap-2 text-sm text-gray-700"><input type="radio" checked={question_delivery === 'random'} onChange={() => { setQuestion_delivery('random'); setAdaptive(false); }} /> Random questions per student</label>
+            </div>
+            {question_delivery === 'random' && (
+              <div className="mt-2 flex items-center gap-2 text-sm text-gray-600">
+                <span>Each student gets</span>
+                <input type="number" min={1} className="input w-20" value={questions_per_student} onChange={(e) => setQuestions_per_student(Number(e.target.value))} />
+                <span>random questions from the selected pool (next step). Equal marks per question.</span>
+              </div>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div><label className="label">Duration (minutes)</label><input type="number" min={1} className="input" value={duration_minutes} onChange={(e) => setDuration_minutes(Number(e.target.value))} /></div>
@@ -315,7 +346,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                 <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={negative_marking} onChange={(e) => setNegative_marking(e.target.checked)} /> Negative marking</label>
                 <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={shuffle_questions} onChange={(e) => setShuffle_questions(e.target.checked)} /> Shuffle questions</label>
                 <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={shuffle_options} onChange={(e) => setShuffle_options(e.target.checked)} /> Shuffle options</label>
-                <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={adaptive} onChange={(e) => setAdaptive(e.target.checked)} /> Adaptive difficulty</label>
+                <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={adaptive} disabled={question_delivery === 'random'} onChange={(e) => setAdaptive(e.target.checked)} /> Adaptive difficulty{question_delivery === 'random' ? ' (not with Random)' : ''}</label>
                 <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={is_practice} onChange={(e) => setIs_practice(e.target.checked)} /> Practice exam (no certificates)</label>
               </div>
             </div>
@@ -337,7 +368,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           {questionTotal > allQuestions.length && <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Showing first {allQuestions.length} of {questionTotal} questions. Filter by subject/section to narrow the list.</p>}
           <input className="input" placeholder="Search questions…" value={questionSearch} onChange={(e) => setQuestionSearch(e.target.value)} />
           <div>
-            <label className="label">Questions ({availableQuestions.length} available)</label>
+            <label className="label">{question_delivery === 'random' ? `Question pool (${availableQuestions.length} available, select at least ${questions_per_student})` : `Questions (${availableQuestions.length} available)`}</label>
             <div className="max-h-56 overflow-auto border border-gray-200 rounded-lg">
               {availableQuestions.length === 0 && <div className="p-3 text-sm text-gray-400">No questions match this subject/class.</div>}
               {availableQuestions.map((q) => (
@@ -376,7 +407,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
             <div className="rounded-lg border border-gray-200 p-3 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="label">Subject</label>
+                  <label className="label">Subject (defaults to typed subject)</label>
                   <select className="input" value={newQuestion.subject_id} onChange={(e) => setNewQuestion({ ...newQuestion, subject_id: e.target.value })}>
                     <option value="">Select subject</option>
                     {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -443,7 +474,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                 {onSetupSeating && <button className="btn-primary" onClick={() => { onSetupSeating(createdExamId); onClose(); }}>Set up seating</button>}
               </div>
             ) : (
-              <button className="btn-primary" disabled={saving} onClick={handleSubmit}>{saving ? 'Saving…' : `Save draft (${selected.length} questions, ${totalMarks} marks)`}</button>
+              <button className="btn-primary" disabled={saving} onClick={handleSubmit}>{saving ? 'Saving…' : question_delivery === 'random' ? `Save draft (pool ${selected.length}, ${questions_per_student} per student)` : `Save draft (${selected.length} questions, ${totalMarks} marks)`}</button>
             )}
           </div>
         </div>

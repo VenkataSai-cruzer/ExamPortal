@@ -66,6 +66,11 @@ router.get('/available', (req, res) => {
 
   const withStatus = exams.map((e) => {
     const attempt = db.prepare('SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?').get(e.id, student.id);
+    // Assigned system for the kiosk lobby identity screen (own seat only).
+    const seat = db.prepare(`SELECT kd.system_number, kd.hostname, kd.lab_row, kd.lab_seat
+      FROM seating_assignments sa JOIN seating_plans sp ON sp.id = sa.plan_id
+      LEFT JOIN kiosk_devices kd ON kd.device_id = sa.device_id
+      WHERE sp.exam_id = ? AND sa.student_id = ? ORDER BY sp.id DESC LIMIT 1`).get(e.id, student.id);
     return {
       id: e.id,
       title: e.title,
@@ -78,6 +83,10 @@ router.get('/available', (req, res) => {
       pass_mark_percent: e.pass_mark_percent,
       instructions: e.instructions,
       is_released: !!e.is_released,
+      flow_state: e.flow_state || (e.is_released ? 'live' : 'seating_published'),
+      system_number: seat?.system_number || null,
+      lab_row: seat?.lab_row ?? null,
+      lab_seat: seat?.lab_seat ?? null,
       attempt_status: attempt ? attempt.status : 'not_started',
       attempt_id: attempt ? attempt.id : null,
       can_resume: attempt && attempt.status === 'in_progress',

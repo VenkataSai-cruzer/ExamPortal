@@ -14,6 +14,9 @@ interface Device {
   is_active: number;
   approved: number;
   registration_status: string;
+  system_number: string | null;
+  lab_row: number | null;
+  lab_seat: number | null;
   last_heartbeat: string | null;
   online: boolean;
 }
@@ -80,6 +83,19 @@ export default function Kiosks() {
     try {
       await api.patch(`/admin/kiosks/devices/${d.id}`, { device_label: label });
       showToast('Label updated.');
+      loadDevices();
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
+  const setLayout = async (d: Device) => {
+    const system = prompt('Permanent system number (e.g. PC-001):', d.system_number || '');
+    if (system === null) return;
+    const row = prompt('Physical lab row:', d.lab_row ? String(d.lab_row) : '');
+    if (row === null) return;
+    const seat = prompt('Physical seat in row:', d.lab_seat ? String(d.lab_seat) : '');
+    if (seat === null) return;
+    try {
+      await api.patch(`/admin/kiosks/devices/${d.id}`, { system_number: system, lab_row: row || null, lab_seat: seat || null });
+      showToast('Lab layout saved. Normal seating uses this physical order.');
       loadDevices();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
   };
@@ -173,8 +189,8 @@ export default function Kiosks() {
     <div className="page-section">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="page-title">Kiosk Management</h1>
-          <p className="page-subtitle">Registered student kiosk devices, approved updates, and deployment history.</p>
+          <h1 className="page-title">Laboratory</h1>
+          <p className="page-subtitle">One-time setup: install Student Kiosk on every lab PC, approve each PC here, set its permanent system number (PC-001) and physical row/seat. Normal seating follows this layout.</p>
         </div>
         <div className="flex gap-2">
           {tab === 'releases' && <button className="btn-primary" onClick={() => setReleaseModal(true)}>Upload Release</button>}
@@ -198,7 +214,8 @@ export default function Kiosks() {
                 <thead>
                   <tr>
                     <th>Status</th>
-                    <th>Device ID</th>
+                    <th>System</th>
+                    <th>Row / Seat</th>
                     <th>Label / Hostname</th>
                     <th>IP</th>
                     <th>Version</th>
@@ -207,7 +224,7 @@ export default function Kiosks() {
                   </tr>
                 </thead>
                 <tbody>
-                  {devices.length === 0 && <tr><td colSpan={7} className="py-10 text-center text-gray-400">No devices registered.</td></tr>}
+                  {devices.length === 0 && <tr><td colSpan={8} className="py-10 text-center text-gray-400">No devices registered.</td></tr>}
                   {devices.map((d) => (
                     <tr key={d.id}>
                       <td className="space-y-1">
@@ -223,7 +240,8 @@ export default function Kiosks() {
                           <span className="badge-warning"><span className="status-dot-amber" aria-hidden="true" />Pending</span>
                         )}
                       </td>
-                      <td className="font-mono text-xs">{d.device_id.slice(0,12)}…</td>
+                      <td className="font-semibold">{d.system_number || <span className="text-amber-600">Not assigned</span>}</td>
+                      <td>{d.lab_row ? `Row ${d.lab_row}, Seat ${d.lab_seat || '-'}` : '-'}</td>
                       <td>{d.device_label || d.hostname || '—'}</td>
                       <td className="font-mono text-xs">{d.ip_address || '—'}</td>
                       <td>{d.app_version || '—'}</td>
@@ -231,6 +249,7 @@ export default function Kiosks() {
                       <td className="text-right">
                         <div className="flex justify-end gap-2">
                           {!d.approved && <button className="btn-primary btn-sm" onClick={() => approveDevice(d)}>Approve</button>}
+                          <button className="btn-ghost btn-sm" onClick={() => setLayout(d)}>System / Layout</button>
                           <button className="btn-ghost btn-sm" onClick={() => setLabel(d)}>Label</button>
                           <button className="btn-ghost btn-sm" onClick={() => toggleActive(d)}>{d.is_active ? 'Deactivate' : 'Activate'}</button>
                           <button className="btn-ghost btn-sm text-red-700" onClick={() => deleteDevice(d)}>Delete</button>

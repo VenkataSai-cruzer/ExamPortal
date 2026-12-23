@@ -33,6 +33,7 @@ export default function StudentDashboard() {
     const socket: Socket = io('/', { path: '/socket.io' });
     socket.emit('student:identify', { token });
     socket.on('exam:released', load);
+    socket.on('exam:ended', load);
     socketRef.current = socket;
     return () => { socket.disconnect(); };
   }, []);
@@ -111,15 +112,25 @@ export default function StudentDashboard() {
                           <h2 className="text-base font-bold text-gray-900">{exam.title}</h2>
                           <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500 mt-1">
                             <span>{exam.subject_name}</span>
+                            <span>{exam.scheduled_date} {exam.scheduled_time}</span>
                             <span>{exam.duration_minutes} min</span>
                             <span>{exam.num_questions} questions</span>
+                            {exam.system_number && <span className="font-semibold text-gray-700">System {exam.system_number}{exam.lab_row ? ` · Row ${exam.lab_row}, Seat ${exam.lab_seat || '-'}` : ''}</span>}
                           </div>
+                          {waiting && (
+                            <div className="mt-3 text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-2">
+                              <div><b>{student?.first_name} {student?.surname}</b> · Roll No. <span className="font-mono">{student?.admission_number}</span>{exam.system_number ? <> · Assigned system <b>{exam.system_number}</b></> : null}</div>
+                              <div className="mt-1">Verify this is your identity and system. Wait here — your teacher will start the exam.</div>
+                              {exam.instructions && <div className="mt-1 text-gray-500">{exam.instructions}</div>}
+                              <div className="mt-1 text-emerald-600">Connected to exam server</div>
+                            </div>
+                          )}
                         </div>
 
                         {waiting ? (
                           <div className="flex items-center gap-2 text-amber-600 bg-amber-50 px-4 py-2 rounded-xl text-sm font-medium shrink-0">
                             <div className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                            Waiting for teacher…
+                            Waiting — teacher will start exam
                           </div>
                         ) : (
                           <button

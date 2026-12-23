@@ -31,22 +31,14 @@ export default function Exams() {
   const [error, setError] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<Exam | null>(null);
-  const [publishTarget, setPublishTarget] = useState<Exam | null>(null);
-  const [preflight, setPreflight] = useState<any>(null);
-  const [releaseTarget, setReleaseTarget] = useState<Exam | null>(null);
+  const [flowTarget, setFlowTarget] = useState<Exam | null>(null);
   const [resultsPublishTarget, setResultsPublishTarget] = useState<Exam | null>(null);
+  const [launchResult, setLaunchResult] = useState<any>(null);
 
   const loadExams = () => {
     setLoading(true);
     api.get('/exams').then((res) => setExams(res.data.exams)).finally(() => setLoading(false));
   };
-
-  useEffect(() => {
-    if (publishTarget && !publishTarget.is_published) {
-      setPreflight(null);
-      api.get(`/exams/${publishTarget.id}/preflight`).then((res) => setPreflight(res.data)).catch(() => setPreflight(null));
-    }
-  }, [publishTarget]);
 
   useEffect(() => {
     loadExams();
@@ -61,7 +53,7 @@ export default function Exams() {
 
   const openEdit = (exam: Exam) => {
     if (exam.is_published) {
-      showToast('Unpublish this exam before editing it.', 'error');
+      showToast('Only draft exams can be edited.', 'error');
       return;
     }
     setEditingId(exam.id);
@@ -94,7 +86,7 @@ export default function Exams() {
         showToast('Exam updated.');
       } else {
         await api.post('/exams', payload);
-        showToast('Exam created. Publish it when ready for students.');
+        showToast('Exam saved as draft. Next: Seating Plans.');
       }
       setModalOpen(false);
       loadExams();
@@ -134,33 +126,25 @@ export default function Exams() {
     }
   };
 
-  const togglePublish = async (exam: Exam) => {
-    try {
-      if (exam.is_published) {
-        await api.post(`/exams/${exam.id}/unpublish`);
-        showToast('Exam hidden from students.');
-      } else {
-        const res = await api.post(`/exams/${exam.id}/publish`);
-        showToast(res.data.message || 'Exam published. Kiosk mode opened on student systems.');
-      }
-      loadExams();
-    } catch (err) {
-      showToast(apiErrorMessage(err), 'error');
-    } finally {
-      setPublishTarget(null);
-    }
+  // PDF-spec flow: one primary button per state.
+  const FLOW: Record<string, { label: string; endpoint: string; confirm: string }> = {
+    draft: { label: 'Publish Seating', endpoint: 'publish-seating', confirm: 'Publish seating? Normal seating (roll order by physical PC order) is locked automatically if no plan exists. Kiosks do not open yet.' },
+    seating_published: { label: 'Start Kiosk', endpoint: 'start-kiosk', confirm: 'Start Kiosk on all assigned systems? Students see their assigned identity lobby and wait.' },
+    kiosk_lobby: { label: 'Start Exam', endpoint: 'start-exam', confirm: 'Start the exam now? Waiting students can begin immediately.' },
+    live: { label: 'End Exam', endpoint: 'end-exam', confirm: 'End exam for everyone? Answers are finalized, kiosks close, results/certificates stay saved.' },
   };
-
-  const handleRelease = async () => {
-    if (!releaseTarget) return;
+  const flowOf = (exam: Exam) => exam.flow_state || (exam.is_released ? 'live' : exam.is_published ? 'seating_published' : 'draft');
+  const flowLabel = (exam: Exam) => ({ draft: 'Draft', seating_published: 'Seating Published', kiosk_lobby: 'Kiosk Lobby — Waiting', live: 'Live', ended: 'Ended' } as Record<string, string>)[flowOf(exam)];
+  const runFlow = async (exam: Exam) => {
+    const step = FLOW[flowOf(exam)];
+    if (!step) return;
     try {
-      await api.post(`/exams/${releaseTarget.id}/release`);
-      showToast('Exam started! Students can now begin.');
-      setReleaseTarget(null);
+      const res = await api.post(`/exams/${exam.id}/${step.endpoint}`);
+      if (res.data.kioskLaunch) setLaunchResult({ title: exam.title, message: res.data.message, ...res.data.kioskLaunch });
+      else showToast(res.data.message);
       loadExams();
-    } catch (err) {
-      showToast(apiErrorMessage(err), 'error');
-    }
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setFlowTarget(null); }
   };
 
   return (
@@ -168,7 +152,7 @@ export default function Exams() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Exams</h1>
-          <p className="page-subtitle">Create, schedule, and publish examinations.</p>
+          <p className="page-subtitle">Flow: Create exam (draft) → Seating Normal/Toast → Publish Seating → Start Kiosk (lobby) → Start Exam → End Exam → Results PDF/Excel + Certificates.</p>
         </div>
         <button className="btn-primary" onClick={openAdd}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -180,7 +164,7 @@ export default function Exams() {
         {loading ? (
           <SkeletonRows rows={3} />
         ) : exams.length === 0 ? (
-          <EmptyState title="No exams yet" description="Create your first exam and publish it — kiosk mode opens on all student systems automatically." />
+          <EmptyState title="No exams yet" description="Create your first exam as draft, make seating, then Publish Seating." />
         ) : (
           exams.map((exam) => (
             <div key={exam.id} className="card p-2">
@@ -188,11 +172,11 @@ export default function Exams() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="font-semibold text-gray-900">{exam.title}</h3>
-                  <span className={exam.is_published ? 'badge-success' : 'badge-neutral'}>
-                    {exam.is_published ? 'Published' : 'Hidden'}
+                  <span className={flowOf(exam) === 'live' ? 'badge-success' : flowOf(exam) === 'ended' ? 'badge-neutral' : 'badge-warning'}>
+                    {flowLabel(exam)}
                   </span>
                   <span className={exam.results_published || exam.results_visibility === 'immediate' ? 'badge-primary' : 'badge-neutral'}>
-                    Results: {exam.results_visibility === 'manual' ? (exam.results_published ? 'Published' : 'Hidden') : 'Immediate'}
+                    Results: {exam.results_visibility === 'manual' ? (exam.results_published ? 'Shown to students' : 'Not shown yet') : 'Shown immediately'}
                   </span>
                 </div>
                 <div className="text-sm text-gray-500 mt-1 flex flex-wrap gap-x-3 gap-y-1">
@@ -213,23 +197,13 @@ export default function Exams() {
                     {exam.results_published ? 'Hide Results' : 'Publish Results'}
                   </button>
                 )}
-                <button
-                  className={exam.is_published ? 'btn-warning btn-sm' : 'btn-primary btn-sm'}
-                  onClick={() => setPublishTarget(exam)}
-                >
-                  {exam.is_published ? 'Unpublish' : 'Publish'}
-                </button>
-                {exam.is_published && !exam.is_released && (
-                  <button
-                    className="btn-primary btn-sm"
-                    onClick={() => setReleaseTarget(exam)}
-                  >
-                    Start Exam
+                {FLOW[flowOf(exam)] && (
+                  <button className={flowOf(exam) === 'live' ? 'btn-warning btn-sm' : 'btn-primary btn-sm'} onClick={() => setFlowTarget(exam)}>
+                    {FLOW[flowOf(exam)].label}
                   </button>
                 )}
-                {exam.is_published && exam.is_released && (
-                  <span className="badge-success">Released</span>
-                )}
+                {(flowOf(exam) === 'live' || flowOf(exam) === 'kiosk_lobby') && <Link to={`/admin/live?examId=${exam.id}`} className="btn-secondary btn-sm">Live Monitor</Link>}
+                {flowOf(exam) === 'ended' && <Link to="/admin/certificates" className="btn-secondary btn-sm">Certificates</Link>}
                 <button className="btn-ghost btn-sm text-red-700" onClick={() => setDeleteTarget(exam)}>Delete</button>
               </div>
               </div>
@@ -347,72 +321,38 @@ export default function Exams() {
         onCancel={() => setResultsPublishTarget(null)}
       />
 
-      <ConfirmDialog
-        open={!!releaseTarget}
-        title="Start Exam"
-        message={`Start "${releaseTarget?.title}"? All connected students will be notified and can begin the exam.`}
-        confirmLabel="Start Exam"
-        onConfirm={handleRelease}
-        onCancel={() => setReleaseTarget(null)}
-      />
 
-      {/* Publish checklist dialog */}
-      {publishTarget && !publishTarget.is_published && (
+      {launchResult && (
         <div className="modal-overlay animate-modal-backdrop">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md animate-modal-content" role="dialog" aria-modal="true" aria-label="Publish Exam">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg animate-modal-content" role="dialog" aria-modal="true" aria-label="Publish result">
             <div className="px-4 py-3 border-b border-gray-100">
-              <h3 className="text-base font-semibold text-gray-900">Publish "{publishTarget.title}"</h3>
-              <p className="text-sm text-gray-500 mt-1">Kiosk mode will open on all student PCs as soon as you confirm.</p>
+              <h3 className="text-base font-semibold text-gray-900">Kiosk Lobby: {launchResult.title}</h3>
+              <p className="text-sm text-gray-500 mt-1">{launchResult.message}</p>
+              <p className="text-sm mt-2"><b>{launchResult.launched || 0}</b> PC(s) sent launch command · <b>{launchResult.failed || 0}</b> need attention</p>
             </div>
-            <div className="px-3 py-3 space-y-1.5">
-              {!preflight ? (
-                <div className="flex items-center gap-2 text-gray-500 text-sm py-4 justify-center">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.56" /></svg>
-                  Checking readiness…
+            <div className="px-3 py-3 space-y-1.5 max-h-80 overflow-auto">
+              {(launchResult.results || []).length === 0 && <p className="text-sm text-amber-700 bg-amber-50 rounded-lg px-3 py-2">{launchResult.reason || 'No PCs opened. Approve PCs in Laboratory and keep the kiosk agent running, then Start Kiosk again.'}</p>}
+              {(launchResult.results || []).map((r: any, i: number) => (
+                <div key={i} className={`text-sm rounded-lg px-3 py-2 ${r.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+                  <b>{r.admissionNumber || `Student ${r.studentId}`}</b>{r.hostname ? ` · ${r.hostname}` : ''} · {r.status}{r.reason ? ` — ${r.reason}` : ''}
                 </div>
-              ) : (() => {
-                const checks = [
-                  { label: `Question pool: ${preflight.questions} available, ${preflight.questionsNeeded} needed`, ok: preflight.questions >= preflight.questionsNeeded },
-                  { label: `Students: ${preflight.students} in this class`, ok: preflight.students > 0 },
-                  { label: `Seating: ${preflight.seating}`, ok: true },
-                  { label: `Kiosks approved: ${preflight.pcsApproved} device(s)`, ok: preflight.pcsApproved > 0 },
-                  { label: `Online now: ${preflight.pcsOnline} kiosk(s) will open immediately`, ok: preflight.pcsOnline > 0, warn: preflight.pcsOnline === 0 },
-                ];
-                return checks.map((c) => (
-                  <div key={c.label} className={`flex items-start gap-2.5 rounded-lg px-3 py-2 text-sm ${c.ok ? 'bg-emerald-50 text-emerald-700' : c.warn ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-700'}`}>
-                    {c.ok
-                      ? <svg className="shrink-0 mt-0.5" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-                      : c.warn
-                        ? <svg className="shrink-0 mt-0.5" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /></svg>
-                        : <svg className="shrink-0 mt-0.5" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-                    }
-                    {c.label}
-                  </div>
-                ));
-              })()}
+              ))}
             </div>
             <div className="px-4 py-3 border-t border-gray-100 flex justify-end gap-3">
-              <button className="btn-ghost" onClick={() => setPublishTarget(null)}>Cancel</button>
-              <button
-                className="btn-primary"
-                disabled={!!preflight && preflight.questions < preflight.questionsNeeded}
-                onClick={() => publishTarget && togglePublish(publishTarget)}
-              >
-                Publish &amp; open kiosks
-              </button>
+              <Link to={`/admin/seating`} className="btn-ghost">Open Seating</Link>
+              <button className="btn-primary" onClick={() => setLaunchResult(null)}>Done</button>
             </div>
           </div>
         </div>
       )}
-
       <ConfirmDialog
-        open={!!publishTarget && !!publishTarget.is_published}
-        title="Unpublish Exam"
-        message={`Unpublish "${publishTarget?.title}"? Kiosk mode will close on all student systems.`}
-        confirmLabel="Unpublish & close kiosks"
-        danger
-        onConfirm={() => publishTarget && togglePublish(publishTarget)}
-        onCancel={() => setPublishTarget(null)}
+        open={!!flowTarget}
+        title={flowTarget ? FLOW[flowOf(flowTarget)]?.label : ''}
+        message={flowTarget ? `"${flowTarget.title}" — ${FLOW[flowOf(flowTarget)]?.confirm}` : ''}
+        confirmLabel={flowTarget ? FLOW[flowOf(flowTarget)]?.label : 'Confirm'}
+        danger={!!flowTarget && flowOf(flowTarget) === 'live'}
+        onConfirm={() => flowTarget && runFlow(flowTarget)}
+        onCancel={() => setFlowTarget(null)}
       />
     </div>
   );

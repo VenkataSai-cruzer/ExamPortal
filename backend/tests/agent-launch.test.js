@@ -47,6 +47,9 @@ before(async () => {
   await axios.post(`${BASE}/api/students`, {
     admission_number: 'AGT001', surname: 'Agent', first_name: 'Student', class_id: classId,
   }, { headers: admin });
+  await axios.post(`${BASE}/api/students`, {
+    admission_number: 'AGT002', surname: 'NoPC', first_name: 'Student', class_id: classId,
+  }, { headers: admin });
   const q = await axios.post(`${BASE}/api/questions`, {
     subject_id: subjectId, question_text: 'Q', option_a: 'A', option_b: 'B',
     option_c: 'C', option_d: 'D', correct_option: 'A',
@@ -83,8 +86,20 @@ test('publish delivers kiosk:start to the connected agent with assignment token'
     socket.on('kiosk:start', (payload) => { clearTimeout(timer); resolve(payload); });
   });
   await new Promise((r) => setTimeout(r, 1000)); // let identify land
+  // Unknown/old device token must be told to re-register, not silently ignored.
+  const bad = ioClient(BASE, { transports: ['websocket'] });
+  const failed = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('identify-failed not received')), 5000);
+    bad.on('connect', () => bad.emit('device:identify', { token: 'old-token-from-previous-db' }));
+    bad.on('device:identify-failed', (p) => { clearTimeout(timer); resolve(p); });
+  });
+  assert.strictEqual((await failed).reason, 'unknown-device');
+  bad.close();
+
   const res = await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: admin });
   assert.strictEqual(res.data.kioskLaunch.launched, 1);
+  const unseated = res.data.kioskLaunch.results.find((r) => r.status === 'unseated');
+  assert.ok(unseated && unseated.admissionNumber === 'AGT002' && /No free approved/.test(unseated.reason), 'unseated student reported with reason');
   const payload = await started;
   socket.close();
   assert.strictEqual(payload.examId, examId);

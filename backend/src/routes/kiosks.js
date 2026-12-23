@@ -29,7 +29,7 @@ function hasActiveExam() {
 
 // ---------- Devices ----------
 router.get('/devices', (req, res) => {
-  const rows = db.prepare(`SELECT id, device_id, hostname, device_label, ip_address, app_version, os_info, is_active, approved, registration_status, last_heartbeat, last_seen_ip, created_at, updated_at FROM kiosk_devices ORDER BY last_heartbeat DESC, created_at DESC`).all();
+  const rows = db.prepare(`SELECT id, device_id, hostname, device_label, ip_address, app_version, os_info, is_active, approved, registration_status, system_number, lab_row, lab_seat, last_heartbeat, last_seen_ip, created_at, updated_at FROM kiosk_devices ORDER BY COALESCE(lab_row,9999), COALESCE(lab_seat,9999), system_number, hostname`).all();
   const now = Date.now();
   const devices = rows.map((d) => {
     const hb = d.last_heartbeat ? new Date(d.last_heartbeat + 'Z').getTime() : 0;
@@ -40,7 +40,7 @@ router.get('/devices', (req, res) => {
 });
 
 router.get('/devices/:id', (req, res) => {
-  const d = db.prepare(`SELECT id, device_id, hostname, device_label, ip_address, app_version, os_info, is_active, approved, registration_status, last_heartbeat, last_seen_ip, created_at, updated_at FROM kiosk_devices WHERE id = ?`).get(req.params.id);
+  const d = db.prepare(`SELECT id, device_id, hostname, device_label, ip_address, app_version, os_info, is_active, approved, registration_status, system_number, lab_row, lab_seat, last_heartbeat, last_seen_ip, created_at, updated_at FROM kiosk_devices WHERE id = ?`).get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Device not found.' });
   const updates = db.prepare(`SELECT * FROM kiosk_update_results WHERE device_id = ? ORDER BY created_at DESC LIMIT 20`).all(d.device_id);
   res.json({ device: d, updates });
@@ -49,16 +49,30 @@ router.get('/devices/:id', (req, res) => {
 router.patch('/devices/:id', requireFacultyScope, (req, res) => {
   const d = db.prepare('SELECT * FROM kiosk_devices WHERE id = ?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Device not found.' });
-  const { device_label, is_active, registration_status, approved } = req.body || {};
+  const { device_label, is_active, registration_status, approved, system_number, lab_row, lab_seat } = req.body || {};
   const wasApproved = !!d.approved;
-  db.prepare(`UPDATE kiosk_devices SET device_label = COALESCE(?, device_label), is_active = COALESCE(?, is_active), registration_status = COALESCE(?, registration_status), approved = COALESCE(?, approved), updated_at = datetime('now') WHERE id = ?`)
-    .run(device_label ?? null, (is_active === undefined ? null : (is_active ? 1 : 0)), registration_status ?? null, (approved === undefined ? null : (approved ? 1 : 0)), req.params.id);
+  let sysNum = system_number === undefined ? d.system_number : (String(system_number || '').trim().toUpperCase() || null);
+  if (sysNum && !/^[A-Z0-9][A-Z0-9-]{0,19}$/.test(sysNum)) return res.status(400).json({ error: 'System number must be like PC-001 (letters, digits, dash).' });
+  if (sysNum) {
+    const clash = db.prepare('SELECT id FROM kiosk_devices WHERE system_number = ? AND id != ?').get(sysNum, req.params.id);
+    if (clash) return res.status(409).json({ error: `System number ${sysNum} is already assigned to another PC.` });
+  }
+  // One-time lab setup: approving a PC gives it a permanent system number.
+  if (approved === true && !sysNum) sysNum = require('../utils/kioskLaunch').nextSystemNumber();
+  const rowVal = lab_row === undefined ? d.lab_row : (lab_row === null || lab_row === '' ? null : Number(lab_row));
+  const seatVal = lab_seat === undefined ? d.lab_seat : (lab_seat === null || lab_seat === '' ? null : Number(lab_seat));
+  if ((rowVal !== null && (!Number.isInteger(rowVal) || rowVal < 1)) || (seatVal !== null && (!Number.isInteger(seatVal) || seatVal < 1))) {
+    return res.status(400).json({ error: 'Lab row and seat must be positive whole numbers.' });
+  }
+  db.prepare(`UPDATE kiosk_devices SET device_label = COALESCE(?, device_label), is_active = COALESCE(?, is_active), registration_status = COALESCE(?, registration_status), approved = COALESCE(?, approved), system_number = ?, lab_row = ?, lab_seat = ?, updated_at = datetime('now') WHERE id = ?`)
+    .run(device_label ?? null, (is_active === undefined ? null : (is_active ? 1 : 0)), registration_status ?? null, (approved === undefined ? null : (approved ? 1 : 0)), sysNum, rowVal, seatVal, req.params.id);
   if (approved === true && !wasApproved) {
     logActivity('admin', 'KIOSK_DEVICE_APPROVED', `id=${req.params.id} device_id=${d.device_id}`, req.ip);
   } else {
     logActivity('admin', 'KIOSK_DEVICE_UPDATED', `id=${req.params.id}`, req.ip);
   }
-  res.json({ message: 'Device updated.' });
+  const updated = db.prepare('SELECT id, device_id, hostname, device_label, system_number, lab_row, lab_seat, approved, is_active FROM kiosk_devices WHERE id = ?').get(req.params.id);
+  res.json({ message: 'Device updated.', device: updated });
 });
 
 router.delete('/devices/:id', requireFacultyScope, (req, res) => {

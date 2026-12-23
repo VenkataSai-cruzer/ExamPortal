@@ -82,6 +82,7 @@ export interface Exam {
   results_published_at?: string | null;
   pool_size?: number;
   attempt_count?: number;
+  flow_state?: 'draft' | 'seating_published' | 'kiosk_lobby' | 'live' | 'ended';
 }
 
 export interface StudentExamListItem {
@@ -96,6 +97,10 @@ export interface StudentExamListItem {
   pass_mark_percent: number;
   instructions: string | null;
   is_released?: boolean;
+  flow_state?: 'draft' | 'seating_published' | 'kiosk_lobby' | 'live' | 'ended';
+  system_number?: string | null;
+  lab_row?: number | null;
+  lab_seat?: number | null;
   attempt_status: 'not_started' | 'in_progress' | 'submitted' | 'auto_submitted';
   attempt_id: number | null;
   can_resume: boolean;

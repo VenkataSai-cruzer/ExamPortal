@@ -28,18 +28,25 @@ export default function StudentLogin() {
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    const token = readAssignmentToken();
-    if (!token) {
-      setStatus('error');
-      setErrorMsg('No exam assignment found. Please sit at your assigned computer and wait for the teacher to start the exam.');
-      return;
-    }
-    loginWithToken(token)
-      .then(() => navigate('/student/dashboard', { replace: true }))
-      .catch((err: any) => {
-        setStatus('error');
-        setErrorMsg(err?.response?.data?.error || 'Failed to connect. Please ask your teacher to restart the exam on this PC.');
-      });
+    let cancelled = false;
+    const attempt = () => {
+      const token = readAssignmentToken();
+      if (!token) { setStatus('error'); setErrorMsg(''); return; }
+      setStatus('loading');
+      loginWithToken(token)
+        .then(() => { if (!cancelled) navigate('/student/dashboard', { replace: true }); })
+        .catch((err: any) => {
+          if (cancelled) return;
+          // Stale/expired assignment: clear it and go back to waiting so a
+          // fresh Publish/Start from the teacher can deliver a new token.
+          try { localStorage.removeItem('cbt_assignment_token'); } catch {}
+          setStatus('error');
+          setErrorMsg(err?.response?.data?.error || 'Could not connect to the exam server yet.');
+        });
+    };
+    attempt();
+    const timer = setInterval(attempt, 5000);
+    return () => { cancelled = true; clearInterval(timer); };
   }, []);
 
   if (status === 'loading') {
@@ -61,8 +68,14 @@ export default function StudentLogin() {
             <circle cx="12" cy="12" r="10" /><path d="M12 8v4m0 4h.01" />
           </svg>
         </div>
-        <h1 className="text-lg font-bold text-gray-900 mb-2">Cannot Start Exam</h1>
-        <p className="text-sm text-gray-500 leading-relaxed">{errorMsg}</p>
+        <h1 className="text-lg font-bold text-gray-900 mb-2">Waiting for your exam…</h1>
+        <p className="text-sm text-gray-500 leading-relaxed">This PC has not received an exam assignment yet. This screen retries automatically every 5 seconds — do not close it.</p>
+        <ol className="text-left text-sm text-gray-600 leading-relaxed mt-4 space-y-1 list-decimal list-inside">
+          <li>Teacher: approve this PC in <b>Kiosks</b></li>
+          <li>Teacher: press <b>Publish</b> on the exam (seating auto-assigns), or Seating → Start Kiosk</li>
+          <li>Your login opens here automatically</li>
+        </ol>
+        {errorMsg && <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mt-4">{errorMsg} Retrying…</p>}
       </div>
     </div>
   );

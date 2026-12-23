@@ -1,0 +1,115 @@
+const testSpawnEnv = require('./helpers/spawnEnv');
+const { test, before, after } = require('node:test');
+const assert = require('node:assert');
+const axios = require('axios');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+// PDF-spec flow (adopted 2026-12-23): Laboratory layout -> Normal/Toast
+// seating -> Publish Seating -> Start Kiosk (lobby) -> Start Exam -> End.
+const DATA_DIR = path.join(os.tmpdir(), 'cbt-pdf-flow-test-' + Date.now());
+const PORT = 3123;
+const BASE = `http://127.0.0.1:${PORT}`;
+let serverProc; let admin; let examId; let studentIds = []; let deviceIds = [];
+
+before(async () => {
+  fs.rmSync(DATA_DIR, { recursive: true, force: true });
+  serverProc = spawn('node', ['src/server.js'], {
+    cwd: path.join(__dirname, '..'),
+    env: { ...testSpawnEnv(), CBT_DATA_DIR: DATA_DIR, PORT: String(PORT), CBT_ADMIN_PASSWORD: 'admin123' },
+    stdio: 'ignore',
+  });
+  for (let i = 0; i < 40; i++) {
+    try { await axios.get(`${BASE}/api/health`); break; } catch { await new Promise((r) => setTimeout(r, 500)); }
+  }
+  const login = await axios.post(`${BASE}/api/auth/admin/login`, { username: 'admin', password: 'admin123' });
+  admin = { Authorization: `Bearer ${login.data.token}` };
+  const classId = (await axios.get(`${BASE}/api/meta/classes`, { headers: admin })).data.classes[0].id;
+  const subjectId = (await axios.get(`${BASE}/api/meta/subjects`, { headers: admin })).data.subjects[0].id;
+  const q = await axios.post(`${BASE}/api/questions`, {
+    subject_id: subjectId, question_text: 'Q', option_a: 'A', option_b: 'B', option_c: 'C', option_d: 'D', correct_option: 'A',
+  }, { headers: admin });
+  for (const n of [3, 1, 2]) {
+    const st = await axios.post(`${BASE}/api/students`, {
+      admission_number: `ROLL00${n}`, surname: 'Pdf', first_name: `Student${n}`, class_id: classId,
+    }, { headers: admin });
+    studentIds.push(st.data.id);
+  }
+  // Register PCs out of physical order; layout decides Normal seating.
+  const layout = { 1: [1, 2], 2: [1, 1], 3: [2, 1] };
+  for (const n of [1, 2, 3]) {
+    const deviceId = `pdf-pc-${n}`; deviceIds.push(deviceId);
+    const reg = await axios.post(`${BASE}/api/kiosk/register`, { device_id: deviceId, hostname: `LAB-${n}` });
+    await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${reg.data.device_token}` } });
+    const devices = (await axios.get(`${BASE}/api/admin/kiosks/devices`, { headers: admin })).data.devices;
+    const dev = devices.find((d) => d.device_id === deviceId);
+    const patched = await axios.patch(`${BASE}/api/admin/kiosks/devices/${dev.id}`,
+      { approved: true, is_active: true, lab_row: layout[n][0], lab_seat: layout[n][1] }, { headers: admin });
+    assert.match(patched.data.device.system_number, /^PC-\d{3}$/, 'approval assigns permanent system number');
+    await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${reg.data.device_token}` } });
+  }
+  const exam = await axios.post(`${BASE}/api/exams`, {
+    title: 'PDF Flow Exam', subject_id: subjectId, class_id: classId,
+    scheduled_date: '2026-12-31', scheduled_time: '09:00', duration_minutes: 30,
+    num_questions: 1, question_ids: [q.data.id],
+  }, { headers: admin });
+  examId = exam.data.id;
+});
+
+after(async () => {
+  try { serverProc.kill(); } catch (e) {}
+  await new Promise((r) => setTimeout(r, 1000));
+  try { fs.rmSync(DATA_DIR, { recursive: true, force: true }); } catch (e) {}
+});
+
+test('Normal seating: roll order follows physical PC order', async () => {
+  const res = await axios.post(`${BASE}/api/admin/seating/plans`, {
+    exam_id: examId, mode: 'normal', student_ids: studentIds, device_ids: deviceIds,
+  }, { headers: admin });
+  const detail = await axios.get(`${BASE}/api/admin/seating/plans/${res.data.planId}`, { headers: admin });
+  const byRoll = Object.fromEntries(detail.data.assignments.map((a) => [a.admission_number, a.device_id]));
+  // Physical order: pdf-pc-2 (R1S1), pdf-pc-1 (R1S2), pdf-pc-3 (R2S1)
+  assert.strictEqual(byRoll.ROLL001, 'pdf-pc-2');
+  assert.strictEqual(byRoll.ROLL002, 'pdf-pc-1');
+  assert.strictEqual(byRoll.ROLL003, 'pdf-pc-3');
+  assert.ok(detail.data.assignments.every((a) => a.system_number), 'assignments carry system numbers');
+  await axios.post(`${BASE}/api/admin/seating/plans/${res.data.planId}/lock`, {}, { headers: admin });
+});
+
+test('Toast seating + faculty PDF', async () => {
+  const res = await axios.post(`${BASE}/api/admin/seating/plans`, {
+    exam_id: examId, mode: 'toast', student_ids: studentIds, device_ids: deviceIds,
+  }, { headers: admin });
+  assert.strictEqual(res.data.mode_label, 'Toast (random)');
+  const detail = await axios.get(`${BASE}/api/admin/seating/plans/${res.data.planId}`, { headers: admin });
+  assert.strictEqual(new Set(detail.data.assignments.map((a) => a.device_id)).size, 3, 'unique systems');
+  const pdf = await axios.get(`${BASE}/api/admin/seating/plans/${res.data.planId}/pdf`,
+    { headers: admin, responseType: 'arraybuffer' });
+  assert.strictEqual(Buffer.from(pdf.data).subarray(0, 4).toString(), '%PDF');
+});
+
+test('lifecycle: publish seating -> start kiosk lobby -> start exam -> end', async () => {
+  const early = await axios.post(`${BASE}/api/exams/${examId}/start-exam`, {}, { headers: admin, validateStatus: () => true });
+  assert.strictEqual(early.status, 409, 'cannot start exam before kiosk lobby');
+  const pub = await axios.post(`${BASE}/api/exams/${examId}/publish-seating`, {}, { headers: admin });
+  assert.strictEqual(pub.data.flow_state, 'seating_published');
+  const lobby = await axios.post(`${BASE}/api/exams/${examId}/start-kiosk`, {}, { headers: admin });
+  assert.strictEqual(lobby.data.flow_state, 'kiosk_lobby');
+  assert.strictEqual(lobby.data.kioskLaunch.launched, 3, 'kiosk opened on all systems');
+  let exam = (await axios.get(`${BASE}/api/exams/${examId}`, { headers: admin })).data.exam;
+  assert.strictEqual(exam.is_released, false, 'lobby does not release questions');
+  const start = await axios.post(`${BASE}/api/exams/${examId}/start-exam`, {}, { headers: admin });
+  assert.strictEqual(start.data.flow_state, 'live');
+  const end = await axios.post(`${BASE}/api/exams/${examId}/end-exam`, {}, { headers: admin });
+  assert.strictEqual(end.data.flow_state, 'ended');
+  exam = (await axios.get(`${BASE}/api/exams/${examId}`, { headers: admin })).data.exam;
+  assert.strictEqual(exam.flow_state, 'ended');
+  const xlsx = await axios.get(`${BASE}/api/results/exam/${examId}/export/excel`,
+    { headers: admin, responseType: 'arraybuffer' });
+  assert.strictEqual(Buffer.from(xlsx.data).subarray(0, 2).toString(), 'PK', 'real xlsx');
+  const pdf = await axios.get(`${BASE}/api/results/exam/${examId}/export/pdf`,
+    { headers: admin, responseType: 'arraybuffer' });
+  assert.strictEqual(Buffer.from(pdf.data).subarray(0, 4).toString(), '%PDF');
+});

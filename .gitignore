@@ -98,3 +98,8 @@ tests/manual/*.json
 deployment/cctv/storage/
 dist-electron-server/
 semantic-review/
+
+# Website (website/)
+website/node_modules/
+website/dist/
+*.tsbuildinfo

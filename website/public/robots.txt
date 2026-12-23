@@ -1,0 +1,5 @@
+# Proctify — replace the Sitemap domain when the production domain is set.
+User-agent: *
+Allow: /
+
+Sitemap: https://proctify.example.com/sitemap.xml

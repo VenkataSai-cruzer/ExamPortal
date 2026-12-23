@@ -42,9 +42,22 @@ cbt-system/
 │       ├── context/        Auth (admin/student), Toast notifications
 │       └── api/            Axios client with token handling
 ├── electron-student/    Windows kiosk client for students (only Electron app)
+├── website/             Proctify download/setup website (see Website below)
 ├── samples/             Example CSV files for importing students & questions
 └── package.json          Convenience scripts for the whole project
 ```
+
+---
+
+## Website
+
+`website/` is the public Proctify website: project details, LAN installer
+downloads (latest GitHub Release), lab setup guide, legal pages and contact.
+Download/setup only — no online exam mode, login, or cloud database.
+
+Deploy on Cloudflare Pages from this repo: root directory `website`,
+build command `npm run build`, output directory `dist`.
+See [website/README.md](website/README.md).
 
 ---
 

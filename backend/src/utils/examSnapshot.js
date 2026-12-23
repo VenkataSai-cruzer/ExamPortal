@@ -42,6 +42,7 @@ function buildSnapshotPayload(examId) {
       shuffle_options: !!exam.shuffle_options,
       negative_marking: !!exam.negative_marking,
       adaptive: !!exam.adaptive,
+      question_delivery: exam.question_delivery || 'same',
       instructions: exam.instructions || null,
     },
     questions,

@@ -60,7 +60,7 @@ function generateClozeQuestions(text, options = {}) {
 
   const questions = [];
   let attempts = 0;
-  const maxAttempts = sentences.length * 3;
+  const maxAttempts = Math.max(sentences.length * 30, count * 30);
 
   while (questions.length < count && attempts < maxAttempts) {
     attempts++;

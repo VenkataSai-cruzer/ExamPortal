@@ -63,6 +63,23 @@ function validateQuestionPool(questionIds, subjectId, classId) {
   return null;
 }
 
+// Question delivery: 'same' = every student gets the identical set;
+// 'random' = each student gets a random subset (num_questions) drawn
+// from the selected pool at attempt start. Random requires equal marks
+// per question so every student's total marks are identical, and is
+// incompatible with adaptive (which already personalises per student).
+function validateDelivery({ question_delivery, adaptive, numQuestions, questionIds, marksById }) {
+  const delivery = question_delivery || 'same';
+  if (!['same', 'random'].includes(delivery)) return "question_delivery must be 'same' or 'random'.";
+  if (delivery === 'random' && adaptive) return 'Random questions per student cannot be combined with Adaptive difficulty. Choose one.';
+  if (delivery === 'random' && Array.isArray(questionIds) && questionIds.length) {
+    if (numQuestions > questionIds.length) return `Questions per student (${numQuestions}) cannot exceed the selected pool (${questionIds.length}). Select more questions or reduce per-student count.`;
+    const marks = questionIds.map((id) => (marksById && marksById[String(id)] !== undefined ? marksById[String(id)] : 1));
+    if (new Set(marks).size > 1) return 'Random delivery needs equal marks for every pool question, so all students have the same total marks.';
+  }
+  return null;
+}
+
 function examRow(e) {
   return {
     ...e,
@@ -124,16 +141,42 @@ router.post('/', (req, res) => {
     negative_marking,
     adaptive,
     is_practice,
+    subject_name,
+    question_delivery,
   } = req.body;
 
-  if (subject_id && !requireSubjectAccess(req, res, subject_id)) return;
-  if (!title || !subject_id || !scheduled_date || !scheduled_time || !duration_minutes || !num_questions) {
-    return res.status(400).json({ error: 'title, subject_id, scheduled_date, scheduled_time, duration_minutes and num_questions are required.' });
+  // Subject may be typed by name (autocomplete): reuse existing subject
+  // case-insensitively, otherwise create it on save.
+  let resolvedSubjectId = subject_id;
+  if (!resolvedSubjectId && subject_name && String(subject_name).trim()) {
+    const name = sanitizeText(String(subject_name).trim());
+    const existing = db.prepare('SELECT id FROM subjects WHERE LOWER(name) = LOWER(?)').get(name);
+    if (existing) resolvedSubjectId = existing.id;
+    else {
+      // A faculty member restricted to assigned subjects cannot invent a
+      // new subject outside their assignment; admin/unrestricted can.
+      if (assignedSubjectIds(req.admin) !== null) {
+        return res.status(403).json({ error: 'This subject is not assigned to you. Ask the admin to assign it.' });
+      }
+      resolvedSubjectId = db.prepare('INSERT INTO subjects (name) VALUES (?)').run(name).lastInsertRowid;
+      logActivity('admin', 'SUBJECT_CREATED', `${name} (ID ${resolvedSubjectId}) via exam creation`, req.ip);
+    }
   }
-  if (!Number.isInteger(Number(duration_minutes)) || Number(duration_minutes) < 1) {
+  if (resolvedSubjectId && !requireSubjectAccess(req, res, resolvedSubjectId)) return;
+  // Date/time of conduct are not teacher inputs: default to today/now here and
+  // stamp the real conduct date/time when Start Exam is pressed.
+  const now = new Date();
+  const conductDate = scheduled_date || now.toISOString().slice(0, 10);
+  const conductTime = scheduled_time || now.toTimeString().slice(0, 5);
+  const duration = duration_minutes || 60;
+  const numQuestions = num_questions || (Array.isArray(question_ids) && question_ids.length) || 20;
+  if (!title || !resolvedSubjectId) {
+    return res.status(400).json({ error: 'title and subject (subject_id or subject_name) are required.' });
+  }
+  if (!Number.isInteger(Number(duration)) || Number(duration_minutes) < 1) {
     return res.status(400).json({ error: 'duration_minutes must be a positive integer.' });
   }
-  if (!Number.isInteger(Number(num_questions)) || Number(num_questions) < 1) {
+  if (!Number.isInteger(Number(numQuestions)) || Number(num_questions) < 1) {
     return res.status(400).json({ error: 'num_questions must be a positive integer.' });
   }
   if (pass_mark_percent !== undefined && pass_mark_percent !== null) {
@@ -155,8 +198,10 @@ router.post('/', (req, res) => {
     }
   }
 
+  const deliveryErr = validateDelivery({ question_delivery, adaptive, numQuestions: Number(numQuestions), questionIds: question_ids, marksById });
+  if (deliveryErr) return res.status(400).json({ error: deliveryErr });
   if (Array.isArray(question_ids) && question_ids.length > 0) {
-    const qErr = validateQuestionPool(question_ids, subject_id, class_id);
+    const qErr = validateQuestionPool(question_ids, resolvedSubjectId, class_id);
     if (qErr) return res.status(400).json({ error: qErr });
   }
 
@@ -165,19 +210,19 @@ router.post('/', (req, res) => {
       .prepare(
         `INSERT INTO exams (title, subject_id, class_id, session_id, scheduled_date, scheduled_time, duration_minutes,
           num_questions, pass_mark_percent, shuffle_questions, shuffle_options, instructions, results_visibility,
-          description, negative_marking, adaptive, is_practice)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          description, negative_marking, adaptive, is_practice, question_delivery)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         sanitizeText(title),
-        subject_id,
+        resolvedSubjectId,
         class_id || null,
         session_id || null,
-        scheduled_date,
-        scheduled_time,
-        duration_minutes,
-        num_questions,
-        pass_mark_percent ?? 50,
+        conductDate,
+        conductTime,
+        duration,
+        numQuestions,
+        pass_mark_percent ?? 40,
         shuffle_questions === false ? 0 : 1,
         shuffle_options === false ? 0 : 1,
         sanitizeText(instructions) || null,
@@ -185,7 +230,8 @@ router.post('/', (req, res) => {
         sanitizeText(description) || null,
         negative_marking ? 1 : 0,
         adaptive ? 1 : 0,
-        is_practice ? 1 : 0
+        is_practice ? 1 : 0,
+        question_delivery === 'random' ? 'random' : 'same'
       );
 
     const examId = result.lastInsertRowid;
@@ -194,7 +240,7 @@ router.post('/', (req, res) => {
     if (!pool || pool.length === 0) {
       // Auto-pick questions matching subject (and class if given)
       let query = 'SELECT id FROM questions WHERE subject_id = ?';
-      const params = [subject_id];
+      const params = [resolvedSubjectId];
       if (class_id) {
         query += ' AND (class_id = ? OR class_id IS NULL)';
         params.push(class_id);
@@ -219,7 +265,7 @@ router.post('/', (req, res) => {
     return res.status(500).json({ error: 'Failed to create exam.' });
   }
   logActivity('admin', 'EXAM_CREATED', `${title} (ID ${examId})`, req.ip);
-  res.status(201).json({ id: examId, message: 'Exam created successfully.' });
+  res.status(201).json({ id: examId, subject_id: resolvedSubjectId, message: 'Exam created successfully.' });
 });
 
 router.put('/:id', (req, res) => {
@@ -234,11 +280,17 @@ router.put('/:id', (req, res) => {
   }
 
   const merged = { ...existing, ...req.body };
+  const deliveryErr = validateDelivery({
+    question_delivery: merged.question_delivery, adaptive: merged.adaptive,
+    numQuestions: Number(merged.num_questions), questionIds: req.body.question_ids,
+    marksById: req.body.question_marks || {},
+  });
+  if (deliveryErr) return res.status(400).json({ error: deliveryErr });
   const resultsVisibility = ['manual','immediate'].includes(req.body.results_visibility) ? req.body.results_visibility : (merged.results_visibility || 'manual');
   db.prepare(
     `UPDATE exams SET title=?, subject_id=?, class_id=?, session_id=?, scheduled_date=?, scheduled_time=?,
      duration_minutes=?, num_questions=?, pass_mark_percent=?, shuffle_questions=?, shuffle_options=?, instructions=?,
-     results_visibility=?, description=?, negative_marking=?, adaptive=?, is_practice=?, updated_at=datetime('now') WHERE id=?`
+     results_visibility=?, description=?, negative_marking=?, adaptive=?, is_practice=?, question_delivery=?, updated_at=datetime('now') WHERE id=?`
   ).run(
     sanitizeText(merged.title),
     merged.subject_id,
@@ -257,6 +309,7 @@ router.put('/:id', (req, res) => {
     merged.negative_marking ? 1 : 0,
     merged.adaptive ? 1 : 0,
     merged.is_practice ? 1 : 0,
+    merged.question_delivery === 'random' ? 'random' : 'same',
     req.params.id
   );
 
@@ -583,7 +636,7 @@ router.post('/:id/start-exam', (req, res) => {
   if (exam.flow_state === 'live') return res.json({ message: 'Exam already started.', flow_state: 'live' });
   if (exam.flow_state !== 'kiosk_lobby') return res.status(409).json({ error: 'Start Kiosk first so students are in the lobby, then Start Exam.' });
   db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now'), flow_state = 'live' WHERE id = ?`).run(exam.id);
+    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now'), scheduled_date = date('now','localtime'), scheduled_time = strftime('%H:%M','now','localtime'), flow_state = 'live' WHERE id = ?`).run(exam.id);
     ensureSnapshot(exam.id);
   })();
   try { const io = req.app.get('io'); if (io) io.to('students').emit('exam:released', { examId: exam.id, title: exam.title }); } catch (e) {}
@@ -591,13 +644,16 @@ router.post('/:id/start-exam', (req, res) => {
   res.json({ message: 'Exam started. Students can begin now.', flow_state: 'live' });
 });
 
-// End Exam: finalize answers, success state on kiosks, then close kiosks
-// back to waiting. Results/certificates remain available to faculty.
-router.post('/:id/end-exam', (req, res) => {
+// End Exam: finalize answers, auto-generate certificates for eligible
+// (submitted + passed, non-practice) attempts, success state on kiosks,
+// then close kiosks back to waiting. Idempotent: ending an already-ended
+// exam re-runs certificate generation, which skips already-issued certs
+// and fills any missing ones (e.g. exams ended before auto-generation).
+router.post('/:id/end-exam', async (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
-  if (exam.flow_state === 'ended') return res.json({ message: 'Exam already ended.', flow_state: 'ended' });
-  if (!['live', 'kiosk_lobby'].includes(exam.flow_state)) return res.status(409).json({ error: 'Exam is not running.' });
+  if (!['live', 'kiosk_lobby', 'ended'].includes(exam.flow_state)) return res.status(409).json({ error: 'Exam is not running.' });
+  const alreadyEnded = exam.flow_state === 'ended';
   const { finalizeAttempt } = require('../utils/finalizeAttempt');
   const attempts = db.prepare(`SELECT id FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).all(exam.id);
   let finalized = 0;
@@ -607,6 +663,15 @@ router.post('/:id/end-exam', (req, res) => {
     db.prepare(`UPDATE exams SET is_released = 0, flow_state = 'ended' WHERE id = ?`).run(exam.id);
     db.prepare(`UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now') WHERE exam_id = ? AND status IN ('pending','active')`).run(exam.id);
   })();
+  // Auto-certificates: never block ending the exam if issuance fails;
+  // faculty can use Certificates -> Generate Missing as the fallback.
+  let certificates = { generated: [], skipped: [], failed: [] };
+  try {
+    certificates = await require('./certificates').generateCertificatesForExam(exam.id, req.admin.id);
+  } catch (e) {
+    console.error('Auto certificate generation failed:', e);
+    certificates.failed.push({ student: null, reason: e.message });
+  }
   try {
     const io = req.app.get('io');
     io?.to('students').emit('exam:ended', { examId: exam.id, title: exam.title });
@@ -615,8 +680,19 @@ router.post('/:id/end-exam', (req, res) => {
       if (io) io.to(`device:${sess.device_id}`).emit('kiosk:stop', { commandId: cmd.lastInsertRowid, examId: exam.id });
     }
   } catch (e) { console.error('Kiosk close on end-exam failed:', e); }
-  logActivity('admin', 'EXAM_ENDED', `${exam.title} (ID ${exam.id}) finalized=${finalized}`, req.ip);
-  res.json({ message: 'Exam ended. Kiosks closed; results and certificates are ready.', flow_state: 'ended', finalizedCount: finalized });
+  logActivity('admin', 'EXAM_ENDED', `${exam.title} (ID ${exam.id}) finalized=${finalized} certificates=${certificates.generated.length}`, req.ip);
+  const certNote = exam.is_practice
+    ? 'Practice exam — no certificates.'
+    : `Certificates: ${certificates.generated.length} generated, ${certificates.skipped.length} already issued.`;
+  res.json({
+    message: `${alreadyEnded ? 'Exam already ended.' : 'Exam ended. Kiosks closed;'} Results are ready. ${certNote}`,
+    flow_state: 'ended', finalizedCount: finalized,
+    certificates: {
+      generated: certificates.generated.length,
+      skipped: certificates.skipped.length,
+      failed: certificates.failed,
+    },
+  });
 });
 
 // Publish results for an exam (makes scores visible to students when manual mode)

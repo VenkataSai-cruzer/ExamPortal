@@ -9,8 +9,8 @@ import { useToast } from '../../context/ToastContext';
 import ExamCreationWizard from './ExamCreationWizard';
 
 const emptyForm = {
-  title: '', subject_id: '', class_id: '', scheduled_date: '', scheduled_time: '',
-  duration_minutes: 60, num_questions: 20, pass_mark_percent: 50,
+  title: '', subject_id: '', class_id: '',
+  duration_minutes: 60, num_questions: 20, pass_mark_percent: 40,
   shuffle_questions: true, shuffle_options: true, instructions: '',
   results_visibility: 'manual',
 };
@@ -61,8 +61,6 @@ export default function Exams() {
       title: exam.title,
       subject_id: String(exam.subject_id),
       class_id: exam.class_id ? String(exam.class_id) : '',
-      scheduled_date: exam.scheduled_date,
-      scheduled_time: exam.scheduled_time,
       duration_minutes: exam.duration_minutes,
       num_questions: exam.num_questions,
       pass_mark_percent: exam.pass_mark_percent,
@@ -186,9 +184,8 @@ export default function Exams() {
                 </div>
                 <div className="text-sm text-gray-500 mt-1 flex flex-wrap gap-x-3 gap-y-1">
                   <span>{exam.subject_name}{exam.class_name ? ` · ${exam.class_name}` : ''}</span>
-                  <span>{exam.scheduled_date} at {exam.scheduled_time}</span>
                   <span>{exam.duration_minutes} min</span>
-                  <span>{exam.num_questions} questions ({exam.pool_size} in pool)</span>
+                  <span>{exam.question_delivery === 'random' ? `Random ${exam.num_questions} per student (${exam.pool_size} pool)` : `${exam.num_questions} questions, same for all`}</span>
                   <span>Pass mark {exam.pass_mark_percent}%</span>
                   <span>{exam.attempt_count} attempt{exam.attempt_count !== 1 ? 's' : ''}</span>
                 </div>
@@ -247,16 +244,6 @@ export default function Exams() {
                 <option value="">All classes</option>
                 {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
               </select>
-            </div>
-          </div>
-          <div className="form-row">
-            <div>
-              <label className="label">Date</label>
-              <input type="date" className="input" value={form.scheduled_date} onChange={(e) => setForm({ ...form, scheduled_date: e.target.value })} required />
-            </div>
-            <div>
-              <label className="label">Time</label>
-              <input type="time" className="input" value={form.scheduled_time} onChange={(e) => setForm({ ...form, scheduled_time: e.target.value })} required />
             </div>
           </div>
           <div className="form-row-3">

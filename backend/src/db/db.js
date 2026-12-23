@@ -111,6 +111,7 @@ addColumnIfMissing('admin', 'active', 'INTEGER NOT NULL DEFAULT 1');
 // -> Live -> Ended. Backfill from legacy flags once; do NOT auto-release
 // published exams on startup, or the kiosk-lobby state would be destroyed.
 addColumnIfMissing('exams', 'flow_state', "TEXT NOT NULL DEFAULT 'draft'");
+addColumnIfMissing('exams', 'question_delivery', "TEXT NOT NULL DEFAULT 'same'");
 addColumnIfMissing('kiosk_devices', 'system_number', 'TEXT');
 addColumnIfMissing('kiosk_devices', 'lab_row', 'INTEGER');
 addColumnIfMissing('kiosk_devices', 'lab_seat', 'INTEGER');

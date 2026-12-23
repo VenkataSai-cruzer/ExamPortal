@@ -35,7 +35,7 @@ export default function SetupWizard() {
     <div className="card p-6 border-2 border-brand-100">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold text-slate-900">Set up ExamPortal</h2>
+          <h2 className="font-semibold text-slate-900">Set up Proctify</h2>
           <p className="text-sm text-slate-500 mt-1">Four quick steps to your first exam. You can skip and do this later in Settings.</p>
         </div>
         <button className="btn-ghost text-xs" onClick={skip}>Skip setup</button>

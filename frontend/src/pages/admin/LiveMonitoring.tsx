@@ -266,7 +266,7 @@ export default function LiveMonitoring() {
     <div className="page-section">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="page-title">Live Monitoring</h1>
+          <h1 className="page-title">Live Monitor</h1>
           <p className="page-subtitle">Seated students, system health, progress and flags. If a PC gets stuck, move the student to a spare system — answers and time are preserved.</p>
         </div>
         <div className="flex gap-2 items-center">

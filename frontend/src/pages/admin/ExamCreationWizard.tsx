@@ -31,14 +31,17 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const [step, setStep] = useState(1);
   const [title, setTitle] = useState('');
   const [subject_id, setSubject_id] = useState('');
+  const [subject_name, setSubject_name] = useState('');
+  const [question_delivery, setQuestion_delivery] = useState<'same' | 'random'>('same');
+  const [questions_per_student, setQuestions_per_student] = useState(20);
   const [class_id, setClass_id] = useState('');
   const [description, setDescription] = useState('');
   const [duration_minutes, setDuration_minutes] = useState(60);
-  const [pass_mark_percent, setPass_mark_percent] = useState(50);
+  const [pass_mark_percent, setPass_mark_percent] = useState(40);
   const [negative_marking, setNegative_marking] = useState(false);
   const [instructions, setInstructions] = useState('');
-  const [scheduled_date, setScheduled_date] = useState('');
-  const [scheduled_time, setScheduled_time] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [autoPickCount, setAutoPickCount] = useState(20);
   const [shuffle_questions, setShuffle_questions] = useState(true);
   const [shuffle_options, setShuffle_options] = useState(true);
   const [adaptive, setAdaptive] = useState(false);
@@ -54,6 +57,8 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const [saving, setSaving] = useState(false);
   const [createdExamId, setCreatedExamId] = useState<number | null>(null);
   const [importingQuestions, setImportingQuestions] = useState(false);
+  const [questionSearch, setQuestionSearch] = useState('');
+  const [questionTotal, setQuestionTotal] = useState(0);
 
   async function importQuestionsCSV(file: File) {
     setImportingQuestions(true);
@@ -72,8 +77,8 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       showToast(`${created} question${created !== 1 ? 's' : ''} imported.`);
       if (errors?.length) showToast(`${errors.length} row(s) skipped — check format.`, 'error');
       // Reload questions
-      const qRes = await api.get('/questions?pageSize=200');
-      setAllQuestions(qRes.data.questions || []);
+      const qRes = await api.get('/questions?pageSize=1000');
+      setAllQuestions(qRes.data.questions || []); setQuestionTotal(qRes.data.total || (qRes.data.questions || []).length);
     } catch (e) {
       setError(apiErrorMessage(e));
     } finally {
@@ -84,9 +89,13 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   useEffect(() => {
     if (!open) return;
     setStep(1);
-    setTitle(''); setSubject_id(''); setClass_id(''); setDescription('');
-    setDuration_minutes(60); setPass_mark_percent(50); setNegative_marking(false);
-    setInstructions(''); setScheduled_date(''); setScheduled_time('');
+    setTitle(''); setDescription('');
+    // Remember last subject/class so repeat exams are one click.
+    setSubject_id(localStorage.getItem('proctify-last-subject') || ''); setSubject_name(localStorage.getItem('proctify-last-subject-name') || '');
+    setQuestion_delivery('same'); setQuestions_per_student(20);
+    setClass_id(localStorage.getItem('proctify-last-class') || '');
+    setDuration_minutes(60); setPass_mark_percent(40); setNegative_marking(false);
+    setInstructions(''); setShowAdvanced(false); setAutoPickCount(20);
     setShuffle_questions(true); setShuffle_options(true);
     setSelected([]); setAllQuestions([]); setShowNewQuestion(false); setError('');
     setCreatedExamId(null);
@@ -99,17 +108,21 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       const [subjRes, classRes, qRes] = await Promise.all([
         api.get('/meta/subjects'),
         api.get('/meta/classes'),
-        api.get('/questions?pageSize=200'),
+        api.get('/questions?pageSize=1000'),
       ]);
       setSubjects(subjRes.data.subjects || []);
+      setSubject_name((prev) => prev || (subjRes.data.subjects || []).find((x: Subject) => String(x.id) === localStorage.getItem('proctify-last-subject'))?.name || '');
       setClasses(classRes.data.classes || []);
       setAllQuestions(qRes.data.questions || []);
     } catch (e) { /* handled on use */ }
   }
 
   const availableQuestions = allQuestions.filter((q) => {
-    if (subject_id && q.subject_id !== Number(subject_id)) return false;
+    const matched = subjects.find((x) => x.name.toLowerCase() === subject_name.trim().toLowerCase());
+    if (matched && q.subject_id !== matched.id) return false;
+    if (!matched && subject_name.trim()) return false;
     if (class_id && q.class_id && Number(q.class_id) !== Number(class_id)) return false;
+    if (questionSearch && !q.question_text.toLowerCase().includes(questionSearch.toLowerCase())) return false;
     return true;
   });
 
@@ -130,19 +143,30 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     setSelected((prev) => prev.filter((s) => s.id !== qid));
   }
 
+  function suggestTitle(subjId: string, clsId: string) {
+    if (title.trim()) return;
+    const subj = subject_name.trim() || subjects.find((x) => x.id === Number(subjId))?.name;
+    const cls = classes.find((x) => x.id === Number(clsId))?.name;
+    if (subj) setTitle(cls ? `${subj} — ${cls}` : subj);
+  }
+
   function validateStep(): string {
     if (step === 1) {
-      if (!title.trim()) return 'Examination name is required.';
-      if (!subject_id) return 'Subject is required.';
+      if (!class_id) return 'Choose the class/section first (students are already set up per class).';
+      if (!subject_name.trim()) return 'Type the subject name.';
     }
-    if (step === 2) {
-      if (!scheduled_date) return 'Scheduling date is required.';
-      if (!scheduled_time) return 'Scheduling time is required.';
+    if (step === 1) {
       if (!Number(duration_minutes) || Number(duration_minutes) < 1) return 'Duration must be at least 1 minute.';
       if (Number(pass_mark_percent) < 0 || Number(pass_mark_percent) > 100) return 'Passing marks must be between 0 and 100.';
     }
-    if (step === 3) {
+    if (step === 2) {
       if (selected.length < 1) return 'Select at least one question.';
+      if (question_delivery === 'random') {
+        if (questions_per_student < 1) return 'Questions per student must be at least 1.';
+        if (questions_per_student > selected.length) return `Questions per student (${questions_per_student}) cannot exceed selected pool (${selected.length}).`;
+        if (new Set(selected.map((x) => x.marks)).size > 1) return 'Random delivery needs equal marks for every pool question (same total for all students).';
+        if (adaptive) return 'Random delivery cannot combine with Adaptive difficulty.';
+      }
       for (const s of selected) {
         if (!Number.isInteger(Number(s.marks)) || Number(s.marks) < 0) return 'Each question mark must be a non-negative integer.';
       }
@@ -152,7 +176,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
 
   async function createQuestion() {
     const b = newQuestion;
-    if (!b.question_text.trim() || !b.subject_id) {
+    if (!b.question_text.trim() || (!b.subject_id && !subject_name.trim())) {
       setError('Question text and subject are required.');
       return;
     }
@@ -162,8 +186,20 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     }
     setError('');
     try {
+      let sid = Number(b.subject_id);
+      if (!sid && subject_name.trim()) {
+        const matched = subjects.find((x) => x.name.toLowerCase() === subject_name.trim().toLowerCase());
+        if (matched) sid = matched.id;
+        else {
+          const created = await api.post('/meta/subjects', { name: subject_name.trim() });
+          sid = Number(created.data.id);
+          setSubjects((prev) => [...prev, { id: sid, name: subject_name.trim() } as Subject]);
+          setSubject_id(String(sid));
+        }
+      }
+      if (!sid) { setError('Type the subject name first.'); return; }
       const res = await api.post('/questions', {
-        subject_id: Number(b.subject_id),
+        subject_id: sid,
         question_text: b.question_text,
         option_a: b.option_a, option_b: b.option_b, option_c: b.option_c, option_d: b.option_d,
         correct_option: b.correct_option, difficulty: b.difficulty,
@@ -178,7 +214,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         id: createdId, question_text: b.question_text,
         option_a: b.option_a, option_b: b.option_b, option_c: b.option_c, option_d: b.option_d,
         correct_option: b.correct_option, difficulty: b.difficulty,
-        subject_id: Number(b.subject_id), subject_name: '', class_id: null, class_name: null,
+        subject_id: sid, subject_name: subject_name.trim(), class_id: null, class_name: null,
       }]);
       showToast('Question created.');
     } catch (e) {
@@ -193,13 +229,13 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     setError('');
     try {
       const payload: Record<string, unknown> = {
-        title: title.trim(),
-        subject_id: Number(subject_id),
+        title: title.trim() || `${subject_name.trim()} — ${classes.find((c) => c.id === Number(class_id))?.name || ''}`.trim(),
+        subject_id: subjects.find((x) => x.name.toLowerCase() === subject_name.trim().toLowerCase())?.id || undefined,
+        subject_name: subject_name.trim(),
+        question_delivery,
         class_id: class_id ? Number(class_id) : null,
-        scheduled_date,
-        scheduled_time,
         duration_minutes: Number(duration_minutes),
-        num_questions: selected.length,
+        num_questions: question_delivery === 'random' ? Number(questions_per_student) : selected.length,
         pass_mark_percent: Number(pass_mark_percent),
         shuffle_questions,
         shuffle_options,
@@ -211,6 +247,9 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         question_ids: selected.map((s) => s.id),
         question_marks: selected.reduce<Record<string, number>>((acc, s) => { acc[String(s.id)] = s.marks; return acc; }, {}),
       };
+      localStorage.setItem('proctify-last-subject', subject_id);
+      localStorage.setItem('proctify-last-subject-name', subject_name.trim());
+      localStorage.setItem('proctify-last-class', class_id);
       const res = await api.post('/exams', payload);
       const id = res.data.id;
       setCreatedExamId(id);
@@ -227,17 +266,25 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   if (!open) return null;
 
   return (
-    <div className="card p-2 space-y-3">
+    <div className="card p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-gray-900">Create Exam - Wizard</h2>
-          <p className="text-sm text-gray-500">Basic details -&gt; configuration -&gt; questions -&gt; review.</p>
+          <h2 className="text-xl font-bold text-gray-900">Create Exam</h2>
+          <p className="text-sm text-gray-500">Details → Questions → Save draft. Date/time are recorded automatically when you Start Exam.</p>
         </div>
         <button className="btn-ghost btn-sm" onClick={onClose}>Close</button>
       </div>
 
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-600">
+        <span><strong className="text-gray-900">{title || 'Untitled exam'}</strong></span>
+        <span>{subject_name.trim() || 'No subject'}</span>
+        <span>{question_delivery === 'random' ? `Random ${questions_per_student} of ${selected.length} pool` : 'Same questions for all'}</span>
+        <span>{classes.find((c) => c.id === Number(class_id))?.name || 'All sections'}</span>
+        <span>{duration_minutes} min · pass {pass_mark_percent}%</span>
+        <span>{selected.length} questions · {totalMarks} marks</span>
+      </div>
       <ol className="flex flex-wrap gap-2">
-        {['Basic details', 'Configuration', 'Questions', 'Review'].map((label, i) => (
+        {['Details', 'Questions'].map((label, i) => (
           <li key={label} className={i + 1 === step ? 'badge-primary' : 'badge-neutral'}>
             {i + 1}. {label}
           </li>
@@ -250,111 +297,79 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       {step === 1 && (
         <div className="space-y-3">
           <div>
-            <label className="label">Examination name</label>
+            <label className="label">Examination name (optional — auto from subject + class)</label>
             <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. DSA Mid-1 — III CSE" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="label">Subject</label>
-              <select className="input" value={subject_id} onChange={(e) => setSubject_id(e.target.value)}>
-                <option value="">Select subject</option>
-                {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="label">Class/course (optional)</label>
-              <select className="input" value={class_id} onChange={(e) => setClass_id(e.target.value)}>
-                <option value="">All classes</option>
+              <label className="label">Class / Section</label>
+              <select className="input" value={class_id} onChange={(e) => { setClass_id(e.target.value); suggestTitle(subject_id, e.target.value); }}>
+                <option value="">Choose class</option>
                 {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {(c.student_count || c.question_count)
-                      ? ` — ${c.student_count ?? 0} students, ${c.question_count ?? 0} questions`
-                      : ''}
-                  </option>
+                  <option key={c.id} value={c.id}>{c.name} — {c.student_count ?? 0} students</option>
                 ))}
               </select>
-              {class_id && (() => {
-                const cls = classes.find(c => c.id === Number(class_id));
-                return cls ? (
-                  <p className="text-xs text-gray-500 mt-1">
-                    {cls.student_count ?? 0} students · {cls.question_count ?? 0} questions in question bank
-                  </p>
-                ) : null;
-              })()}
+              <p className="text-xs text-gray-500 mt-1">Students list is already set up per class (one-time setup).</p>
+            </div>
+            <div>
+              <label className="label">Subject name</label>
+              <input className="input" list="proctify-subjects" value={subject_name} placeholder="Type subject, e.g. Data Structures"
+                onChange={(e) => { setSubject_name(e.target.value); const m = subjects.find((x) => x.name.toLowerCase() === e.target.value.trim().toLowerCase()); setSubject_id(m ? String(m.id) : ''); }} />
+              <datalist id="proctify-subjects">{subjects.map((x) => <option key={x.id} value={x.name} />)}</datalist>
+              <p className="text-xs text-gray-500 mt-1">{subject_name.trim() && !subjects.some((x) => x.name.toLowerCase() === subject_name.trim().toLowerCase()) ? 'New subject — created on save.' : 'Pick existing or type a new subject.'}</p>
             </div>
           </div>
           <div>
-            <label className="label">Description</label>
-            <textarea className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Short description of the examination" />
+            <label className="label">Questions for students</label>
+            <div className="flex flex-wrap gap-4">
+              <label className="flex items-center gap-2 text-sm text-gray-700"><input type="radio" checked={question_delivery === 'same'} onChange={() => setQuestion_delivery('same')} /> Same questions for all students</label>
+              <label className="flex items-center gap-2 text-sm text-gray-700"><input type="radio" checked={question_delivery === 'random'} onChange={() => { setQuestion_delivery('random'); setAdaptive(false); }} /> Random questions per student</label>
+            </div>
+            {question_delivery === 'random' && (
+              <div className="mt-2 flex items-center gap-2 text-sm text-gray-600">
+                <span>Each student gets</span>
+                <input type="number" min={1} className="input w-20" value={questions_per_student} onChange={(e) => setQuestions_per_student(Number(e.target.value))} />
+                <span>random questions from the selected pool (next step). Equal marks per question.</span>
+              </div>
+            )}
           </div>
-          <div className="flex justify-between gap-3">
-            <button className="btn-ghost" onClick={onClose}>Cancel</button>
-            <button className="btn-primary" onClick={() => { const v = validateStep(); if (v) { setError(v); return; } setStep(2); }}>Next: Configuration</button>
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className="label">Duration (minutes)</label><input type="number" min={1} className="input" value={duration_minutes} onChange={(e) => setDuration_minutes(Number(e.target.value))} /></div>
+            <div><label className="label">Passing marks (%)</label><input type="number" min={0} max={100} className="input" value={pass_mark_percent} onChange={(e) => setPass_mark_percent(Number(e.target.value))} /></div>
+          </div>
+          <button type="button" className="btn-ghost btn-sm" onClick={() => setShowAdvanced((v) => !v)}>{showAdvanced ? 'Hide advanced settings' : 'Advanced settings'}</button>
+          {showAdvanced && (
+            <div className="space-y-3 rounded-lg border border-gray-200 p-3">
+              <div><label className="label">Description (optional)</label><textarea className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+              <div><label className="label">Instructions (optional)</label><textarea className="input" rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Rules students must follow" /></div>
+              <div className="flex flex-wrap gap-6">
+                <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={negative_marking} onChange={(e) => setNegative_marking(e.target.checked)} /> Negative marking</label>
+                <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={shuffle_questions} onChange={(e) => setShuffle_questions(e.target.checked)} /> Shuffle questions</label>
+                <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={shuffle_options} onChange={(e) => setShuffle_options(e.target.checked)} /> Shuffle options</label>
+                <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={adaptive} disabled={question_delivery === 'random'} onChange={(e) => setAdaptive(e.target.checked)} /> Adaptive difficulty{question_delivery === 'random' ? ' (not with Random)' : ''}</label>
+                <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={is_practice} onChange={(e) => setIs_practice(e.target.checked)} /> Practice exam (no certificates)</label>
+              </div>
+            </div>
+          )}
+          <div className="sticky bottom-0 flex justify-end gap-3 bg-white border-t border-gray-100 py-2">
+            <button className="btn-primary" onClick={() => { const v = validateStep(); if (v) { setError(v); return; } setStep(2); }}>Next: Questions</button>
           </div>
         </div>
       )}
 
-      {/* STEP 2: configuration */}
+      {/* STEP 2: questions */}
       {step === 2 && (
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Date</label>
-              <input type="date" className="input" value={scheduled_date} onChange={(e) => setScheduled_date(e.target.value)} />
-            </div>
-            <div>
-              <label className="label">Time</label>
-              <input type="time" className="input" value={scheduled_time} onChange={(e) => setScheduled_time(e.target.value)} />
-            </div>
-            <div>
-              <label className="label">Duration (minutes)</label>
-              <input type="number" min={1} className="input" value={duration_minutes} onChange={(e) => setDuration_minutes(Number(e.target.value))} />
-            </div>
-            <div>
-              <label className="label">Passing marks (%)</label>
-              <input type="number" min={0} max={100} className="input" value={pass_mark_percent} onChange={(e) => setPass_mark_percent(Number(e.target.value))} />
-            </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <div><label className="label">Auto-pick questions</label><input type="number" min={1} className="input w-24" value={autoPickCount} onChange={(e) => setAutoPickCount(Number(e.target.value))} /></div>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setSelected(availableQuestions.slice(0, Math.max(1, autoPickCount)).map((x) => ({ id: x.id, marks: 1 })))}>Auto-pick {Math.min(autoPickCount, availableQuestions.length)} of {availableQuestions.length}</button>
+            <span className="text-xs text-gray-400">or tick questions manually below</span>
           </div>
-          <label className="flex items-center gap-2 text-sm text-gray-700">
-            <input type="checkbox" checked={negative_marking} onChange={(e) => setNegative_marking(e.target.checked)} className="rounded border-gray-300" />
-            Enable negative marking
-          </label>
+          {questionTotal > allQuestions.length && <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Showing first {allQuestions.length} of {questionTotal} questions. Filter by subject/section to narrow the list.</p>}
+          <input className="input" placeholder="Search questions…" value={questionSearch} onChange={(e) => setQuestionSearch(e.target.value)} />
           <div>
-            <label className="label">Examination instructions</label>
-            <textarea className="input" rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Rules the students must follow" />
-          </div>
-          <div className="flex gap-6">
-            <label className="flex items-center gap-2 text-sm text-gray-700">
-              <input type="checkbox" checked={shuffle_questions} onChange={(e) => setShuffle_questions(e.target.checked)} className="rounded border-gray-300" />
-              Shuffle question order
-            </label>
-            <label className="flex items-center gap-2 text-sm text-gray-700">
-              <input type="checkbox" checked={shuffle_options} onChange={(e) => setShuffle_options(e.target.checked)} className="rounded border-gray-300" />
-              Shuffle answer options
-            </label>
-            <label className="flex items-center gap-2 text-sm text-gray-700">
-              <input type="checkbox" checked={adaptive} onChange={(e) => setAdaptive(e.target.checked)} className="rounded border-gray-300" />
-              Adaptive difficulty (starts easy, steps up/down; hard = 3 pts)
-            </label>
-            <label className="flex items-center gap-2 text-sm text-gray-700">
-              <input type="checkbox" checked={is_practice} onChange={(e) => setIs_practice(e.target.checked)} className="rounded border-gray-300" />
-              Practice / dry-run exam (no certificates)
-            </label>
-          </div>
-          <div className="flex justify-between gap-3">
-            <button className="btn-ghost" onClick={() => setStep(1)}>Back</button>
-            <button className="btn-primary" onClick={() => { const v = validateStep(); if (v) { setError(v); return; } setStep(3); }}>Next: Questions</button>
-          </div>
-        </div>
-      )}
-
-      {/* STEP 3: questions */}
-      {step === 3 && (
-        <div className="space-y-3">
-          <div>
-            <label className="label">Add existing questions from the question bank ({availableQuestions.length} available)</label>
-            <div className="max-h-72 overflow-auto border border-gray-200 rounded-lg">
+            <label className="label">{question_delivery === 'random' ? `Question pool (${availableQuestions.length} available, select at least ${questions_per_student})` : `Questions (${availableQuestions.length} available)`}</label>
+            <div className="max-h-56 overflow-auto border border-gray-200 rounded-lg">
               {availableQuestions.length === 0 && <div className="p-3 text-sm text-gray-400">No questions match this subject/class.</div>}
               {availableQuestions.map((q) => (
                 <label key={q.id} className="flex items-center gap-3 px-3 py-2 border-b border-gray-100 last:border-0 hover:bg-gray-50">
@@ -367,7 +382,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           </div>
           <div>
             <div className="flex gap-2 items-center">
-              <button className="btn-ghost btn-sm" onClick={() => setShowNewQuestion((v) => !v)}>
+              <button className="btn-ghost btn-sm" onClick={() => { setNewQuestion((q) => ({ ...q, subject_id: q.subject_id || subject_id })); setShowNewQuestion((v) => !v); }}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                 New question
               </button>
@@ -392,7 +407,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
             <div className="rounded-lg border border-gray-200 p-3 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="label">Subject</label>
+                  <label className="label">Subject (defaults to typed subject)</label>
                   <select className="input" value={newQuestion.subject_id} onChange={(e) => setNewQuestion({ ...newQuestion, subject_id: e.target.value })}>
                     <option value="">Select subject</option>
                     {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -434,6 +449,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           {selected.length > 0 && (
             <div className="space-y-2">
               <label className="label">Selected questions and marks ({selected.length} selected, total marks {totalMarks})</label>
+              <div className="max-h-44 overflow-auto border border-gray-100 rounded-lg px-2">
               {selected.map((s) => {
                 const q = allQuestions.find((x) => x.id === s.id);
                 return (
@@ -447,55 +463,23 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
-          <div className="flex justify-between gap-3">
-            <button className="btn-ghost" onClick={() => setStep(2)}>Back</button>
-            <button className="btn-primary" onClick={() => { const v = validateStep(); if (v) { setError(v); return; } setStep(4); }}>Next: Review</button>
-          </div>
-        </div>
-      )}
-
-      {/* STEP 4: review */}
-      {step === 4 && (
-        <div className="space-y-3">
-          <div>
-            <label className="label">Basic details</label>
-            <p className="text-sm text-gray-700">Name: {title} - Subject: {subjects.find((s) => s.id === Number(subject_id))?.name || subject_id} - Class: {class_id ? classes.find((c) => c.id === Number(class_id))?.name : 'All classes'}</p>
-            <p className="text-sm text-gray-700 mt-1">Description: {description || ' - '}</p>
-          </div>
-          <div>
-            <label className="label">Configuration</label>
-            <p className="text-sm text-gray-700">Duration: {duration_minutes} min - Passing marks: {pass_mark_percent}% - Negative marking: {negative_marking ? 'yes' : 'no'} - Schedule: {scheduled_date} {scheduled_time}</p>
-            <p className="text-sm text-gray-700 mt-1">Instructions: {instructions || ' - '}</p>
-          </div>
-          <div>
-            <label className="label">Questions ({selected.length}) and marks (total {totalMarks})</label>
-            <ul className="text-sm text-gray-700 space-y-1">
-              {selected.map((s) => (
-                <li key={s.id}>Q#{s.id} - mark {s.marks}</li>
-              ))}
-            </ul>
-          </div>
-          <div className="flex justify-between gap-3">
-            <button className="btn-ghost" onClick={() => setStep(3)}>Back</button>
+          <div className="sticky bottom-0 flex justify-between gap-3 bg-white border-t border-gray-100 py-2">
+            <button className="btn-ghost" onClick={() => setStep(1)}>Back</button>
             {createdExamId ? (
               <div className="flex gap-3">
                 <button className="btn-ghost" onClick={onClose}>Close</button>
-                {onSetupSeating && (
-                  <button className="btn-primary" onClick={() => { onSetupSeating(createdExamId); onClose(); }}>
-                    Set up seating
-                  </button>
-                )}
+                {onSetupSeating && <button className="btn-primary" onClick={() => { onSetupSeating(createdExamId); onClose(); }}>Set up seating</button>}
               </div>
             ) : (
-              <button className="btn-primary" disabled={saving} onClick={handleSubmit}>
-                {saving ? 'Saving…' : 'Save as draft'}
-              </button>
+              <button className="btn-primary" disabled={saving} onClick={handleSubmit}>{saving ? 'Saving…' : question_delivery === 'random' ? `Save draft (pool ${selected.length}, ${questions_per_student} per student)` : `Save draft (${selected.length} questions, ${totalMarks} marks)`}</button>
             )}
           </div>
         </div>
       )}
+
     </div>
   );
 }

@@ -4,14 +4,20 @@ import { io, Socket } from 'socket.io-client';
 import api, { apiErrorMessage, getStudentToken } from '../../api/client';
 import { AttemptSession, ExamResult } from '../../types';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import Modal from '../../components/Modal';
+import { useStudentAuth } from '../../context/StudentAuthContext';
 import { useToast } from '../../context/ToastContext';
 
-type AnswerState = Record<number, { selected: string | null; flagged: boolean }>;
+type AnswerState = Record<number, { selected: string | null; flagged: boolean; text: string }>;
 
 export default function ExamTaking() {
   const { examId } = useParams();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const { student } = useStudentAuth();
+  const studentName = student ? `${student.first_name} ${student.surname}`.trim() : '';
+  const identityLine = [studentName, student?.admission_number ? `Roll No. ${student.admission_number}` : '', student?.class_name || '']
+    .filter(Boolean).join(' · ');
 
   const [session, setSession] = useState<AttemptSession | null>(null);
   const [answers, setAnswers] = useState<AnswerState>({});
@@ -31,7 +37,16 @@ export default function ExamTaking() {
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [pendingCount, setPendingCount] = useState(0);
   const [adaptiveBusy, setAdaptiveBusy] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [timeAnnouncement, setTimeAnnouncement] = useState('');
+  const [paused, setPaused] = useState(false);
+  const [pauseReason, setPauseReason] = useState<string | null>(null);
+  const [markingPending, setMarkingPending] = useState(false);
+  const pausedRef = useRef(false);
+  const textSaveTimer = useRef<number | null>(null);
   const wasOfflineRef = useRef(false);
+  const announcedThresholdsRef = useRef<Set<number>>(new Set());
+  const successHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const socketRef = useRef<Socket | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -41,7 +56,7 @@ export default function ExamTaking() {
   const pendingStorageKey = session ? `cbt_pending_answers_${session.attemptId}` : '';
 
   const readPending = useCallback(() => {
-    if (!pendingStorageKey) return {} as Record<string, { selected: string | null; flagged: boolean; clientUpdatedAt: number }>;
+    if (!pendingStorageKey) return {} as Record<string, { selected: string | null; flagged: boolean; text?: string; clientUpdatedAt: number }>;
     try {
       return JSON.parse(localStorage.getItem(pendingStorageKey) || '{}');
     } catch {
@@ -56,15 +71,16 @@ export default function ExamTaking() {
   }, [pendingStorageKey]);
 
   const attemptSave = useCallback(
-    async (questionId: number, selected: string | null, flagged: boolean, clientUpdatedAt: number) => {
-      if (!session) return;
+    async (questionId: number, selected: string | null, flagged: boolean, clientUpdatedAt: number, text?: string) => {
+      if (!session || pausedRef.current) return;
       setSaveStatus('saving');
       try {
         await api.post(`/exam-session/attempt/${session.attemptId}/answer`, {
           questionId,
           selectedOption: selected,
+          ...(text !== undefined ? { textAnswer: text } : {}),
           isFlagged: flagged,
-          isSkipped: selected === null,
+          isSkipped: selected === null && !(text && text.trim()),
           clientUpdatedAt,
         });
         setIsOnline(true);
@@ -80,10 +96,21 @@ export default function ExamTaking() {
           if (!submittedRef.current) handleSubmitRef.current(true);
           return;
         }
+        if (err?.response?.data?.code === 'EXAM_PAUSED') {
+          // Teacher paused mid-save: keep the answer pending locally;
+          // it syncs after resume. This is not a connection failure.
+          pausedRef.current = true;
+          setPaused(true);
+          setPauseReason(err.response.data.pauseReason || null);
+          const pending = readPending();
+          pending[questionId] = { selected, flagged, text, clientUpdatedAt };
+          writePending(pending);
+          return;
+        }
         setIsOnline(false);
         setSaveStatus('failed');
         const pending = readPending();
-        pending[questionId] = { selected, flagged, clientUpdatedAt };
+        pending[questionId] = { selected, flagged, text, clientUpdatedAt };
         writePending(pending);
       }
     },
@@ -91,31 +118,34 @@ export default function ExamTaking() {
   );
 
   const queueSave = useCallback(
-    (questionId: number, selected: string | null, flagged: boolean) => {
+    (questionId: number, selected: string | null, flagged: boolean, text?: string) => {
       if (!session) return;
       const clientUpdatedAt = Date.now();
       const pending = readPending();
-      pending[questionId] = { selected, flagged, clientUpdatedAt };
+      pending[questionId] = { selected, flagged, text, clientUpdatedAt };
       writePending(pending);
-      attemptSave(questionId, selected, flagged, clientUpdatedAt);
+      attemptSave(questionId, selected, flagged, clientUpdatedAt, text);
     },
     [session, readPending, writePending, attemptSave]
   );
 
   // ---------------- Load / start attempt ----------------
   useEffect(() => {
+    setLoading(true);
+    setError('');
     api
       .post(`/exam-session/${examId}/start`)
       .then((res) => {
         setSession(res.data);
         const initial: AnswerState = {};
         res.data.questions.forEach((q: any) => {
-          initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged };
+          initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged, text: q.text_answer || '' };
         });
         try {
           const pending = JSON.parse(localStorage.getItem(`cbt_pending_answers_${res.data.attemptId}`) || '{}');
+          setPendingCount(Object.keys(pending).length);
           Object.entries(pending).forEach(([qid, p]: any) => {
-            initial[Number(qid)] = { selected: p.selected, flagged: p.flagged };
+            initial[Number(qid)] = { selected: p.selected, flagged: p.flagged, text: p.text || '' };
           });
         } catch {}
         setAnswers(initial);
@@ -123,8 +153,13 @@ export default function ExamTaking() {
           const firstUnlocked = res.data.questions.findIndex((q: any) => !q.locked);
           setCurrent(firstUnlocked === -1 ? res.data.questions.length - 1 : firstUnlocked);
         }
-        const secondsLeft = Math.max(0, Math.floor((new Date(res.data.expiresAt).getTime() - Date.now()) / 1000));
+        const secondsLeft = typeof res.data.remainingSeconds === 'number'
+          ? res.data.remainingSeconds
+          : Math.max(0, Math.floor((new Date(res.data.expiresAt).getTime() - Date.now()) / 1000));
         setRemainingSeconds(secondsLeft);
+        pausedRef.current = !!res.data.paused;
+        setPaused(!!res.data.paused);
+        setPauseReason(res.data.pauseReason || null);
       })
       .catch((err) => {
         const msg = apiErrorMessage(err);
@@ -136,7 +171,7 @@ export default function ExamTaking() {
       })
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [examId]);
+  }, [examId, loadAttempt]);
 
   // ---------------- Listen for exam release while waiting ----------------
   useEffect(() => {
@@ -153,7 +188,7 @@ export default function ExamTaking() {
           setSession(res.data);
           const initial: AnswerState = {};
           res.data.questions.forEach((q: any) => {
-            initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged };
+            initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged, text: q.text_answer || '' };
           });
           setAnswers(initial);
           const secondsLeft = Math.max(0, Math.floor((new Date(res.data.expiresAt).getTime() - Date.now()) / 1000));
@@ -189,6 +224,25 @@ export default function ExamTaking() {
       }
       showToast(`Your teacher added ${data?.minutes || ''} minute(s) to your exam time.`);
     });
+    socket.on('exam:paused', (data: any) => {
+      if (data && data.examId !== undefined && Number(data.examId) !== Number(examId)) return;
+      pausedRef.current = true;
+      setPaused(true);
+      setPauseReason(data?.reason || null);
+      setSubmitConfirmOpen(false);
+    });
+    socket.on('exam:resumed', (data: any) => {
+      if (data && data.examId !== undefined && Number(data.examId) !== Number(examId)) return;
+      pausedRef.current = false;
+      setPaused(false);
+      setPauseReason(null);
+      showToast('Exam resumed. Your remaining time was restored.');
+      // Refresh expiry (extended by the paused duration) + flush pending.
+      api.post(`/exam-session/${examId}/start`).then((res) => {
+        setSession(res.data);
+        if (typeof res.data.remainingSeconds === 'number') setRemainingSeconds(res.data.remainingSeconds);
+      }).catch(() => {});
+    });
     socket.on('exam:forceSubmitted', () => {
       showToast('Your exam was submitted by your teacher.');
       handleSubmitRef.current(true);
@@ -221,34 +275,35 @@ export default function ExamTaking() {
 
   // ---------------- Retry pending saves ----------------
   useEffect(() => {
-    if (!session || !isOnline) return;
+    if (!session || !isOnline || paused) return;
     const interval = setInterval(() => {
       const pending = readPending();
       Object.entries(pending).forEach(([qid, p]: any) => {
-        attemptSave(Number(qid), p.selected, p.flagged, p.clientUpdatedAt);
+        attemptSave(Number(qid), p.selected, p.flagged, p.clientUpdatedAt, p.text);
       });
     }, 5000);
     return () => clearInterval(interval);
-  }, [session, isOnline, readPending, attemptSave]);
+  }, [session, isOnline, paused, readPending, attemptSave]);
 
   // ---------------- Reconnect synchronization ----------------
   useEffect(() => {
     if (!session) return;
     if (isOnline && wasOfflineRef.current) {
       wasOfflineRef.current = false;
+      showToast('Connection restored. Syncing your answers…', 'info');
       (async () => {
         const pending = readPending();
         await Promise.all(
           Object.entries(pending).map(([qid, p]: any) =>
-            attemptSave(Number(qid), p.selected, p.flagged, p.clientUpdatedAt)
+            attemptSave(Number(qid), p.selected, p.flagged, p.clientUpdatedAt, p.text)
           )
         );
         try {
           const res = await api.post(`/exam-session/${examId}/start`);
           setSession(res.data);
-          const initial: Record<number, { selected: string | null; flagged: boolean }> = {};
+          const initial: AnswerState = {};
           res.data.questions.forEach((q: any) => {
-            initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged };
+            initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged, text: q.text_answer || '' };
           });
           setAnswers((prev) => ({ ...initial, ...prev }));
           const secondsLeft = Math.max(0, Math.floor((new Date(res.data.expiresAt).getTime() - Date.now()) / 1000));
@@ -264,7 +319,7 @@ export default function ExamTaking() {
 
   // ---------------- Timer ----------------
   useEffect(() => {
-    if (!session || result) return;
+    if (!session || result || paused) return;
     const interval = setInterval(() => {
       setRemainingSeconds((prev) => {
         if (prev <= 1) {
@@ -277,7 +332,40 @@ export default function ExamTaking() {
     }, 1000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, result]);
+  }, [session, result, paused]);
+
+  // Calm, one-time time warnings (instead of announcing every second).
+  useEffect(() => {
+    if (!session || result || resultHidden) return;
+    const thresholds: [number, string][] = [
+      [600, '10 minutes remaining.'],
+      [300, '5 minutes remaining. Please review any flagged questions.'],
+      [60, '1 minute remaining. Your exam will be submitted automatically when time ends.'],
+    ];
+    const crossed = thresholds.filter(([seconds]) => {
+      if (remainingSeconds > seconds + 30) announcedThresholdsRef.current.delete(seconds);
+      // Only warn if the exam actually started above this threshold,
+      // so a short exam does not open with a warning.
+      return remainingSeconds <= seconds && remainingSeconds > 0
+        && !announcedThresholdsRef.current.has(seconds)
+        && session.durationMinutes * 60 > seconds;
+    });
+    if (crossed.length > 0) {
+      crossed.forEach(([seconds]) => announcedThresholdsRef.current.add(seconds));
+      // If resuming late crosses several thresholds at once, say only the
+      // most urgent one instead of stacking toasts.
+      const [, message] = crossed[crossed.length - 1];
+      setTimeAnnouncement(message);
+      showToast(message, 'info');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remainingSeconds, session, result, resultHidden]);
+
+  // Move focus to the outcome heading so keyboard / screen-reader users
+  // land on the result instead of a vanished submit button.
+  useEffect(() => {
+    if (result || resultHidden) successHeadingRef.current?.focus();
+  }, [result, resultHidden]);
 
   // ---------------- Anti-cheat: disable copy/paste, warn on tab switch ----------------
   useEffect(() => {
@@ -315,6 +403,10 @@ export default function ExamTaking() {
     if (!session || result) return;
     const handler = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      // Never move the question behind an open dialog/warning, and let
+      // arrow keys keep their native meaning on focused controls.
+      if (submitConfirmOpen || tabWarning || teacherWarning) return;
+      if (e.target instanceof HTMLElement && e.target.closest('button, a, [role="dialog"], [role="alertdialog"]')) return;
       if (session.adaptive) return;
       if (e.key === 'ArrowRight' && current < questions.length - 1) setCurrent((c) => c + 1);
       if (e.key === 'ArrowLeft' && current > 0) setCurrent((c) => c - 1);
@@ -322,7 +414,7 @@ export default function ExamTaking() {
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, result, current]);
+  }, [session, result, current, submitConfirmOpen, tabWarning, teacherWarning]);
 
   // ---------------- Heartbeat (keeps connection tracked, detects server-side expiry) ----------------
   useEffect(() => {
@@ -335,6 +427,17 @@ export default function ExamTaking() {
           if (typeof res.data.remainingSeconds === 'number') {
             setRemainingSeconds(res.data.remainingSeconds);
           }
+          if (res.data.paused && !pausedRef.current) {
+            pausedRef.current = true;
+            setPaused(true);
+            setPauseReason(res.data.pauseReason || null);
+            setSubmitConfirmOpen(false);
+          } else if (!res.data.paused && pausedRef.current) {
+            pausedRef.current = false;
+            setPaused(false);
+            setPauseReason(null);
+            showToast('Exam resumed. Your remaining time was restored.');
+          }
           if (res.data.timeExpired && !submittedRef.current) {
             handleSubmit(true);
           }
@@ -342,20 +445,31 @@ export default function ExamTaking() {
         .catch(() => {
           setIsOnline(false);
         });
-    }, 20000);
+    }, paused ? 5000 : 20000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, result]);
+  }, [session, result, paused]);
 
-  const selectOption = (questionId: number, optionKey: string) => {
+  const selectOption = (questionId: number, optionKey: string | null) => {
+    if (pausedRef.current) return;
     setAnswers((prev) => ({ ...prev, [questionId]: { ...prev[questionId], selected: optionKey } }));
     queueSave(questionId, optionKey, answers[questionId]?.flagged || false);
   };
 
+  // Descriptive answer: update locally at once, autosave debounced.
+  const changeText = (questionId: number, text: string) => {
+    if (pausedRef.current) return;
+    setAnswers((prev) => ({ ...prev, [questionId]: { ...prev[questionId], selected: null, text } }));
+    if (textSaveTimer.current) window.clearTimeout(textSaveTimer.current);
+    const flagged = answers[questionId]?.flagged || false;
+    textSaveTimer.current = window.setTimeout(() => queueSave(questionId, null, flagged, text), 800);
+  };
+
   const toggleFlag = (questionId: number) => {
+    if (pausedRef.current) return;
     setAnswers((prev) => {
       const next = { ...prev, [questionId]: { ...prev[questionId], flagged: !prev[questionId]?.flagged } };
-      queueSave(questionId, next[questionId].selected, next[questionId].flagged);
+      queueSave(questionId, next[questionId].selected, next[questionId].flagged, next[questionId].text);
       return next;
     });
   };
@@ -387,7 +501,7 @@ export default function ExamTaking() {
       if (data.complete) {
         setSubmitConfirmOpen(true);
       } else if (data.nextQuestion) {
-        setAnswers((prev) => ({ ...prev, [data.nextQuestion.id]: { selected: null, flagged: false } }));
+        setAnswers((prev) => ({ ...prev, [data.nextQuestion.id]: { selected: null, flagged: false, text: '' } }));
         setCurrent(session.questions.length);
       }
     } catch (err: any) {
@@ -398,13 +512,14 @@ export default function ExamTaking() {
   };
 
   const handleSubmit = async (auto = false) => {
-    if (!session || submittedRef.current) return;
+    if (!session || submittedRef.current || pausedRef.current) return;
     submittedRef.current = true;
     setSubmitting(true);
     try {
       const res = await api.post(`/exam-session/attempt/${session.attemptId}/submit`, { auto });
       try { localStorage.removeItem(`cbt_pending_answers_${session.attemptId}`); } catch {}
       if (res.data.resultAvailable === false) {
+        setMarkingPending(!!res.data.markingPending);
         setResultHidden(true);
       } else {
         setResult(res.data);
@@ -422,7 +537,15 @@ export default function ExamTaking() {
 
   // ---------------- Render states ----------------
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center text-gray-400">Loading exam…</div>;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4" role="status" aria-live="polite">
+        <div className="text-center">
+          <div aria-hidden="true" className="w-10 h-10 border-4 border-indigo-600/25 border-t-indigo-600 rounded-full animate-spin mx-auto mb-4" />
+          <p className="text-gray-600 text-sm font-medium">Loading your exam…</p>
+          {identityLine && <p className="text-gray-500 text-xs mt-1">{identityLine}</p>}
+        </div>
+      </div>
+    );
   }
 
   if (waitingForRelease) {
@@ -432,10 +555,11 @@ export default function ExamTaking() {
           <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4">
             <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
           </div>
-          <h1 className="text-xl font-bold text-gray-900">Waiting for Teacher</h1>
-          <p className="text-gray-500 text-sm mt-2">Your teacher has not started this exam yet. Please wait on this screen.</p>
-          <p className="text-gray-400 text-xs mt-4">This page will update automatically when the exam starts.</p>
-          <button className="btn-ghost w-full mt-6" onClick={() => navigate('/student/dashboard')}>Back to Dashboard</button>
+          <h1 className="text-xl font-bold text-gray-900">Waiting for your teacher to start</h1>
+          {identityLine && <p className="text-gray-700 text-sm font-medium mt-2">{identityLine}</p>}
+          <p className="text-gray-600 text-sm mt-2">Please check the name and roll number above are yours, then wait on this screen. There is nothing you need to do yet.</p>
+          <p className="text-gray-500 text-xs mt-4" role="status" aria-live="polite">This page will open your exam automatically when your teacher starts it.</p>
+          <button className="btn-ghost w-full mt-6 min-h-[44px]" onClick={() => navigate('/student/dashboard')}>Back to my exams</button>
         </div>
       </div>
     );
@@ -443,10 +567,13 @@ export default function ExamTaking() {
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center px-4">
-        <div className="card p-8 max-w-sm text-center">
-          <p className="text-red-600 font-medium mb-4">{error}</p>
-          <button className="btn-primary" onClick={() => navigate('/student/dashboard')}>Back to Dashboard</button>
+      <div className="min-h-screen flex items-center justify-center px-4 bg-gray-50">
+        <div className="card p-8 max-w-sm w-full text-center" role="alert">
+          <h1 className="text-lg font-bold text-gray-900 mb-2">We could not open this exam</h1>
+          <p className="text-red-700 text-sm font-medium mb-2">{error}</p>
+          <p className="text-gray-600 text-sm mb-5">Your answers so far are safe. Try again, and if this keeps happening, raise your hand and tell your teacher.</p>
+          <button className="btn-primary w-full min-h-[44px]" onClick={() => setLoadAttempt((n) => n + 1)}>Try again</button>
+          <button className="btn-ghost w-full mt-2 min-h-[44px]" onClick={() => navigate('/student/dashboard')}>Back to my exams</button>
         </div>
       </div>
     );
@@ -456,10 +583,14 @@ export default function ExamTaking() {
     return (
       <div className="min-h-screen flex items-center justify-center px-4 bg-gray-50">
         <div className="card p-8 max-w-md w-full text-center animate-fade-in">
-          <h1 className="text-xl font-bold text-gray-900">Successfully Completed</h1>
-          <p className="text-gray-500 text-sm mt-2">{session?.examTitle}</p>
-          <p className="text-gray-600 text-sm mt-4">Your answers have been recorded successfully. Results will be available after publication by your administrator.</p>
-          <button className="btn-primary w-full mt-6" onClick={() => navigate('/student/dashboard')}>Back to Dashboard</button>
+          <div className="w-16 h-16 rounded-full mx-auto flex items-center justify-center mb-4 bg-emerald-100">
+            <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#047857" strokeWidth="2.5"><path d="M20 6 9 17l-5-5" /></svg>
+          </div>
+          <h1 ref={successHeadingRef} tabIndex={-1} className="text-xl font-bold text-gray-900 outline-none">Exam submitted</h1>
+          <p className="text-gray-600 text-sm mt-1">{session?.examTitle}</p>
+          {identityLine && <p className="text-gray-500 text-xs mt-1">{identityLine}</p>}
+          <p className="text-gray-600 text-sm mt-4">{markingPending ? 'Your answers have been recorded. Descriptive answers are waiting for teacher marking — your final result will be available after marking is complete.' : 'Your answers have been recorded. Your result will appear here after your teacher publishes it — you do not need to do anything else.'}</p>
+          <button className="btn-primary w-full mt-6 min-h-[44px]" onClick={() => navigate('/student/dashboard')}>Back to my exams</button>
         </div>
       </div>
     );
@@ -476,34 +607,44 @@ export default function ExamTaking() {
               <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12" /></svg>
             )}
           </div>
-          <h1 className="text-xl font-bold text-gray-900">Successfully Completed</h1>
-          <p className="text-gray-500 text-sm mt-1">{session?.examTitle}</p>
+          <h1 ref={successHeadingRef} tabIndex={-1} className="text-xl font-bold text-gray-900 outline-none">Exam submitted</h1>
+          <p className="text-gray-600 text-sm mt-1">{session?.examTitle}</p>
+          {identityLine && <p className="text-gray-500 text-xs mt-1">{identityLine}</p>}
+          {result.submittedAt && (
+            <p className="text-gray-500 text-xs mt-1">
+              Submitted at {new Date(result.submittedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+            </p>
+          )}
 
           <div className="text-4xl font-extrabold text-gray-900 mt-5">{result.percentage}%</div>
           <div className={`badge mt-2 ${result.passed ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
             {result.passed ? 'PASS' : 'FAIL'}
           </div>
 
-          <div className="grid grid-cols-3 gap-3 mt-6 text-sm">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 text-sm">
             <div className="bg-gray-50 rounded-lg py-2.5">
               <div className="font-bold text-gray-800">{result.totalQuestions}</div>
-              <div className="text-gray-400 text-xs">Total</div>
+              <div className="text-gray-600 text-xs">Total</div>
             </div>
             <div className="bg-emerald-50 rounded-lg py-2.5">
               <div className="font-bold text-emerald-700">{result.correctAnswers}</div>
-              <div className="text-emerald-500 text-xs">Correct</div>
+              <div className="text-emerald-700 text-xs">Correct</div>
             </div>
             <div className="bg-red-50 rounded-lg py-2.5">
               <div className="font-bold text-red-700">{result.wrongAnswers}</div>
-              <div className="text-red-500 text-xs">Wrong</div>
+              <div className="text-red-600 text-xs">Wrong</div>
+            </div>
+            <div className="bg-gray-50 rounded-lg py-2.5">
+              <div className="font-bold text-gray-800">{result.skipped}</div>
+              <div className="text-gray-600 text-xs">Skipped</div>
             </div>
           </div>
 
-          <button className="btn-primary w-full mt-6" onClick={() => navigate('/student/dashboard')}>
-            Back to Dashboard
+          <button className="btn-primary w-full mt-6 min-h-[44px]" onClick={() => navigate('/student/dashboard')}>
+            Back to my exams
           </button>
           {session?.attemptId && (
-            <button className="btn-secondary w-full mt-2" onClick={() => navigate(`/student/review/${session.attemptId}`)}>
+            <button className="btn-secondary w-full mt-2 min-h-[44px]" onClick={() => navigate(`/student/review/${session.attemptId}`)}>
               View Detailed Review
             </button>
           )}
@@ -516,30 +657,50 @@ export default function ExamTaking() {
 
   const questions = session.questions;
   const q = questions[current];
-  const ans = answers[q.id] || { selected: null, flagged: false };
+  const ans = answers[q.id] || { selected: null, flagged: false, text: '' };
 
-  const answeredCount = Object.values(answers).filter((a) => a.selected).length;
+  const answeredCount = Object.values(answers).filter((a) => a.selected || (a.text && a.text.trim())).length;
   const flaggedCount = Object.values(answers).filter((a) => a.flagged).length;
 
-  const mins = String(Math.floor(remainingSeconds / 60)).padStart(2, '0');
+  const hours = Math.floor(remainingSeconds / 3600);
+  const mins = String(Math.floor((remainingSeconds % 3600) / 60)).padStart(2, '0');
   const secs = String(remainingSeconds % 60).padStart(2, '0');
+  const timerText = hours > 0 ? `${hours}:${mins}:${secs}` : `${mins}:${secs}`;
+  const timerLabel = hours > 0
+    ? `${hours} hour${hours !== 1 ? 's' : ''}, ${Number(mins)} minutes, ${Number(secs)} seconds remaining`
+    : `${Number(mins)} minutes, ${Number(secs)} seconds remaining`;
   const lowTime = remainingSeconds < 120;
+  const warningTime = !lowTime && remainingSeconds <= 600;
+  const unansweredIdx = questions
+    .map((qq, idx) => ((answers[qq.id]?.selected || (answers[qq.id]?.text && answers[qq.id].text!.trim())) ? -1 : idx))
+    .filter((idx) => idx >= 0);
+  const unansweredCount = unansweredIdx.length;
 
-  const questionStatus = (idx: number) => {
-    const qq = questions[idx];
-    const a = answers[qq.id];
-    if (idx === current) return 'current';
-    if (a?.selected) return 'answered';
-    if (a?.flagged) return 'flagged';
-    return 'unanswered';
+  // A question can be answered AND flagged AND current at once; keep all
+  // three visible instead of letting one state hide the others.
+  const paletteLabel = (idx: number) => {
+    const a = answers[questions[idx].id];
+    const parts = [(a?.selected || (a?.text && a.text.trim())) ? 'answered' : 'unanswered'];
+    if (a?.flagged) parts.push('flagged for review');
+    if (idx === current) parts.push('current question');
+    return `Question ${idx + 1}, ${parts.join(', ')}`;
   };
-
-  const statusStyles: Record<string, string> = {
-    current: 'bg-indigo-600 text-white ring-2 ring-indigo-300',
-    answered: 'bg-emerald-100 text-emerald-800',
-    flagged: 'bg-amber-100 text-amber-800',
-    unanswered: 'bg-gray-100 text-gray-500',
+  const paletteClass = (idx: number) => {
+    const a = answers[questions[idx].id];
+    const base = (a?.selected || (a?.text && a.text.trim()))
+      ? 'bg-emerald-100 text-emerald-900'
+      : a?.flagged
+        ? 'bg-amber-100 text-amber-900'
+        : 'bg-gray-100 text-gray-700';
+    const flaggedRing = a?.flagged && (a?.selected || (a?.text && a.text.trim())) ? ' ring-2 ring-inset ring-amber-500' : '';
+    const currentRing = idx === current ? ' ring-2 ring-indigo-600 ring-offset-1 font-extrabold underline underline-offset-2' : '';
+    return base + flaggedRing + currentRing;
   };
+  const saveText = saveStatus === 'saving'
+    ? 'Saving…'
+    : saveStatus === 'failed' || pendingCount > 0
+      ? `${pendingCount || 1} answer${(pendingCount || 1) !== 1 ? 's' : ''} waiting to sync — kept safely on this PC`
+      : 'All answers saved';
 
   return (
     <div ref={containerRef} className="min-h-screen bg-gray-50 select-none" onCopy={(e) => e.preventDefault()} onPaste={(e) => e.preventDefault()}>
@@ -549,10 +710,11 @@ export default function ExamTaking() {
       </a>
 
       {/* Top bar */}
-      <div className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-20" role="banner">
-        <div className="min-w-0">
-          <div className="font-semibold text-gray-900 truncate">{session.examTitle}</div>
-          <div className="text-xs text-gray-400" aria-live="polite" aria-atomic="true">
+      <div className="bg-white border-b border-gray-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sticky top-0 z-20" role="banner">
+        <div className="min-w-0 flex-1">
+          <h1 className="font-semibold text-gray-900 truncate text-base">{session.examTitle}</h1>
+          {identityLine && <div className="text-xs text-gray-600 truncate">{identityLine}</div>}
+          <div className="text-xs text-gray-600">
             Question {session.adaptive ? (session.answeredCount || 0) + 1 : current + 1} of {session.adaptive ? session.totalQuestions : questions.length}
             {session.adaptive && (
               <span className="ml-2 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold capitalize">
@@ -561,98 +723,151 @@ export default function ExamTaking() {
             )}
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-gray-400 hidden sm:inline" aria-live="polite">
-            {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved' : saveStatus === 'failed' ? 'Save failed' : ''}
-            {pendingCount > 0 ? ` (${pendingCount} pending)` : ''}
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <span
+            className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-full ${isOnline ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}
+            role="status"
+          >
+            <span aria-hidden="true" className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-600' : 'bg-red-600'}`} />
+            {isOnline ? 'Connected' : 'Offline'}
+          </span>
+          <span className="text-xs text-gray-600" role="status" aria-live="polite">
+            {saveText}
           </span>
           <div
-            className={`font-mono font-bold text-lg px-4 py-1.5 rounded-lg ${lowTime ? 'bg-red-50 text-red-600' : 'bg-indigo-50 text-indigo-700'}`}
+            className={`font-mono font-bold text-lg px-4 py-1.5 rounded-lg tabular-nums ${lowTime ? 'bg-red-100 text-red-800' : warningTime ? 'bg-amber-100 text-amber-900' : 'bg-indigo-50 text-indigo-800'}`}
             role="timer"
-            aria-label={`Time remaining: ${mins} minutes ${secs} seconds`}
-            aria-live={lowTime ? 'assertive' : 'off'}
-            aria-atomic="true"
+            aria-label={`Time remaining: ${timerLabel}`}
           >
-            {mins}:{secs}
+            <span aria-hidden="true">{timerText}</span>
           </div>
         </div>
       </div>
+      {/* One polite announcement at 10 / 5 / 1 minutes, not every second. */}
+      <p className="sr-only" role="status" aria-live="polite">{timeAnnouncement}</p>
       {!isOnline && (
-        <div className="bg-red-50 text-red-700 text-sm px-4 py-2 border-b border-red-100">
-          Connection lost. Your answers are kept locally and will sync automatically when the connection returns.
+        <div className="bg-amber-50 text-amber-900 text-sm px-4 sm:px-6 py-2.5 border-b border-amber-200" role="alert">
+          Connection lost — please keep answering. Your answers are kept safely on this PC and will sync automatically when the connection returns. Tell your teacher if this message stays for more than a few minutes.
         </div>
       )}
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 grid lg:grid-cols-[1fr_260px] gap-6">
         {/* Question panel */}
-        <main id="question-panel" className="card p-6" role="main" aria-label={`Question ${current + 1}: ${q.question_text}`}>
+        <main id="question-panel" tabIndex={-1} className="card p-4 sm:p-6 outline-none">
           <div className="flex items-start justify-between gap-4 mb-5">
-            <p className="text-gray-900 font-medium leading-relaxed" id={`q-text-${q.id}`}>{q.question_text}</p>
+            <h2 className="text-gray-900 font-medium leading-relaxed text-base" id={`q-text-${q.id}`}>
+              <span className="text-gray-600 font-semibold mr-2">Q{current + 1}.</span>{q.question_text}
+            </h2>
             <button
               onClick={() => toggleFlag(q.id)}
               aria-pressed={ans.flagged}
               aria-label={ans.flagged ? 'Remove flag from this question' : 'Flag this question for review'}
-              className={`shrink-0 btn ${ans.flagged ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'} !px-2.5 !py-1.5 text-xs`}
+              className={`shrink-0 btn min-h-[44px] ${ans.flagged ? 'bg-amber-100 text-amber-900' : 'bg-gray-100 text-gray-700'} !px-3 text-xs`}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill={ans.flagged ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><path d="M4 22V15" /></svg>
               {ans.flagged ? 'Flagged' : 'Flag'}
             </button>
           </div>
 
+          {q.question_type === 'descriptive' ? (
+            <div>
+              <label className="sr-only" htmlFor={`text-answer-${q.id}`}>Write your answer</label>
+              <textarea
+                id={`text-answer-${q.id}`}
+                className="input w-full"
+                rows={10}
+                value={ans.text || ''}
+                disabled={paused}
+                maxLength={20000}
+                placeholder="Write your answer here. It saves automatically."
+                onChange={(e) => changeText(q.id, e.target.value)}
+              />
+              <div className="flex justify-between text-xs text-gray-600 mt-1.5">
+                <span>Descriptive question — marked by your teacher after the exam.</span>
+                <span>{(ans.text || '').trim() ? `${(ans.text || '').trim().split(/\s+/).length} words` : '0 words'} · {(ans.text || '').length}/20000</span>
+              </div>
+            </div>
+          ) : (
           <fieldset aria-labelledby={`q-text-${q.id}`}>
             <legend className="sr-only">Choose an answer</legend>
             <div className="space-y-2.5">
               {q.options.map((opt) => (
-                <button
+                <label
                   key={opt.key}
-                  onClick={() => selectOption(q.id, opt.key)}
-                  aria-pressed={ans.selected === opt.key}
-                  aria-label={`Option ${opt.key}: ${opt.text}`}
-                  className={`w-full text-left px-4 py-3 rounded-lg border transition-colors flex items-center gap-3 ${
-                    ans.selected === opt.key ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+                  className={`w-full px-4 py-3 min-h-[52px] rounded-lg border transition-colors flex items-center gap-3 cursor-pointer focus-within:ring-2 focus-within:ring-indigo-500 focus-within:ring-offset-2 ${
+                    ans.selected === opt.key ? 'border-indigo-600 bg-indigo-50' : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
                   }`}
                 >
-                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${ans.selected === opt.key ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-500'}`} aria-hidden="true">
+                  <input
+                    type="radio"
+                    name={`question-${q.id}`}
+                    value={opt.key}
+                    checked={ans.selected === opt.key}
+                    onChange={() => selectOption(q.id, opt.key)}
+                    className="sr-only"
+                  />
+                  <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${ans.selected === opt.key ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-700'}`} aria-hidden="true">
                     {opt.key}
                   </span>
-                  <span className="text-sm text-gray-800">{opt.text}</span>
-                </button>
+                  <span className="text-sm text-gray-900">{opt.text}</span>
+                  {ans.selected === opt.key && <span className="ml-auto text-xs font-semibold text-indigo-800">Selected</span>}
+                </label>
               ))}
             </div>
           </fieldset>
+          )}
 
-          <div className="flex items-center justify-between mt-6 pt-5 border-t border-gray-100">
-            <button className="btn-secondary" disabled={current === 0 || !!session.adaptive} onClick={() => setCurrent((c) => c - 1)}>
+          <div className="flex flex-wrap items-center justify-between gap-2 mt-6 pt-5 border-t border-gray-200">
+            <button className="btn-secondary min-h-[44px]" disabled={current === 0 || !!session.adaptive} onClick={() => setCurrent((c) => c - 1)}>
               Previous
-            </button>            <div className="flex gap-2">
+            </button>
+            <div className="flex flex-wrap gap-2">
+              {!session.adaptive && ans.selected && (
+                <button className="btn-ghost min-h-[44px]" onClick={() => selectOption(q.id, null)}>
+                  Clear answer
+                </button>
+              )}
               <button
-                className="btn-ghost"
-                disabled={adaptiveBusy}
+                className="btn-ghost min-h-[44px]"
+                disabled={adaptiveBusy || (!session.adaptive && current >= questions.length - 1)}
                 onClick={() => {
                   if (session.adaptive) { finalizeAdaptive(true); return; }
-                  if (ans.selected) selectOption(q.id, '');
+                  // Skip only moves on; it never erases a chosen answer.
                   if (current < questions.length - 1) setCurrent((c) => c + 1);
                 }}
               >
-                Skip
+                Skip for now
               </button>
               {session.adaptive ? (
-                <button className="btn-primary" disabled={adaptiveBusy || !ans.selected} onClick={() => finalizeAdaptive(false)}>
+                <button className="btn-primary min-h-[44px]" disabled={adaptiveBusy || !ans.selected} onClick={() => finalizeAdaptive(false)}>
                   {adaptiveBusy ? 'Saving…' : 'Lock Answer & Next'}
                 </button>
               ) : current < questions.length - 1 ? (
-                <button className="btn-primary" onClick={() => setCurrent((c) => c + 1)}>Next</button>
+                <button className="btn-primary min-h-[44px]" onClick={() => setCurrent((c) => c + 1)}>Next question</button>
               ) : (
-                <button className="btn-primary" onClick={() => setSubmitConfirmOpen(true)}>Finish Exam</button>
+                <button className="btn-primary min-h-[44px]" onClick={() => setSubmitConfirmOpen(true)}>Review &amp; finish</button>
               )}
             </div>
           </div>
         </main>
 
         {/* Palette */}
-        <aside className="card p-5 h-fit lg:sticky lg:top-20" aria-label="Question navigator">
-          <div className="flex justify-between text-xs text-gray-500 mb-3">
+        <aside className="card p-5 h-fit lg:sticky lg:top-24" aria-label="Question navigator">
+          <h2 className="text-sm font-semibold text-gray-900 mb-2">Your progress</h2>
+          <div
+            className="h-2 rounded-full bg-gray-200 overflow-hidden mb-2"
+            role="progressbar"
+            aria-label="Questions answered"
+            aria-valuemin={0}
+            aria-valuemax={questions.length}
+            aria-valuenow={answeredCount}
+            aria-valuetext={`${answeredCount} of ${questions.length} answered`}
+          >
+            <div className="h-full bg-emerald-600 transition-all" style={{ width: `${questions.length ? (answeredCount / questions.length) * 100 : 0}%` }} />
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-700 mb-3">
             <span>{answeredCount} answered</span>
+            <span>{unansweredCount} unanswered</span>
             <span>{flaggedCount} flagged</span>
           </div>
           {session.adaptive && (
@@ -663,64 +878,114 @@ export default function ExamTaking() {
               Answers lock once you move on.
             </div>
           )}
-          <div className="grid grid-cols-5 gap-2 mb-5">
+          <div className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-5 gap-2 mb-5">
             {questions.map((qq, idx) => (
               <button
                 key={qq.id}
+                type="button"
+                disabled={!!session.adaptive}
+                title={session.adaptive ? 'Adaptive exam: answers lock as you move on' : paletteLabel(idx)}
                 onClick={() => { if (!session.adaptive) setCurrent(idx); }}
-                aria-label={`Question ${idx + 1}: ${questionStatus(idx)}`}
+                aria-label={paletteLabel(idx)}
                 aria-current={idx === current ? 'true' : undefined}
-                className={`w-9 h-9 rounded-lg text-xs font-semibold transition-colors ${statusStyles[questionStatus(idx)]}`}
+                className={`relative min-w-[44px] min-h-[44px] w-full rounded-lg text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${paletteClass(idx)}`}
               >
                 {idx + 1}
+                {answers[qq.id]?.flagged && (
+                  <span aria-hidden="true" className="absolute top-0.5 right-1 text-[10px] leading-none text-amber-700">⚑</span>
+                )}
               </button>
             ))}
           </div>
-          <div className="space-y-1.5 text-xs text-gray-500 mb-5">
-            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-emerald-100" /> Answered</div>
-            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-amber-100" /> Flagged</div>
-            <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-gray-100" /> Unanswered</div>
-          </div>
-          <button className="btn-primary w-full" onClick={() => setSubmitConfirmOpen(true)}>
-            Finish Exam
+          <ul className="space-y-1.5 text-xs text-gray-700 mb-5" aria-label="Question colour key">
+            <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-emerald-100 ring-1 ring-emerald-300" /> Answered</li>
+            <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-amber-100 ring-1 ring-amber-400" /> Flagged for review (⚑; amber ring if also answered)</li>
+            <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-gray-100 ring-1 ring-gray-300" /> Unanswered</li>
+            <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-white ring-2 ring-indigo-600" /> Current question (underlined)</li>
+          </ul>
+          <button className="btn-primary w-full min-h-[48px]" onClick={() => setSubmitConfirmOpen(true)}>
+            Review &amp; finish exam
           </button>
         </aside>
       </div>
 
       <ConfirmDialog
         open={submitConfirmOpen}
-        title="Submit Exam"
-        message={`You have answered ${answeredCount} of ${questions.length} questions. Once submitted, you cannot make further changes. Submit now?`}
-        confirmLabel={submitting ? 'Submitting…' : 'Submit'}
-        danger={false}
+        title="Submit your exam?"
+        message={[
+          `Answered: ${answeredCount} of ${questions.length}.`,
+          unansweredCount > 0
+            ? `Unanswered: ${unansweredCount} (question${unansweredCount !== 1 ? 's' : ''} ${unansweredIdx.slice(0, 12).map((i) => i + 1).join(', ')}${unansweredIdx.length > 12 ? ', …' : ''}). These will be marked as skipped.`
+            : 'Every question has an answer.',
+          flaggedCount > 0 ? `Flagged for review: ${flaggedCount}.` : '',
+          !isOnline || pendingCount > 0
+            ? 'Some answers are still syncing from this PC. If you can, wait for “All answers saved” before submitting.'
+            : '',
+          'Once you submit, you cannot change your answers.',
+        ].filter(Boolean).join('\n')}
+        confirmLabel={submitting ? 'Submitting…' : 'Submit exam'}
+        cancelLabel="Keep answering"
+        danger={unansweredCount > 0}
+        busy={submitting}
         onConfirm={() => handleSubmit(false)}
         onCancel={() => setSubmitConfirmOpen(false)}
       />
 
-      {teacherWarning && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 px-4">
-          <div className="card p-6 max-w-sm text-center">
-            <h3 className="font-semibold text-gray-900">Message from your teacher</h3>
-            <p className="text-sm text-gray-500 mt-1">{teacherWarning}</p>
-            <button className="btn-primary w-full mt-4" onClick={() => setTeacherWarning(null)}>Return to Exam</button>
+      {paused && !result && !resultHidden && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/80 px-4" role="alertdialog" aria-label="Exam paused">
+          <div className="card p-8 max-w-md w-full text-center">
+            <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4">
+              <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2.5"><path d="M9 5v14M15 5v14" /></svg>
+            </div>
+            <h2 className="text-xl font-bold text-gray-900">Exam Paused</h2>
+            <p className="text-sm text-gray-500 mt-2">
+              Your teacher has paused this exam{pauseReason ? `: ${pauseReason}` : ''}.
+              Your timer is frozen at <span className="font-mono font-semibold text-gray-800">{mins}:{secs}</span> and
+              your answers are saved. Please wait quietly — the exam will continue from here.
+            </p>
+            <p className="text-xs text-gray-400 mt-4">This screen updates automatically when your teacher resumes the exam.</p>
           </div>
         </div>
       )}
 
-      {tabWarning && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 px-4">
-          <div className="card p-6 max-w-sm text-center">
-            <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-3">
-              <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L14.7 3.86a2 2 0 0 0-3.4 0Z" /></svg>
-            </div>
-            <h3 className="font-semibold text-gray-900">Tab switch detected</h3>
-            <p className="text-sm text-gray-500 mt-1">
-              Leaving the exam window is recorded ({tabSwitchCount} time{tabSwitchCount !== 1 ? 's' : ''}). Repeated switching may result in automatic submission.
-            </p>
-            <button className="btn-primary w-full mt-4" onClick={() => setTabWarning(false)}>Return to Exam</button>
-          </div>
+      <Modal
+        open={!!teacherWarning}
+        onClose={() => setTeacherWarning(null)}
+        title="Message from your teacher"
+        size="sm"
+        hideClose
+        alert
+      >
+        <p className="text-sm text-gray-700 leading-relaxed">{teacherWarning}</p>
+        <p className="text-sm text-gray-600 mt-2">Your answers and remaining time are unchanged.</p>
+        <button data-autofocus className="btn-primary w-full mt-5 min-h-[48px]" onClick={() => setTeacherWarning(null)}>
+          Return to exam
+        </button>
+      </Modal>
+
+      <Modal
+        open={tabWarning}
+        onClose={() => setTabWarning(false)}
+        title="Please stay on this screen"
+        size="sm"
+        hideClose
+        alert
+      >
+        <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mb-3">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#92400e" strokeWidth="2"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L14.7 3.86a2 2 0 0 0-3.4 0Z" /></svg>
         </div>
-      )}
+        <p className="text-sm text-gray-700 leading-relaxed">
+          It looks like you left the exam window. This has been noted for your teacher
+          ({tabSwitchCount} time{tabSwitchCount !== 1 ? 's' : ''} so far) — your answers are still saved.
+        </p>
+        <p className="text-sm text-gray-600 mt-2">
+          Please stay on this screen for the rest of the exam. If something opened by accident,
+          or you need help, raise your hand and tell your teacher.
+        </p>
+        <button data-autofocus className="btn-primary w-full mt-5 min-h-[48px]" onClick={() => setTabWarning(false)}>
+          Return to exam
+        </button>
+      </Modal>
     </div>
   );
 }

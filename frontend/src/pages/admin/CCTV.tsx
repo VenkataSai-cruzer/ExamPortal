@@ -59,6 +59,10 @@ export default function CCTV() {
   });
   const [busy, setBusy] = useState('');
   const [testMsg, setTestMsg] = useState<Record<number, string>>({});
+  const [loadError, setLoadError] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const [expectedInput, setExpectedInput] = useState('');
+  const [expectedError, setExpectedError] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -72,6 +76,8 @@ export default function CCTV() {
       setExpectedPeople(setup.data.expectedPeople);
       setChecklist(setup.data.checklist || []);
       setEvents(ev.data.events || []);
+      setLoadError('');
+      setLoaded(true);
       setForms((prev) => {
         const next = { ...prev };
         for (const slot of [1, 2]) {
@@ -82,7 +88,10 @@ export default function CCTV() {
         }
         return next;
       });
-    } catch { /* page still renders with defaults */ }
+    } catch (err) {
+      // Do not present defaults as real state (e.g. "Frigate not connected").
+      setLoadError(apiErrorMessage(err));
+    }
   }, []);
 
   useEffect(() => {
@@ -91,10 +100,20 @@ export default function CCTV() {
     return () => clearInterval(t);
   }, [load]);
 
+  const urlError = (slot: number): string => {
+    const url = forms[slot].stream_url.trim();
+    if (!url) return 'Enter the camera stream URL.';
+    if (!/^(rtsp|https?):\/\/\S+$/i.test(url)) return 'URL must start with rtsp://, http:// or https:// and contain no spaces.';
+    if (!forms[slot].name.trim()) return 'Give the camera a name.';
+    return '';
+  };
+
   const saveSlot = async (slot: number) => {
+    const invalid = urlError(slot);
+    if (invalid) { setTestMsg((m) => ({ ...m, [slot]: invalid })); return; }
     setBusy(`save${slot}`);
     try {
-      const res = await api.put(`/cctv/setup/${slot}`, forms[slot]);
+      const res = await api.put(`/cctv/setup/${slot}`, { ...forms[slot], name: forms[slot].name.trim(), stream_url: forms[slot].stream_url.trim() });
       showToast(res.data.message);
       load();
     } catch (err) {
@@ -103,10 +122,12 @@ export default function CCTV() {
   };
 
   const testSlot = async (slot: number) => {
+    const invalid = urlError(slot);
+    if (invalid) { setTestMsg((m) => ({ ...m, [slot]: invalid })); return; }
     setBusy(`test${slot}`);
     setTestMsg((m) => ({ ...m, [slot]: 'Testing…' }));
     try {
-      const res = await api.post('/cctv/test-url', { stream_url: forms[slot].stream_url });
+      const res = await api.post('/cctv/test-url', { stream_url: forms[slot].stream_url.trim() });
       setTestMsg((m) => ({ ...m, [slot]: res.data.message || res.data.status }));
     } catch (err) {
       setTestMsg((m) => ({ ...m, [slot]: apiErrorMessage(err) }));
@@ -138,18 +159,32 @@ export default function CCTV() {
   };
 
   const acknowledge = async (id: number) => {
+    if (busy) return;
+    setBusy(`ack-${id}`);
     try {
       await api.post(`/cctv/events/${id}/acknowledge`);
+      showToast('Alert marked as reviewed.');
       load();
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
+    } finally { setBusy(''); }
+  };
+
+  const saveExpectedPeople = async () => {
+    const raw = expectedInput.trim();
+    if (raw !== '' && (!/^\d+$/.test(raw) || Number(raw) > 500)) {
+      setExpectedError('Enter a whole number between 0 and 500, or leave blank for automatic.');
+      return;
     }
+    setExpectedError('');
+    await saveSettings({ expected_people_override: raw === '' ? null : Number(raw) });
+    showToast(raw === '' ? 'Expected people set to automatic (seated students).' : `Expected people set to ${raw}.`);
   };
 
 
   return (
     <div className="page-section">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">CCTV</h1>
           <p className="page-subtitle">
@@ -158,12 +193,20 @@ export default function CCTV() {
           </p>
         </div>
         <span className={frigateConfigured ? 'badge-success' : 'badge-neutral'}>
-          {frigateConfigured ? 'Frigate detection connected' : 'Frigate not connected yet'}
+          {!loaded ? 'Checking detection…' : frigateConfigured ? 'Frigate detection connected' : 'Frigate not connected yet'}
         </span>
       </div>
 
+      {loadError && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+          <span>Could not load CCTV setup: {loadError} Values below may be defaults, not saved settings.</span>
+          <button className="btn-secondary btn-sm" onClick={load}>Try again</button>
+        </div>
+      )}
+
       <div className="card p-3">
         <div className="font-semibold text-gray-900 mb-2">Setup checklist</div>
+        {checklist.length === 0 && <p className="text-sm text-gray-400">{loadError ? 'Checklist unavailable until the server responds.' : 'Loading checklist…'}</p>}
         <ul className="grid sm:grid-cols-2 gap-1 text-sm">
           {checklist.map((item) => (
             <li key={item.key} className={item.done ? 'text-emerald-700' : 'text-gray-500'}>
@@ -184,8 +227,8 @@ export default function CCTV() {
           <div key={slot} className="card p-3 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="font-semibold text-gray-900">Camera {slot}</h2>
-              <span className={slots[slot] ? 'badge-success' : 'badge-neutral'}>
-                {slots[slot] ? 'Saved' : 'Not set up'}
+              <span className={slots[slot] && forms[slot].stream_url.trim() === (slots[slot]?.stream_url || '') && forms[slot].name.trim() === (slots[slot]?.name || '') && forms[slot].zone_preset === slots[slot]?.zone_preset ? 'badge-success' : 'badge-warning'}>
+                {!slots[slot] ? 'Not set up' : forms[slot].stream_url.trim() === (slots[slot]?.stream_url || '') && forms[slot].name.trim() === (slots[slot]?.name || '') && forms[slot].zone_preset === slots[slot]?.zone_preset ? 'Saved' : 'Unsaved changes'}
               </span>
             </div>
             <div>
@@ -211,11 +254,11 @@ export default function CCTV() {
             </div>
             {testMsg[slot] && <p className="text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-2">{testMsg[slot]}</p>}
             <div className="flex gap-2">
-              <button className="btn-secondary" disabled={!forms[slot].stream_url || busy === `test${slot}`}
+              <button className="btn-secondary" disabled={!forms[slot].stream_url.trim() || busy === `test${slot}`}
                 onClick={() => testSlot(slot)}>
                 {busy === `test${slot}` ? 'Testing…' : 'Test connection'}
               </button>
-              <button className="btn-primary" disabled={!forms[slot].stream_url || busy === `save${slot}`}
+              <button className="btn-primary" disabled={!forms[slot].stream_url.trim() || busy === `save${slot}`}
                 onClick={() => saveSlot(slot)}>
                 {busy === `save${slot}` ? 'Saving…' : `Save Camera ${slot}`}
               </button>
@@ -254,18 +297,22 @@ export default function CCTV() {
               onChange={(e) => saveSettings({ sound_enabled: e.target.checked })} />
             Sound
           </label>
-          <label className="flex items-center gap-2">
-            Expected people
-            <input type="number" min={0} max={500} className="input w-24"
-              value={settings.expected_people_override ?? ''}
-              placeholder={expectedPeople !== null ? String(expectedPeople) : 'auto'}
-              onChange={(e) => saveSettings({
-                expected_people_override: e.target.value === '' ? null : Number(e.target.value),
-              })} />
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2">
+              Expected people
+              <input type="number" min={0} max={500} className="input w-24"
+                value={expectedInput}
+                placeholder={settings.expected_people_override !== null ? String(settings.expected_people_override) : expectedPeople !== null ? String(expectedPeople) : 'auto'}
+                onChange={(e) => { setExpectedInput(e.target.value); setExpectedError(''); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') saveExpectedPeople(); }} />
+            </label>
+            <button className="btn-secondary btn-sm" onClick={saveExpectedPeople}>Save</button>
             <span className="text-xs text-gray-400">
               blank = seated students{expectedPeople !== null ? ` (now ${expectedPeople})` : ''}
+              {settings.expected_people_override !== null ? ` · override ${settings.expected_people_override} saved` : ''}
             </span>
-          </label>
+            {expectedError && <span role="alert" className="text-xs text-red-600">{expectedError}</span>}
+          </div>
         </div>
         <div>
           <div className="text-sm font-medium text-gray-800 mb-2">
@@ -309,8 +356,8 @@ export default function CCTV() {
                   </div>
                 </div>
                 {!ev.acknowledged_at && (
-                  <button className="btn-ghost btn-sm shrink-0" onClick={() => acknowledge(ev.id)}>
-                    Reviewed
+                  <button className="btn-ghost btn-sm shrink-0" disabled={busy === `ack-${ev.id}`} onClick={() => acknowledge(ev.id)}>
+                    {busy === `ack-${ev.id}` ? 'Saving…' : 'Reviewed'}
                   </button>
                 )}
               </li>

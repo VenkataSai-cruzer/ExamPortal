@@ -8,6 +8,8 @@ import { useToast } from '../../context/ToastContext';
 const emptyForm = {
   subject_id: '', class_id: '', question_text: '', option_a: '', option_b: '', option_c: '', option_d: '',
   correct_option: 'A' as 'A' | 'B' | 'C' | 'D',
+  question_type: 'mcq' as 'mcq' | 'descriptive',
+  model_answer: '',
   difficulty: 'medium' as 'easy' | 'medium' | 'hard',
 };
 
@@ -24,6 +26,10 @@ export default function Questions() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [importFileName, setImportFileName] = useState('');
+  const [pdfFileName, setPdfFileName] = useState('');
+  const [busyAction, setBusyAction] = useState(false);
 
   const [search, setSearch] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('');
@@ -72,14 +78,19 @@ export default function Questions() {
       .then((res) => {
         setQuestions(res.data.questions);
         setTotal(res.data.total);
+        setLoadError('');
+        // Deleting the last row of a page must not strand the teacher on an empty page.
+        const maxPage = Math.max(1, Math.ceil((res.data.total || 0) / 50));
+        if (page > maxPage) setPage(maxPage);
         setSelected((prev) => new Set(Array.from(prev).filter((id) => res.data.questions.some((q: Question) => q.id === id))));
       })
+      .catch((err) => setLoadError(apiErrorMessage(err)))
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
-    api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects));
-    api.get('/meta/classes').then((res) => setClasses(res.data.classes));
+    api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects)).catch((err) => showToast(apiErrorMessage(err), 'error'));
+    api.get('/meta/classes').then((res) => setClasses(res.data.classes)).catch((err) => showToast(apiErrorMessage(err), 'error'));
   }, []);
 
   useEffect(() => {
@@ -95,12 +106,16 @@ export default function Questions() {
   };
   const openEdit = (q: Question) => {
     setEditingId(q.id);
-    setForm({ subject_id: String(q.subject_id), class_id: q.class_id ? String(q.class_id) : '', question_text: q.question_text, option_a: q.option_a, option_b: q.option_b, option_c: q.option_c, option_d: q.option_d, correct_option: q.correct_option, difficulty: q.difficulty || 'medium' });
+    setForm({ subject_id: String(q.subject_id), class_id: q.class_id ? String(q.class_id) : '', question_text: q.question_text, option_a: q.option_a, option_b: q.option_b, option_c: q.option_c, option_d: q.option_d, correct_option: q.correct_option, question_type: q.question_type || 'mcq', model_answer: q.model_answer || '', difficulty: q.difficulty || 'medium' });
     setFormError(''); setModalOpen(true);
   };
 
   const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault(); setSaving(true); setFormError('');
+    e.preventDefault();
+    const opts = [form.option_a, form.option_b, form.option_c, form.option_d].map((o) => o.trim().toLowerCase());
+    if (!form.question_text.trim() || opts.some((o) => !o)) { setFormError('Question text and all four options are required.'); return; }
+    if (new Set(opts).size !== 4) { setFormError('Options A–D must all be different.'); return; }
+    setSaving(true); setFormError('');
     try {
       const payload = { ...form, class_id: form.class_id || null };
       if (editingId) { await api.put(`/questions/${editingId}`, payload); showToast('Question updated.'); }
@@ -111,17 +126,22 @@ export default function Questions() {
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || busyAction) return;
+    setBusyAction(true);
     try { await api.delete(`/questions/${deleteTarget.id}`); showToast('Question deleted.'); setDeleteTarget(null); loadQuestions(); }
     catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyAction(false); }
   };
 
   const handleBulkDelete = async () => {
+    if (busyAction) return;
+    setBusyAction(true);
     try {
       await api.post('/questions/bulk-delete', { ids: Array.from(selected) });
       showToast(`${selected.size} question(s) deleted.`);
       setSelected(new Set()); setBulkDeleteOpen(false); loadQuestions();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyAction(false); }
   };
 
   const openGenerate = () => {
@@ -131,7 +151,7 @@ export default function Questions() {
   };
 
   const handlePdfUpload = async () => {
-    const file = pdfInputRef.current?.files?.[0]; if (!file) return;
+    const file = pdfInputRef.current?.files?.[0]; if (!file) { setGenError('Choose a PDF file first, then press Extract.'); return; }
     setPdfUploading(true); setGenError(''); setPdfInfo(null);
     try {
       const fd = new FormData(); fd.append('file', file);
@@ -139,7 +159,7 @@ export default function Questions() {
       setGenText(res.data.text || ''); setPdfInfo({ pages: res.data.pages, characters: res.data.characters, filename: res.data.filename });
       showToast(`Extracted ${res.data.characters} characters from ${res.data.pages} page(s).`);
     } catch (err) { setGenError(apiErrorMessage(err)); }
-    finally { setPdfUploading(false); if (pdfInputRef.current) pdfInputRef.current.value = ''; }
+    finally { setPdfUploading(false); if (pdfInputRef.current) pdfInputRef.current.value = ''; setPdfFileName(''); }
   };
 
   const handleGenerate = async () => {
@@ -153,7 +173,11 @@ export default function Questions() {
   };
 
   const handleSaveGenerated = async () => {
-    if (genQuestions.length === 0) return; setGenSaving(true);
+    if (genQuestions.length === 0) return;
+    const incomplete = genQuestions.findIndex((q) => !q.question_text?.trim() || !q.option_a?.trim() || !q.option_b?.trim() || !q.option_c?.trim() || !q.option_d?.trim());
+    if (incomplete >= 0) { setGenError(`Question ${incomplete + 1} is incomplete — fill in the question and all four options, or remove it.`); return; }
+    setGenError('');
+    setGenSaving(true);
     try {
       const res = await api.post('/generate/save', { questions: genQuestions, subject_id: genSubjectId, class_id: genClassId || null });
       showToast(res.data.message || 'Questions saved.'); setGenOpen(false); loadQuestions();
@@ -165,7 +189,7 @@ export default function Questions() {
   const removeGenQ = (idx: number) => setGenQuestions((p) => p.filter((_, i) => i !== idx));
 
   const handleImport = async () => {
-    const file = fileInputRef.current?.files?.[0]; if (!file) return;
+    const file = fileInputRef.current?.files?.[0]; if (!file) { showToast('Choose a CSV or Excel file first.', 'error'); return; }
     setImporting(true); setImportResult(null);
     try {
       const fd = new FormData(); fd.append('file', file);
@@ -191,7 +215,7 @@ export default function Questions() {
           {selected.size > 0 && (
             <button className="btn-danger" onClick={() => setBulkDeleteOpen(true)}>Delete {selected.size}</button>
           )}
-          <button className="btn-secondary" onClick={() => { setImportOpen(true); setImportResult(null); }}>Import</button>
+          <button className="btn-secondary" onClick={() => { setImportOpen(true); setImportResult(null); setImportFileName(''); }}>Import</button>
           <button className="btn-secondary" onClick={openGenerate}>Generate</button>
           <button className="btn-primary" onClick={openAdd}>Add question</button>
         </div>
@@ -207,7 +231,16 @@ export default function Questions() {
           <option value="">All sections</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        {(search || subjectFilter || classFilter) && (
+          <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); setSubjectFilter(''); setClassFilter(''); setPage(1); }}>Clear filters</button>
+        )}
       </div>
+      {loadError && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+          <span>Could not load questions: {loadError}</span>
+          <button className="btn-secondary btn-sm" onClick={loadQuestions}>Try again</button>
+        </div>
+      )}
 
       <div className="table-container">
         <table className="table">
@@ -229,11 +262,14 @@ export default function Questions() {
             {loading ? (
               <tr><td colSpan={6} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
             ) : questions.length === 0 ? (
-              <tr><td colSpan={6} className="py-12 text-center text-gray-400 text-sm">No questions found.</td></tr>
+              <tr><td colSpan={6} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Questions could not be loaded.' : (search || subjectFilter || classFilter) ? 'No questions match your filters. Clear filters to see all questions.' : 'No questions yet. Add a question or import a CSV/Excel file.'}</td></tr>
             ) : questions.map((q) => (
               <tr key={q.id} className={selected.has(q.id) ? 'bg-indigo-50/40' : undefined}>
                 <td><input type="checkbox" checked={selected.has(q.id)} onChange={() => toggleSelect(q.id)} aria-label={`Select question ${q.id}`} className="rounded border-gray-300" /></td>
-                <td className="max-w-sm truncate text-gray-800">{q.question_text}</td>
+                <td className="max-w-sm truncate text-gray-800">
+                  {q.question_text}
+                  {q.question_type === 'descriptive' && <span className="badge badge-warning ml-2">Descriptive · manual marking</span>}
+                </td>
                 <td className="text-gray-500">{q.subject_name}</td>
                 <td className="text-gray-500">{q.class_name || <span className="text-gray-300">Any</span>}</td>
                 <td>
@@ -283,9 +319,34 @@ export default function Questions() {
             </div>
           </div>
           <div className="field">
+            <label className="label">Question type</label>
+            <div className="flex gap-4 text-sm text-gray-700">
+              <label className="flex items-center gap-2">
+                <input type="radio" name="question_type" checked={form.question_type === 'mcq'}
+                  onChange={() => setForm({ ...form, question_type: 'mcq' })} />
+                MCQ (auto-marked)
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="question_type" checked={form.question_type === 'descriptive'}
+                  onChange={() => setForm({ ...form, question_type: 'descriptive' })} />
+                Descriptive (student writes, teacher marks)
+              </label>
+            </div>
+          </div>
+          <div className="field">
             <label className="label">Question text</label>
             <textarea className="input" rows={2} value={form.question_text} onChange={(e) => setForm({ ...form, question_text: e.target.value })} required />
           </div>
+          {form.question_type === 'descriptive' ? (
+            <div className="field">
+              <label className="label">Model answer / marking guide <span className="text-gray-400 font-normal">(optional, teacher only — never shown to students)</span></label>
+              <textarea className="input" rows={3} value={form.model_answer}
+                onChange={(e) => setForm({ ...form, model_answer: e.target.value })}
+                placeholder="Key points expected, e.g. definition (2 marks), diagram explanation (2), example (1)" />
+              <p className="text-xs text-gray-400 mt-1">Set this question's marks when adding it to an exam. Results and certificates wait until you mark every descriptive answer.</p>
+            </div>
+          ) : (
+          <>
           <div className="form-row">
             {(['a','b','c','d'] as const).map((opt) => (
               <div key={opt} className="field">
@@ -302,6 +363,10 @@ export default function Questions() {
                 <option>A</option><option>B</option><option>C</option><option>D</option>
               </select>
             </div>
+          </div>
+          </>)}
+          <div className="form-row">
+            {form.question_type === 'descriptive' && <div className="field" />}
             <div className="field">
               <label className="label">Difficulty</label>
               <select className="input" value={form.difficulty} onChange={(e) => setForm({ ...form, difficulty: e.target.value as any })}>
@@ -323,16 +388,22 @@ export default function Questions() {
           <p className="text-sm text-gray-500">
             Upload an Excel (.xlsx) or CSV file with columns: <code className="bg-gray-100 px-1 rounded text-xs">subject</code>, <code className="bg-gray-100 px-1 rounded text-xs">question_text</code>, <code className="bg-gray-100 px-1 rounded text-xs">option_a – option_d</code>, <code className="bg-gray-100 px-1 rounded text-xs">correct_answer</code> (A–D), <code className="bg-gray-100 px-1 rounded text-xs">class</code> (optional).
           </p>
-          <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" className="input text-sm" />
+          <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" className="input text-sm" onChange={(e) => setImportFileName(e.target.files?.[0]?.name || '')} />
           {importResult && (
             <div className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
               Imported {importResult.created} question(s).
-              {importResult.errors.length > 0 && <div className="text-amber-700 mt-1">{importResult.errors.length} row(s) skipped.</div>}
+              {importResult.errors.length > 0 && (
+                <div className="text-amber-700 mt-1">
+                  {importResult.errors.length} row(s) skipped:
+                  <ul className="list-disc pl-5 mt-1">{importResult.errors.slice(0, 5).map((e, i) => <li key={i}>{e}</li>)}</ul>
+                  {importResult.errors.length > 5 && <div>…and {importResult.errors.length - 5} more.</div>}
+                </div>
+              )}
             </div>
           )}
           <div className="flex justify-end gap-2">
             <button className="btn-ghost" onClick={() => setImportOpen(false)}>Close</button>
-            <button className="btn-primary" onClick={handleImport} disabled={importing}>{importing ? 'Importing…' : 'Import'}</button>
+            <button className="btn-primary" onClick={handleImport} disabled={importing || !importFileName} title={!importFileName ? 'Choose a file first' : undefined}>{importing ? 'Importing…' : 'Import'}</button>
           </div>
         </div>
       </Modal>
@@ -380,8 +451,8 @@ export default function Questions() {
           <div className="field">
             <label className="label">Upload PDF <span className="text-gray-400 font-normal">(optional — extracts text locally)</span></label>
             <div className="flex gap-2">
-              <input ref={pdfInputRef} type="file" accept=".pdf" className="input text-sm flex-1" />
-              <button className="btn-secondary shrink-0" onClick={handlePdfUpload} disabled={pdfUploading}>{pdfUploading ? 'Extracting…' : 'Extract'}</button>
+              <input ref={pdfInputRef} type="file" accept=".pdf" className="input text-sm flex-1" onChange={(e) => setPdfFileName(e.target.files?.[0]?.name || '')} />
+              <button className="btn-secondary shrink-0" onClick={handlePdfUpload} disabled={pdfUploading || !pdfFileName} title={!pdfFileName ? 'Choose a PDF first' : undefined}>{pdfUploading ? 'Extracting…' : 'Extract'}</button>
             </div>
             {pdfInfo && <p className="text-xs text-emerald-700 mt-1">Extracted {pdfInfo.characters} characters from {pdfInfo.pages} page(s).</p>}
           </div>
@@ -405,7 +476,7 @@ export default function Questions() {
           {genNotice && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{genNotice}</p>}
           <div className="flex justify-end gap-2">
             <button className="btn-ghost" onClick={() => setGenOpen(false)}>Close</button>
-            <button className="btn-primary" onClick={handleGenerate}
+            <button className={genQuestions.length > 0 ? 'btn-secondary' : 'btn-primary'} onClick={handleGenerate}
               disabled={genLoading || !genText.trim() || !genSubjectId || (genMode === 'openai' && (!genStatus || !genStatus.openai.available))}>
               {genLoading ? 'Generating…' : 'Generate'}
             </button>
@@ -445,10 +516,10 @@ export default function Questions() {
 
       <ConfirmDialog open={!!deleteTarget} title="Delete question"
         message="Delete this question? It will be removed from any exams using it."
-        confirmLabel="Delete" onConfirm={handleDelete} onCancel={() => setDeleteTarget(null)} />
+        confirmLabel="Delete" busy={busyAction} onConfirm={handleDelete} onCancel={() => setDeleteTarget(null)} />
       <ConfirmDialog open={bulkDeleteOpen} title="Delete selected questions"
-        message={`Delete ${selected.size} question(s)?`}
-        confirmLabel="Delete all" onConfirm={handleBulkDelete} onCancel={() => setBulkDeleteOpen(false)} />
+        message={`Delete ${selected.size} selected question(s)? They will be removed from any exams using them. This cannot be undone.`}
+        confirmLabel="Delete all" busy={busyAction} onConfirm={handleBulkDelete} onCancel={() => setBulkDeleteOpen(false)} />
     </div>
   );
 }

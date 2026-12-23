@@ -1,7 +1,8 @@
 import { useEffect, useState, FormEvent } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
 import Modal from '../../components/Modal';
-import { SkeletonRows } from '../../components/ui';
+import { ErrorState, SkeletonRows } from '../../components/ui';
+import ConfirmDialog from '../../components/ConfirmDialog';
 import { useToast } from '../../context/ToastContext';
 
 interface Device {
@@ -52,6 +53,14 @@ export default function Kiosks() {
   const [releases, setReleases] = useState<Release[]>([]);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [deviceSearch, setDeviceSearch] = useState('');
+  const [busyId, setBusyId] = useState('');
+  const [editDevice, setEditDevice] = useState<Device | null>(null);
+  const [editForm, setEditForm] = useState({ device_label: '', system_number: '', lab_row: '', lab_seat: '' });
+  const [editError, setEditError] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{ title: string; message: string; label: string; run: () => Promise<void> } | null>(null);
 
   const loadDevices = () => api.get('/admin/kiosks/devices').then((r) => setDevices(r.data.devices));
   const loadReleases = () => api.get('/admin/kiosks/releases').then((r) => setReleases(r.data.releases));
@@ -59,50 +68,79 @@ export default function Kiosks() {
 
   const loadAll = () => {
     setLoading(true);
-    Promise.all([loadDevices(), loadReleases(), loadDeployments()]).finally(() => setLoading(false));
+    Promise.all([loadDevices(), loadReleases(), loadDeployments()])
+      .then(() => setLoadError(''))
+      .catch((err) => setLoadError(apiErrorMessage(err)))
+      .finally(() => setLoading(false));
   };
 
-  useEffect(() => { loadAll(); const t = setInterval(loadDevices, 10000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    loadAll();
+    const t = setInterval(() => { loadDevices().catch(() => {}); }, 10000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Device actions
   const toggleActive = async (d: Device) => {
+    if (busyId) return;
+    setBusyId(`device-${d.id}`);
     try {
       await api.patch(`/admin/kiosks/devices/${d.id}`, { is_active: !d.is_active });
       showToast(d.is_active ? 'Device deactivated.' : 'Device activated.');
       loadDevices();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyId(''); }
   };
   const approveDevice = async (d: Device) => {
+    if (busyId) return;
+    setBusyId(`device-${d.id}`);
     try {
       await api.patch(`/admin/kiosks/devices/${d.id}`, { approved: true, is_active: true });
       showToast('Device approved.');
       loadDevices();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyId(''); }
   };
-  const setLabel = async (d: Device) => {
-    const label = prompt('Device label:', d.device_label || d.hostname || '');
-    if (label === null) return;
-    try {
-      await api.patch(`/admin/kiosks/devices/${d.id}`, { device_label: label });
-      showToast('Label updated.');
-      loadDevices();
-    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  const openEditDevice = (d: Device) => {
+    setEditDevice(d);
+    setEditForm({
+      device_label: d.device_label || '',
+      system_number: d.system_number || '',
+      lab_row: d.lab_row ? String(d.lab_row) : '',
+      lab_seat: d.lab_seat ? String(d.lab_seat) : '',
+    });
+    setEditError('');
   };
-  const setLayout = async (d: Device) => {
-    const system = prompt('Permanent system number (e.g. PC-001):', d.system_number || '');
-    if (system === null) return;
-    const row = prompt('Physical lab row:', d.lab_row ? String(d.lab_row) : '');
-    if (row === null) return;
-    const seat = prompt('Physical seat in row:', d.lab_seat ? String(d.lab_seat) : '');
-    if (seat === null) return;
+  const saveEditDevice = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editDevice || editSaving) return;
+    const row = editForm.lab_row.trim();
+    const seat = editForm.lab_seat.trim();
+    if ((row && (!/^\d+$/.test(row) || Number(row) < 1)) || (seat && (!/^\d+$/.test(seat) || Number(seat) < 1))) {
+      setEditError('Lab row and seat must be positive whole numbers (or left blank).');
+      return;
+    }
+    if ((row && !seat) || (!row && seat)) {
+      setEditError('Enter both lab row and seat, or leave both blank.');
+      return;
+    }
+    setEditSaving(true);
+    setEditError('');
     try {
-      await api.patch(`/admin/kiosks/devices/${d.id}`, { system_number: system, lab_row: row || null, lab_seat: seat || null });
-      showToast('Lab layout saved. Normal seating uses this physical order.');
+      await api.patch(`/admin/kiosks/devices/${editDevice.id}`, {
+        device_label: editForm.device_label.trim(),
+        system_number: editForm.system_number.trim(),
+        lab_row: row ? Number(row) : null,
+        lab_seat: seat ? Number(seat) : null,
+      });
+      showToast('System details saved. Normal seating uses this physical order.');
+      setEditDevice(null);
       loadDevices();
-    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    } catch (err) { setEditError(apiErrorMessage(err)); }
+    finally { setEditSaving(false); }
   };
   const deleteDevice = async (d: Device) => {
-    if (!confirm(`Delete device ${d.device_id}?`)) return;
     try {
       await api.delete(`/admin/kiosks/devices/${d.id}`);
       showToast('Device deleted.');
@@ -122,7 +160,7 @@ export default function Kiosks() {
     try {
       const fd = new FormData();
       fd.append('installer', relFile);
-      fd.append('version', relForm.version);
+      fd.append('version', relForm.version.trim());
       fd.append('notes', relForm.notes);
       await api.post('/admin/kiosks/releases', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       showToast('Release uploaded.');
@@ -134,14 +172,16 @@ export default function Kiosks() {
     finally { setUploading(false); }
   };
   const approveRelease = async (r: Release, approved: boolean) => {
+    if (busyId) return;
+    setBusyId(`release-${r.id}`);
     try {
       await api.patch(`/admin/kiosks/releases/${r.id}`, { is_approved: approved });
       showToast(approved ? 'Release approved for distribution.' : 'Release unapproved.');
       loadReleases();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyId(''); }
   };
   const deleteRelease = async (r: Release) => {
-    if (!confirm(`Delete release ${r.version}?`)) return;
     try {
       await api.delete(`/admin/kiosks/releases/${r.id}`);
       showToast('Release deleted.');
@@ -159,7 +199,7 @@ export default function Kiosks() {
     setDeploying(true);
     try {
       const fd = new FormData();
-      fd.append('version', depForm.version);
+      fd.append('version', depForm.version.trim());
       fd.append('release_notes', depForm.release_notes);
       if (depFile) fd.append('package', depFile);
       await api.post('/admin/kiosks/deployments', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
@@ -179,7 +219,6 @@ export default function Kiosks() {
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
   };
   const rollbackDeployment = async (d: Deployment) => {
-    if (!confirm(`Request rollback for deployment ${d.version}?`)) return;
     try {
       const res = await api.post(`/admin/kiosks/deployments/${d.id}/rollback`);
       showToast(res.data.message);
@@ -187,9 +226,13 @@ export default function Kiosks() {
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
   };
 
+  const visibleDevices = devices.filter((d) =>
+    !deviceSearch.trim() ||
+    `${d.system_number || ''} ${d.hostname || ''} ${d.device_label || ''} ${d.ip_address || ''} ${d.device_id}`.toLowerCase().includes(deviceSearch.trim().toLowerCase()));
+
   return (
     <div className="page-section">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Laboratory</h1>
           <p className="page-subtitle">One-time setup: install Student Kiosk on every lab PC, approve each PC here, set its permanent system number (PC-001) and physical row/seat. Normal seating follows this layout.</p>
@@ -200,15 +243,29 @@ export default function Kiosks() {
         </div>
       </div>
 
-      <div className="flex gap-2">
-        {(['devices','releases','deployments'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ease-out ${tab === t ? 'bg-indigo-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
-            {t.charAt(0).toUpperCase() + t.slice(1)}
+      <div className="page-tabs flex gap-2 py-2 -my-2 overflow-x-auto" role="tablist" aria-label="Laboratory sections">
+        {([
+          ['devices', `Lab PCs (${devices.length})`],
+          ['releases', `Releases (${releases.length})`],
+          ['deployments', `Deployments (${deployments.length})`],
+        ] as const).map(([t, label]) => (
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ease-out ${tab === t ? 'bg-indigo-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
+            {label}
           </button>
         ))}
       </div>
 
-      {loading ? <SkeletonRows rows={4} /> : (
+      {tab === 'devices' && !loading && devices.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input className="input max-w-xs" placeholder="Search system, hostname or IP…" aria-label="Search lab PCs" value={deviceSearch} onChange={(e) => setDeviceSearch(e.target.value)} />
+          {deviceSearch && <button className="btn-ghost btn-sm" onClick={() => setDeviceSearch('')}>Clear</button>}
+          <span className="text-xs text-gray-400">{devices.filter((d) => d.approved && d.is_active).length} approved · {devices.filter((d) => d.online).length} online · {devices.filter((d) => !d.approved).length} awaiting approval</span>
+        </div>
+      )}
+
+      {loading ? <SkeletonRows rows={4} /> : loadError ? (
+        <ErrorState description={loadError} onRetry={loadAll} />
+      ) : (
         <>
           {tab === 'devices' && (
             <div className="table-container">
@@ -226,8 +283,9 @@ export default function Kiosks() {
                   </tr>
                 </thead>
                 <tbody>
-                  {devices.length === 0 && <tr><td colSpan={8} className="py-10 text-center text-gray-400">No devices registered.</td></tr>}
-                  {devices.map((d) => (
+                  {devices.length === 0 && <tr><td colSpan={8} className="py-10 text-center text-gray-400">No lab PCs registered yet. Install the Student Kiosk on each lab PC and start it — PCs appear here for approval.</td></tr>}
+                  {devices.length > 0 && visibleDevices.length === 0 && <tr><td colSpan={8} className="py-10 text-center text-gray-400">No lab PCs match your search.</td></tr>}
+                  {visibleDevices.map((d) => (
                     <tr key={d.id}>
                       <td className="space-y-1">
                         <span className={d.online ? 'badge-success' : 'badge-neutral'}>
@@ -252,11 +310,12 @@ export default function Kiosks() {
                       <td className="text-xs">{d.last_heartbeat || 'never'}</td>
                       <td className="text-right">
                         <div className="flex justify-end gap-2">
-                          {!d.approved && <button className="btn-primary btn-sm" onClick={() => approveDevice(d)}>Approve</button>}
-                          <button className="btn-ghost btn-sm" onClick={() => setLayout(d)}>System / Layout</button>
-                          <button className="btn-ghost btn-sm" onClick={() => setLabel(d)}>Label</button>
-                          <button className="btn-ghost btn-sm" onClick={() => toggleActive(d)}>{d.is_active ? 'Deactivate' : 'Activate'}</button>
-                          <button className="btn-ghost btn-sm text-red-700" onClick={() => deleteDevice(d)}>Delete</button>
+                          {!d.approved && <button className="btn-secondary btn-sm" disabled={busyId === `device-${d.id}`} onClick={() => approveDevice(d)}>Approve</button>}
+                          <button className="btn-ghost btn-sm" onClick={() => openEditDevice(d)}>Edit system</button>
+                          <button className="btn-ghost btn-sm" disabled={busyId === `device-${d.id}`} onClick={() => d.is_active
+                            ? setConfirmAction({ title: 'Deactivate this PC?', message: `${d.system_number || d.hostname || d.device_id} will not be used for seating or exams until reactivated.`, label: 'Deactivate', run: () => toggleActive(d) })
+                            : toggleActive(d)}>{d.is_active ? 'Deactivate' : 'Activate'}</button>
+                          <button className="btn-ghost btn-sm text-red-700" onClick={() => setConfirmAction({ title: 'Delete this PC?', message: `Delete ${d.system_number || d.hostname || d.device_id}? It must register again before it can be used. Seating assignments for it may break.`, label: 'Delete', run: () => deleteDevice(d) })}>Delete</button>
                         </div>
                       </td>
                     </tr>
@@ -280,7 +339,7 @@ export default function Kiosks() {
                   </tr>
                 </thead>
                 <tbody>
-                  {releases.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-gray-400">No releases.</td></tr>}
+                  {releases.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-gray-400">No kiosk releases uploaded yet. Use Upload Release to add an installer.</td></tr>}
                   {releases.map((r) => (
                     <tr key={r.id}>
                       <td className="font-medium">{r.version}</td>
@@ -292,8 +351,10 @@ export default function Kiosks() {
                       <td className="text-xs">{r.uploaded_at}</td>
                       <td className="text-right">
                         <div className="flex justify-end gap-2">
-                          <button className="btn-secondary btn-sm" onClick={() => approveRelease(r, !r.is_approved)}>{r.is_approved ? 'Unapprove' : 'Approve'}</button>
-                          <button className="btn-ghost btn-sm text-red-700" onClick={() => deleteRelease(r)}>Delete</button>
+                          <button className="btn-secondary btn-sm" disabled={busyId === `release-${r.id}`} onClick={() => r.is_approved
+                            ? setConfirmAction({ title: 'Unapprove this release?', message: `Release ${r.version} will no longer be distributed to lab PCs.`, label: 'Unapprove', run: () => approveRelease(r, false) })
+                            : approveRelease(r, true)}>{r.is_approved ? 'Unapprove' : 'Approve'}</button>
+                          <button className="btn-ghost btn-sm text-red-700" onClick={() => setConfirmAction({ title: 'Delete this release?', message: `Delete release ${r.version} (${r.filename})? This cannot be undone.`, label: 'Delete', run: () => deleteRelease(r) })}>Delete</button>
                         </div>
                       </td>
                     </tr>
@@ -317,7 +378,7 @@ export default function Kiosks() {
                   </tr>
                 </thead>
                 <tbody>
-                  {deployments.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-gray-400">No deployments.</td></tr>}
+                  {deployments.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-gray-400">No deployments recorded yet.</td></tr>}
                   {deployments.map((d) => (
                     <tr key={d.id}>
                       <td className="font-medium">{d.version}</td>
@@ -331,7 +392,7 @@ export default function Kiosks() {
                         <div className="flex justify-end gap-2">
                           {d.status !== 'healthy' && <button className="btn-ghost btn-sm" onClick={() => markDeployment(d, 'healthy')}>Mark Healthy</button>}
                           {d.status !== 'failed' && <button className="btn-ghost btn-sm" onClick={() => markDeployment(d, 'failed')}>Mark Failed</button>}
-                          <button className="btn-warning btn-sm" onClick={() => rollbackDeployment(d)}>Rollback</button>
+                          <button className="btn-warning btn-sm" onClick={() => setConfirmAction({ title: 'Request rollback?', message: `Request rollback for deployment ${d.version}? Lab PCs may restart into the previous version.`, label: 'Request rollback', run: () => rollbackDeployment(d) })}>Rollback</button>
                         </div>
                       </td>
                     </tr>
@@ -384,6 +445,44 @@ export default function Kiosks() {
           </div>
         </form>
       </Modal>
+      <Modal open={!!editDevice} onClose={() => setEditDevice(null)} title={editDevice ? `Edit system — ${editDevice.hostname || editDevice.device_id}` : ''}>
+        <form onSubmit={saveEditDevice} className="space-y-3">
+          <div>
+            <label className="label">Permanent system number</label>
+            <input className="input" placeholder="e.g. PC-001" value={editForm.system_number} onChange={(e) => setEditForm({ ...editForm, system_number: e.target.value })} />
+            <p className="text-xs text-gray-400 mt-1">Shown to students and used in seating. Keep it unique per PC.</p>
+          </div>
+          <div>
+            <label className="label">Label (optional)</label>
+            <input className="input" placeholder="e.g. Near door" value={editForm.device_label} onChange={(e) => setEditForm({ ...editForm, device_label: e.target.value })} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">Physical lab row</label>
+              <input className="input" type="number" min={1} placeholder="e.g. 2" value={editForm.lab_row} onChange={(e) => setEditForm({ ...editForm, lab_row: e.target.value })} />
+            </div>
+            <div>
+              <label className="label">Seat in row</label>
+              <input className="input" type="number" min={1} placeholder="e.g. 5" value={editForm.lab_seat} onChange={(e) => setEditForm({ ...editForm, lab_seat: e.target.value })} />
+            </div>
+          </div>
+          <p className="text-xs text-gray-400">Normal seating assigns students in row → seat → system-number order.</p>
+          {editError && <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{editError}</div>}
+          <div className="flex justify-end gap-3">
+            <button type="button" className="btn-ghost" onClick={() => setEditDevice(null)} disabled={editSaving}>Cancel</button>
+            <button className="btn-primary" disabled={editSaving}>{editSaving ? 'Saving…' : 'Save system'}</button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={!!confirmAction}
+        title={confirmAction?.title || ''}
+        message={confirmAction?.message || ''}
+        confirmLabel={confirmAction?.label || 'Confirm'}
+        onConfirm={async () => { const a = confirmAction; setConfirmAction(null); if (a) await a.run(); }}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 }

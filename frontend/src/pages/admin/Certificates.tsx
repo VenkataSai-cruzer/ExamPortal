@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
 import { Exam } from '../../types';
 import { useToast } from '../../context/ToastContext';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import Modal from '../../components/Modal';
 import CertificateTemplates from '../../components/CertificateTemplates';
 
 interface CertRow {
@@ -36,12 +38,25 @@ export default function Certificates() {
   const [regenerate, setRegenerate] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<CertRow | null>(null);
   const [revokeReason, setRevokeReason] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [examsLoading, setExamsLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [regenerateOpen, setRegenerateOpen] = useState(false);
+  const [reissueTarget, setReissueTarget] = useState<CertRow | null>(null);
+  const [searchParams] = useSearchParams();
 
   useEffect(() => {
     api.get('/exams').then((res) => {
       setExams(res.data.exams);
-      if (res.data.exams.length > 0) setExamId(String(res.data.exams[0].id));
-    });
+      const requested = searchParams.get('examId');
+      const match = res.data.exams.find((e: Exam) => String(e.id) === requested);
+      if (match) setExamId(String(match.id));
+      else if (res.data.exams.length > 0) setExamId(String(res.data.exams[0].id));
+    }).catch((err) => setLoadError(apiErrorMessage(err)))
+      .finally(() => setExamsLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadCerts = () => {
@@ -49,7 +64,8 @@ export default function Certificates() {
     setLoading(true);
     api
       .get('/certificates', { params: { examId } })
-      .then((res) => setCerts(res.data.certificates))
+      .then((res) => { setCerts(res.data.certificates); setLoadError(''); })
+      .catch((err) => setLoadError(apiErrorMessage(err)))
       .finally(() => setLoading(false));
   };
 
@@ -66,7 +82,7 @@ export default function Certificates() {
       const g = res.data.generated?.length || 0;
       const s = res.data.skipped?.length || 0;
       const f = res.data.failed?.length || 0;
-      showToast(`Generated ${g}, skipped ${s}, failed ${f}.`);
+      showToast(`Generated ${g}, skipped ${s}, failed ${f}.`, f > 0 ? 'error' : 'success');
       loadCerts();
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
@@ -76,6 +92,8 @@ export default function Certificates() {
   };
 
   const downloadOne = async (cert: CertRow) => {
+    if (busyAction) return;
+    setBusyAction(`download-${cert.id}`);
     try {
       const res = await api.get(`/certificates/${cert.id}/download`, { responseType: 'blob' });
       const url = URL.createObjectURL(res.data);
@@ -86,11 +104,12 @@ export default function Certificates() {
       URL.revokeObjectURL(url);
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
-    }
+    } finally { setBusyAction(''); }
   };
 
   const downloadAll = async () => {
-    if (!examId) return;
+    if (!examId || busyAction) return;
+    setBusyAction('download-all');
     try {
       const res = await api.get(`/certificates/exam/${examId}/download-all`, { responseType: 'blob' });
       const url = URL.createObjectURL(res.data);
@@ -99,43 +118,53 @@ export default function Certificates() {
       a.download = `certificates_exam_${examId}.zip`;
       a.click();
       URL.revokeObjectURL(url);
+      showToast('Certificates ZIP downloaded.');
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
-    }
+    } finally { setBusyAction(''); }
   };
 
   const handleRevoke = async () => {
-    if (!revokeTarget) return;
+    if (!revokeTarget || busyAction) return;
+    setBusyAction('revoke');
     try {
-      await api.post(`/certificates/${revokeTarget.id}/revoke`, { reason: revokeReason || 'Revoked by staff' });
+      await api.post(`/certificates/${revokeTarget.id}/revoke`, { reason: revokeReason.trim() || 'Revoked by staff' });
       showToast('Certificate revoked.');
       setRevokeTarget(null);
       setRevokeReason('');
       loadCerts();
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
-    }
+    } finally { setBusyAction(''); }
   };
 
   const handleReissue = async (cert: CertRow) => {
+    if (busyAction) return;
+    setBusyAction('reissue');
     try {
       await api.post(`/certificates/${cert.id}/reissue`, {});
       showToast('Certificate reissued.');
+      setReissueTarget(null);
       loadCerts();
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
-    }
+    } finally { setBusyAction(''); }
   };
+
+  const visibleCerts = certs.filter((c) =>
+    (!statusFilter || c.status === statusFilter) &&
+    (!search.trim() || `${c.certificate_number} ${c.surname} ${c.first_name} ${c.admission_number}`.toLowerCase().includes(search.trim().toLowerCase())));
 
   return (
     <div className="page-section">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Certificates</h1>
           <p className="page-subtitle">Certificates are generated automatically when an exam ends (passed students). Download, verify by QR, revoke, or reissue here.</p>
         </div>
         <div className="flex gap-2 items-center">
-          <select className="input max-w-xs" value={examId} onChange={(e) => setExamId(e.target.value)}>
+          <select className="input max-w-xs" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>
+            {exams.length === 0 && <option value="">{examsLoading ? 'Loading exams…' : 'No exams yet'}</option>}
             {exams.map((e) => (<option key={e.id} value={e.id}>{e.title}</option>))}
           </select>
         </div>
@@ -146,12 +175,32 @@ export default function Certificates() {
           <input type="checkbox" checked={regenerate} onChange={(e) => setRegenerate(e.target.checked)} className="rounded border-gray-300" />
           Regenerate existing
         </label>
-        <button className="btn-secondary btn-sm" onClick={handleGenerate} disabled={generating || !examId}>
+        <button className="btn-primary btn-sm" onClick={() => (regenerate ? setRegenerateOpen(true) : handleGenerate())} disabled={generating || !examId}>
           {generating ? 'Generating…' : regenerate ? 'Regenerate Certificates' : 'Generate Missing'}
         </button>
-        <button className="btn-secondary btn-sm" onClick={downloadAll} disabled={!examId || certs.filter((c) => c.status === 'issued').length === 0}>
-          Download All (ZIP)
+        <button className="btn-secondary btn-sm" onClick={downloadAll} disabled={!examId || busyAction === 'download-all' || certs.filter((c) => c.status === 'issued').length === 0} title={certs.filter((c) => c.status === 'issued').length === 0 ? 'No issued certificates to download yet' : undefined}>
+          {busyAction === 'download-all' ? 'Preparing ZIP…' : 'Download All (ZIP)'}
         </button>
+        <span className="text-xs text-gray-400">{certs.filter((c) => c.status === 'issued').length} issued · {certs.filter((c) => c.status !== 'issued').length} revoked</span>
+      </div>
+
+      {loadError && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+          <span>Could not load certificates: {loadError}</span>
+          <button className="btn-secondary btn-sm" onClick={loadCerts}>Try again</button>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        <input className="input max-w-xs" placeholder="Search student or certificate no.…" aria-label="Search certificates" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select className="input w-40" aria-label="Filter by certificate status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <option value="">All statuses</option>
+          <option value="issued">Issued</option>
+          <option value="revoked">Revoked</option>
+        </select>
+        {(search || statusFilter) && (
+          <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); setStatusFilter(''); }}>Clear filters</button>
+        )}
       </div>
 
       <div className="table-container">
@@ -171,9 +220,11 @@ export default function Certificates() {
               {loading ? (
                 <tr><td colSpan={7} className="py-10 text-center text-gray-400">Loading…</td></tr>
               ) : certs.length === 0 ? (
-                <tr><td colSpan={7} className="py-10 text-center text-gray-400">No certificates for this exam yet. They are generated automatically on End Exam for passed students (practice exams excluded).</td></tr>
+                <tr><td colSpan={7} className="py-10 text-center text-gray-400">{loadError ? 'Certificates could not be loaded.' : 'No certificates for this exam yet. They are generated automatically on End Exam for passed students (practice exams excluded).'}</td></tr>
+              ) : visibleCerts.length === 0 ? (
+                <tr><td colSpan={7} className="py-10 text-center text-gray-400">No certificates match your filters.</td></tr>
               ) : (
-                certs.map((c) => (
+                visibleCerts.map((c) => (
                   <tr key={c.id}>
                     <td className="font-mono text-xs">{c.certificate_number}</td>
                     <td className="text-gray-800">{c.surname} {c.first_name} ({c.admission_number})</td>
@@ -181,19 +232,19 @@ export default function Certificates() {
                     <td className="font-medium text-gray-800">{c.percentage}%</td>
                     <td>
                       <span className={c.status === 'issued' ? 'badge-success' : 'badge-danger'}>
-                        {c.status.toUpperCase()}
+                        {c.status === 'issued' ? 'Issued' : 'Revoked'}
                       </span>
                     </td>
                     <td className="text-gray-400 text-xs">{c.issued_at}</td>
                     <td className="text-right">
                       <div className="flex justify-end gap-1">
                         {c.status === 'issued' && (
-                          <button className="btn-ghost btn-sm" onClick={() => downloadOne(c)}>Download</button>
+                          <button className="btn-ghost btn-sm" disabled={busyAction === `download-${c.id}`} onClick={() => downloadOne(c)}>{busyAction === `download-${c.id}` ? 'Downloading…' : 'Download'}</button>
                         )}
                         {c.status === 'issued' && c.qr_payload && (
                           <button className="btn-ghost btn-sm" onClick={() => window.open(c.qr_payload as string, '_blank')}>Verify</button>
                         )}
-                        <button className="btn-ghost btn-sm" onClick={() => handleReissue(c)}>Reissue</button>
+                        <button className="btn-ghost btn-sm" onClick={() => setReissueTarget(c)}>Reissue</button>
                         {c.status === 'issued' && (
                           <button className="btn-ghost btn-sm text-red-700" onClick={() => setRevokeTarget(c)}>Revoke</button>
                         )}
@@ -208,20 +259,44 @@ export default function Certificates() {
 
       <CertificateTemplates />
 
-      <ConfirmDialog
-        open={!!revokeTarget}
-        title="Revoke Certificate"
-        message={`Revoke certificate ${revokeTarget?.certificate_number}?`}
-        confirmLabel="Revoke"
-        onConfirm={handleRevoke}
-        onCancel={() => { setRevokeTarget(null); setRevokeReason(''); }}
-      />
-      {revokeTarget && (
-        <div className="card p-3 max-w-md">
-          <label className="label">Revocation reason</label>
-          <input className="input" value={revokeReason} onChange={(e) => setRevokeReason(e.target.value)} placeholder="Revoked by staff" />
+      <Modal open={!!revokeTarget} onClose={() => { if (!busyAction) { setRevokeTarget(null); setRevokeReason(''); } }} title="Revoke certificate" size="sm">
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600">
+            Revoke certificate {revokeTarget?.certificate_number} for {revokeTarget?.surname} {revokeTarget?.first_name}?
+            QR verification will show it as revoked. You can reissue a new certificate afterwards.
+          </p>
+          <div>
+            <label className="label">Revocation reason</label>
+            <input className="input" value={revokeReason} onChange={(e) => setRevokeReason(e.target.value)} placeholder="e.g. Score corrected after regrade" />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button className="btn-ghost" disabled={busyAction === 'revoke'} onClick={() => { setRevokeTarget(null); setRevokeReason(''); }}>Cancel</button>
+            <button className="btn-danger" disabled={busyAction === 'revoke'} onClick={handleRevoke}>
+              {busyAction === 'revoke' ? 'Revoking…' : 'Revoke certificate'}
+            </button>
+          </div>
         </div>
-      )}
+      </Modal>
+
+      <ConfirmDialog
+        open={regenerateOpen}
+        title="Regenerate existing certificates?"
+        message="Existing certificates for this exam will be regenerated with current scores. Previously downloaded copies will no longer match the new certificate numbers/QR codes."
+        confirmLabel="Regenerate"
+        busy={generating}
+        onConfirm={async () => { setRegenerateOpen(false); await handleGenerate(); }}
+        onCancel={() => setRegenerateOpen(false)}
+      />
+      <ConfirmDialog
+        open={!!reissueTarget}
+        title="Reissue certificate?"
+        message={`Issue a replacement certificate for ${reissueTarget?.surname} ${reissueTarget?.first_name}? The previous certificate (${reissueTarget?.certificate_number}) will be superseded.`}
+        confirmLabel="Reissue"
+        danger={false}
+        busy={busyAction === 'reissue'}
+        onConfirm={() => reissueTarget && handleReissue(reissueTarget)}
+        onCancel={() => setReissueTarget(null)}
+      />
     </div>
   );
 }

@@ -43,7 +43,7 @@ export default function Retention() {
 
   return (
     <div className="page-section">
-      <div>
+      <div className="page-header">
         <h1 className="page-title">Data Retention</h1>
         <p className="page-subtitle">Configure retention policies, preview affected records, and run dry-run purge plans. No permanent deletion is performed.</p>
       </div>

@@ -3,6 +3,7 @@ import api, { apiErrorMessage } from '../../api/client';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { useToast } from '../../context/ToastContext';
 import Modal from '../../components/Modal';
+import ConfirmDialog from '../../components/ConfirmDialog';
 import { ClassItem, Subject, ActivityLogEntry } from '../../types';
 
 type Tab = 'profile' | 'faculty' | 'academic' | 'backup' | 'activity';
@@ -12,12 +13,12 @@ export default function Settings() {
 
   return (
     <div className="page-section">
-      <div>
+      <div className="page-header">
         <h1 className="page-title">Settings</h1>
         <p className="page-subtitle">Manage your college profile, account, and system data.</p>
       </div>
 
-      <div className="flex gap-1 border-b border-gray-200">
+      <div className="page-tabs flex flex-wrap gap-1 border-b border-gray-200 overflow-x-auto" role="tablist" aria-label="Settings sections">
         {([
           ['profile', 'Profile & Security'],
           ['faculty', 'Faculty & Subjects'],
@@ -27,6 +28,8 @@ export default function Settings() {
         ] as [Tab, string][]).map(([key, label]) => (
           <button
             key={key}
+            role="tab"
+            aria-selected={tab === key}
             onClick={() => setTab(key)}
             className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors duration-150 ease-out ${
               tab === key ? 'border-brand-700 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-800'
@@ -53,21 +56,34 @@ function FacultyTab() {
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
   const [created, setCreated] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [toggling, setToggling] = useState('');
+  const [unrestrictTarget, setUnrestrictTarget] = useState<{ member: any; subjectId: number } | null>(null);
 
   const load = () => {
-    api.get('/staff').then((res) => setStaff(res.data.staff)).catch(() => setStaff([]));
-    api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects)).catch(() => {});
+    api.get('/staff').then((res) => { setStaff(res.data.staff); setLoadError(''); })
+      .catch((err) => setLoadError(apiErrorMessage(err)));
+    api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects))
+      .catch((err) => showToast(apiErrorMessage(err), 'error'));
   };
   useEffect(load, []);
 
   const createTeacher = async (e: FormEvent) => {
     e.preventDefault();
+    if (!username.trim() || /\s/.test(username.trim())) {
+      showToast('Username is required and cannot contain spaces (e.g. dsa.ravi).', 'error');
+      return;
+    }
+    if (creating) return;
+    setCreating(true);
     try {
-      const res = await api.post('/staff', { username, full_name: fullName, role: 'teacher' });
+      const res = await api.post('/staff', { username: username.trim(), full_name: fullName.trim(), role: 'teacher' });
       setCreated(`Teacher created. Temporary password: ${res.data.temporaryPassword || '(set by you)'}`);
       setUsername(''); setFullName('');
       load();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setCreating(false); }
   };
 
   const toggleSubject = async (member: any, subjectId: number) => {
@@ -75,15 +91,24 @@ function FacultyTab() {
     const next = current.includes(subjectId)
       ? current.filter((id) => id !== subjectId)
       : [...current, subjectId];
+    if (toggling) return;
+    setToggling(`${member.id}-${subjectId}`);
     try {
       await api.put(`/staff/${member.id}/subjects`, { subjectIds: next });
       showToast(next.length ? 'Subjects updated for ' + member.username : member.username + ' is now unrestricted.');
       load();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setToggling(''); }
   };
 
   return (
     <div className="space-y-5">
+      {loadError && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+          <span>Could not load faculty: {loadError}</span>
+          <button className="btn-secondary btn-sm" onClick={load}>Try again</button>
+        </div>
+      )}
       <form onSubmit={createTeacher} className="card p-2 space-y-3">
         <h2 className="font-semibold text-gray-900">Add Faculty</h2>
         <p className="text-sm text-gray-500">
@@ -95,13 +120,19 @@ function FacultyTab() {
             onChange={(e) => setUsername(e.target.value)} required />
           <input className="input" placeholder="Full name" value={fullName}
             onChange={(e) => setFullName(e.target.value)} />
-          <button className="btn-primary" type="submit">Create teacher</button>
+          <button className="btn-primary" type="submit" disabled={creating || !username.trim()}>{creating ? 'Creating…' : 'Create teacher'}</button>
         </div>
-        {created && <div className="text-sm text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2">{created}</div>}
+        {created && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2" role="status">
+            <span>{created} Share it once — it will not be shown again after you dismiss this.</span>
+            <button type="button" className="btn-ghost btn-sm" onClick={() => setCreated('')}>Dismiss</button>
+          </div>
+        )}
       </form>
 
       <div className="card p-2 space-y-3">
         <h2 className="font-semibold text-gray-900">Faculty &amp; Assigned Subjects</h2>
+        {!loadError && staff.length === 0 && <p className="text-sm text-gray-400">No faculty accounts yet. Add the first teacher above.</p>}
         {staff.map((member) => (
           <div key={member.id} className="border-b border-gray-100 px-2 py-3 last:border-0">
             <div className="flex items-center gap-2">
@@ -118,7 +149,13 @@ function FacultyTab() {
                   <label key={sub.id} className="flex items-center gap-1.5 text-sm text-gray-700">
                     <input type="checkbox"
                       checked={(member.subject_ids || []).includes(sub.id)}
-                      onChange={() => toggleSubject(member, sub.id)} />
+                      disabled={!!toggling}
+                      onChange={() => {
+                        const current: number[] = member.subject_ids || [];
+                        // Removing the last subject makes the teacher unrestricted — confirm first.
+                        if (current.length === 1 && current.includes(sub.id)) setUnrestrictTarget({ member, subjectId: sub.id });
+                        else toggleSubject(member, sub.id);
+                      }} />
                     {sub.name}
                   </label>
                 ))}
@@ -128,6 +165,14 @@ function FacultyTab() {
           </div>
         ))}
       </div>
+      <ConfirmDialog
+        open={!!unrestrictTarget}
+        title="Remove last subject?"
+        message={`${unrestrictTarget?.member.username} will have no subjects assigned, which means unrestricted access to all subjects' questions, exams and results. Continue?`}
+        confirmLabel="Make unrestricted"
+        onConfirm={async () => { const t = unrestrictTarget; setUnrestrictTarget(null); if (t) await toggleSubject(t.member, t.subjectId); }}
+        onCancel={() => setUnrestrictTarget(null)}
+      />
     </div>
   );
 }
@@ -142,15 +187,18 @@ function ProfileTab() {
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [logoUploading, setLogoUploading] = useState(false);
   const [pwError, setPwError] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
 
   const saveProfile = async (e: FormEvent) => {
     e.preventDefault();
+    if (!schoolName.trim()) { showToast('College / institution name cannot be blank.', 'error'); return; }
     setSaving(true);
     try {
-      await api.put('/admin/profile', { full_name: fullName, school_name: schoolName });
-      updateAdmin({ full_name: fullName, school_name: schoolName });
+      await api.put('/admin/profile', { full_name: fullName.trim(), school_name: schoolName.trim() });
+      updateAdmin({ full_name: fullName.trim(), school_name: schoolName.trim() });
       showToast('Profile updated.');
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
@@ -161,7 +209,18 @@ function ProfileTab() {
 
   const uploadLogo = async () => {
     const file = logoInputRef.current?.files?.[0];
-    if (!file) return;
+    if (!file || logoUploading) return;
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+      showToast('Logo must be a PNG or JPG image.', 'error');
+      if (logoInputRef.current) logoInputRef.current.value = '';
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('Logo is too large — use an image under 2 MB.', 'error');
+      if (logoInputRef.current) logoInputRef.current.value = '';
+      return;
+    }
+    setLogoUploading(true);
     const formData = new FormData();
     formData.append('logo', file);
     try {
@@ -170,11 +229,17 @@ function ProfileTab() {
       showToast('Logo updated.');
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
+    } finally {
+      setLogoUploading(false);
+      if (logoInputRef.current) logoInputRef.current.value = '';
     }
   };
 
   const changePassword = async (e: FormEvent) => {
     e.preventDefault();
+    if (newPassword.length < 8) { setPwError('New password must be at least 8 characters.'); return; }
+    if (newPassword !== confirmPassword) { setPwError('New password and confirmation do not match.'); return; }
+    if (newPassword === currentPassword) { setPwError('New password must be different from the current password.'); return; }
     setPwError('');
     setPwSaving(true);
     try {
@@ -182,6 +247,7 @@ function ProfileTab() {
       showToast('Password changed successfully.');
       setCurrentPassword('');
       setNewPassword('');
+      setConfirmPassword('');
     } catch (err) {
       setPwError(apiErrorMessage(err));
     } finally {
@@ -195,11 +261,11 @@ function ProfileTab() {
         <h2 className="font-semibold text-gray-900">College Profile</h2>
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-xl bg-gray-100 flex items-center justify-center overflow-hidden shrink-0">
-            {admin?.school_logo ? <img src={admin.school_logo} className="w-full h-full object-cover" /> : <span className="text-gray-400 text-xs">Logo</span>}
+            {admin?.school_logo ? <img src={admin.school_logo} alt="College logo" className="w-full h-full object-cover" /> : <span className="text-gray-400 text-xs">Logo</span>}
           </div>
           <div>
-            <input ref={logoInputRef} type="file" accept="image/*" className="text-xs" onChange={uploadLogo} />
-            <p className="text-xs text-gray-400 mt-1">PNG or JPG, shown on printed reports.</p>
+            <input ref={logoInputRef} type="file" accept="image/png,image/jpeg" className="text-xs" onChange={uploadLogo} disabled={logoUploading} aria-label="Upload college logo" />
+            <p className="text-xs text-gray-400 mt-1">{logoUploading ? 'Uploading logo…' : 'PNG or JPG under 2 MB, shown on printed reports. Uploads immediately.'}</p>
           </div>
         </div>
         <div>
@@ -217,14 +283,20 @@ function ProfileTab() {
         <h2 className="font-semibold text-gray-900">Change Password</h2>
         <div>
           <label className="label">Current Password</label>
-          <input type="password" className="input" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+          <input type="password" className="input" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required autoComplete="current-password" />
         </div>
         <div>
           <label className="label">New Password</label>
-          <input type="password" className="input" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={8} required />
+          <input type="password" className="input" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={8} required autoComplete="new-password" />
+          <p className="text-xs text-gray-400 mt-1">At least 8 characters.</p>
+        </div>
+        <div>
+          <label className="label">Confirm New Password</label>
+          <input type="password" className="input" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} minLength={8} required autoComplete="new-password" />
+          {confirmPassword && newPassword !== confirmPassword && <p className="text-xs text-red-600 mt-1">Passwords do not match.</p>}
         </div>
         {pwError && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{pwError}</div>}
-        <button className="btn-primary" disabled={pwSaving}>{pwSaving ? 'Updating…' : 'Update Password'}</button>
+        <button className="btn-secondary" disabled={pwSaving}>{pwSaving ? 'Updating…' : 'Update Password'}</button>
       </form>
 
       <TwoFactorCard />
@@ -241,7 +313,8 @@ function TwoFactorCard() {
   const [busy, setBusy] = useState(false);
 
   const load = () => {
-    api.get('/auth/admin/totp/status').then((res) => setEnabled(!!res.data.enabled)).catch(() => {});
+    api.get('/auth/admin/totp/status').then((res) => setEnabled(!!res.data.enabled))
+      .catch((err) => showToast(apiErrorMessage(err), 'error'));
   };
   useEffect(load, []);
 
@@ -251,7 +324,7 @@ function TwoFactorCard() {
       const res = await api.post('/auth/admin/totp/setup', {});
       setSecret(res.data.secret);
     } catch (err) {
-      showToast(apiErrorMessage(err));
+      showToast(apiErrorMessage(err), 'error');
     } finally { setBusy(false); }
   };
 
@@ -264,7 +337,7 @@ function TwoFactorCard() {
       setCode('');
       showToast('Two-factor authentication enabled.');
     } catch (err) {
-      showToast(apiErrorMessage(err));
+      showToast(apiErrorMessage(err), 'error');
     } finally { setBusy(false); }
   };
 
@@ -276,7 +349,7 @@ function TwoFactorCard() {
       setPassword('');
       showToast('Two-factor authentication disabled.');
     } catch (err) {
-      showToast(apiErrorMessage(err));
+      showToast(apiErrorMessage(err), 'error');
     } finally { setBusy(false); }
   };
 
@@ -292,10 +365,11 @@ function TwoFactorCard() {
         Require a 6-digit code from an authenticator app (Google/Microsoft Authenticator) at sign-in,
         in addition to your password.
       </p>
-      {!enabled && !secret && (
-        <button className="btn-primary" disabled={busy} onClick={setup}>Set up 2FA</button>
+      {enabled === null && <p className="text-sm text-gray-400">Checking two-factor status…</p>}
+      {enabled === false && !secret && (
+        <button className="btn-secondary" disabled={busy} onClick={setup}>{busy ? 'Preparing…' : 'Set up 2FA'}</button>
       )}
-      {!enabled && secret && (
+      {enabled === false && secret && (
         <div className="space-y-3">
           <div>
             <label className="label">Secret key (add to your authenticator app)</label>
@@ -327,6 +401,10 @@ function AcademicTab() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [newSubject, setNewSubject] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [addingSubject, setAddingSubject] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<{ kind: 'class' | 'subject'; id: number; name: string; detail?: string } | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   // Combined "create class + import students" state
   const [setupOpen, setSetupOpen] = useState(false);
@@ -339,28 +417,41 @@ function AcademicTab() {
   const [setupError, setSetupError] = useState('');
 
   const load = () => {
-    api.get('/meta/classes').then((res) => setClasses(res.data.classes));
-    api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects));
+    Promise.all([
+      api.get('/meta/classes').then((res) => setClasses(res.data.classes)),
+      api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects)),
+    ]).then(() => setLoadError('')).catch((err) => setLoadError(apiErrorMessage(err)));
   };
   useEffect(load, []);
 
   const addSubject = async () => {
-    if (!newSubject.trim()) return;
+    const name = newSubject.trim();
+    if (!name || addingSubject) return;
+    if (subjects.some((x) => x.name.toLowerCase() === name.toLowerCase())) {
+      showToast(`Subject “${name}” already exists.`, 'error');
+      return;
+    }
+    setAddingSubject(true);
     try {
-      await api.post('/meta/subjects', { name: newSubject.trim() });
+      await api.post('/meta/subjects', { name });
+      showToast(`Subject “${name}” added.`);
       setNewSubject('');
       load();
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
-    }
+    } finally { setAddingSubject(false); }
   };
-  const removeClass = async (id: number) => {
-    await api.delete(`/meta/classes/${id}`);
-    load();
-  };
-  const removeSubject = async (id: number) => {
-    await api.delete(`/meta/subjects/${id}`);
-    load();
+  const removeTargetNow = async () => {
+    if (!removeTarget || removing) return;
+    setRemoving(true);
+    try {
+      await api.delete(removeTarget.kind === 'class' ? `/meta/classes/${removeTarget.id}` : `/meta/subjects/${removeTarget.id}`);
+      showToast(`${removeTarget.kind === 'class' ? 'Section' : 'Subject'} “${removeTarget.name}” removed.`);
+      setRemoveTarget(null);
+      load();
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    } finally { setRemoving(false); }
   };
 
   const openSetup = () => {
@@ -408,6 +499,12 @@ function AcademicTab() {
 
   return (
     <div className="space-y-5">
+      {loadError && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+          <span>Could not load sections/subjects: {loadError}</span>
+          <button className="btn-secondary btn-sm" onClick={load}>Try again</button>
+        </div>
+      )}
 
       {/* Combined setup wizard: one flow creates the class and imports its students */}
       <Modal open={setupOpen} onClose={() => setSetupOpen(false)} title="New Class + Import Students" size="sm">
@@ -502,12 +599,13 @@ function AcademicTab() {
       <div className="grid lg:grid-cols-2 gap-3">
         <div className="card p-2">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="section-title">Classes</h2>
+            <h2 className="section-title">Sections</h2>
             <button className="btn-primary btn-sm" onClick={openSetup}>+ New class &amp; import students</button>
           </div>
           <p className="text-xs text-gray-400 mb-4">
             Creating a class also lets you import its student list in one flow. Manage individual students on the Students page.
           </p>
+          {classes.length === 0 && !loadError && <p className="text-sm text-gray-400">No sections yet. Create one with the button above.</p>}
           <div className="flex flex-wrap gap-2">
             {classes.map((c) => (
               <span key={c.id} className="badge-neutral gap-2">
@@ -515,7 +613,9 @@ function AcademicTab() {
                 {(c.student_count || 0) > 0 && (
                   <span className="text-gray-400 text-xs">({c.student_count})</span>
                 )}
-                <button onClick={() => removeClass(c.id)} className="text-gray-500 hover:text-red-700 transition-colors duration-150 ease-out">×</button>
+                <button aria-label={`Remove section ${c.name}`} title={`Remove section ${c.name}`}
+                  onClick={() => setRemoveTarget({ kind: 'class', id: c.id, name: c.name, detail: (c.student_count || 0) > 0 ? ` It currently has ${c.student_count} student(s) — they will lose this section.` : '' })}
+                  className="text-gray-500 hover:text-red-700 transition-colors duration-150 ease-out">×</button>
               </span>
             ))}
           </div>
@@ -524,21 +624,33 @@ function AcademicTab() {
         <div className="card p-2">
           <h2 className="font-semibold text-gray-900 mb-3">Subjects</h2>
           <div className="flex gap-2 mb-4">
-            <input className="input" placeholder="e.g. Physics" value={newSubject}
+            <input className="input" placeholder="e.g. Data Structures" aria-label="New subject name" value={newSubject}
               onChange={(e) => setNewSubject(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && addSubject()} />
-            <button className="btn-primary shrink-0" onClick={addSubject}>Add</button>
+            <button className="btn-primary shrink-0" onClick={addSubject} disabled={addingSubject || !newSubject.trim()}>{addingSubject ? 'Adding…' : 'Add subject'}</button>
           </div>
+          {subjects.length === 0 && !loadError && <p className="text-sm text-gray-400">No subjects yet. Add your first subject above.</p>}
           <div className="flex flex-wrap gap-2">
             {subjects.map((s) => (
               <span key={s.id} className="badge-neutral gap-2">
                 {s.name}
-                <button onClick={() => removeSubject(s.id)} className="text-gray-500 hover:text-red-700 transition-colors duration-150 ease-out">×</button>
+                <button aria-label={`Remove subject ${s.name}`} title={`Remove subject ${s.name}`}
+                  onClick={() => setRemoveTarget({ kind: 'subject', id: s.id, name: s.name, detail: ' Questions and exams using it may be affected.' })}
+                  className="text-gray-500 hover:text-red-700 transition-colors duration-150 ease-out">×</button>
               </span>
             ))}
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        open={!!removeTarget}
+        title={removeTarget?.kind === 'class' ? 'Remove section?' : 'Remove subject?'}
+        message={`Remove “${removeTarget?.name}”?${removeTarget?.detail || ''} This cannot be undone.`}
+        confirmLabel="Remove"
+        busy={removing}
+        onConfirm={removeTargetNow}
+        onCancel={() => setRemoveTarget(null)}
+      />
     </div>
   );
 }
@@ -548,10 +660,17 @@ function BackupTab() {
   const [backups, setBackups] = useState<{ name: string; size: number; createdAt: string }[]>([]);
   const [creating, setCreating] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [restoreFileName, setRestoreFileName] = useState('');
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [backupsLoading, setBackupsLoading] = useState(true);
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
   const load = () => {
-    api.get('/admin/backups').then((res) => setBackups(res.data.backups));
+    setBackupsLoading(true);
+    api.get('/admin/backups').then((res) => { setBackups(res.data.backups); setLoadError(''); })
+      .catch((err) => setLoadError(apiErrorMessage(err)))
+      .finally(() => setBackupsLoading(false));
   };
   useEffect(load, []);
 
@@ -569,24 +688,32 @@ function BackupTab() {
   };
 
   const downloadBackup = async (name: string) => {
-    const res = await api.get(`/admin/backups/${name}/download`, { responseType: 'blob' });
-    const url = window.URL.createObjectURL(res.data);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-    window.URL.revokeObjectURL(url);
+    try {
+      const res = await api.get(`/admin/backups/${name}/download`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.click();
+      window.URL.revokeObjectURL(url);
+      showToast('Backup downloaded. Keep it somewhere safe.');
+    } catch (err) {
+      showToast(apiErrorMessage(err), 'error');
+    }
   };
 
   const restore = async () => {
     const file = restoreInputRef.current?.files?.[0];
-    if (!file) return;
+    if (!file) { showToast('Choose a .db backup file first.', 'error'); return; }
     setRestoring(true);
     try {
       const formData = new FormData();
       formData.append('backup', file);
       const res = await api.post('/admin/restore', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
       showToast(res.data.message);
+      setRestoreOpen(false);
+      setRestoreFileName('');
+      if (restoreInputRef.current) restoreInputRef.current.value = '';
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
     } finally {
@@ -596,6 +723,12 @@ function BackupTab() {
 
   return (
     <div className="space-y-5">
+      {loadError && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+          <span>Could not load backups: {loadError}</span>
+          <button className="btn-secondary btn-sm" onClick={load}>Try again</button>
+        </div>
+      )}
       <div className="card p-2">
         <div className="flex items-center justify-between">
           <div>
@@ -605,7 +738,8 @@ function BackupTab() {
           <button className="btn-primary" onClick={createBackup} disabled={creating}>{creating ? 'Creating…' : 'Create Backup'}</button>
         </div>
         <div className="mt-4 divide-y divide-gray-100">
-          {backups.length === 0 && <p className="text-sm text-gray-400 py-3">No backups yet.</p>}
+          {backupsLoading && <p className="text-sm text-gray-400 py-3">Loading backups…</p>}
+          {!backupsLoading && backups.length === 0 && !loadError && <p className="text-sm text-gray-400 py-3">No backups yet. Create one before exams and after results are published.</p>}
           {backups.map((b) => (
             <div key={b.name} className="flex items-center justify-between py-2.5 text-sm">
               <div>
@@ -624,10 +758,21 @@ function BackupTab() {
           Upload a previously downloaded <code className="bg-gray-100 px-1 rounded">.db</code> backup file. The restore takes effect after the server is restarted.
         </p>
         <div className="flex gap-2">
-          <input ref={restoreInputRef} type="file" accept=".db" className="input" />
-          <button className="btn-secondary shrink-0" onClick={restore} disabled={restoring}>{restoring ? 'Uploading…' : 'Upload & Stage'}</button>
+          <input ref={restoreInputRef} type="file" accept=".db" className="input" aria-label="Backup file to restore"
+            onChange={(e) => setRestoreFileName(e.target.files?.[0]?.name || '')} />
+          <button className="btn-secondary shrink-0" onClick={() => setRestoreOpen(true)} disabled={restoring || !restoreFileName} title={!restoreFileName ? 'Choose a .db backup file first' : undefined}>{restoring ? 'Uploading…' : 'Upload & Stage'}</button>
         </div>
+        <p className="text-xs text-amber-700 mt-2">Restoring replaces current data after the server restarts. Create a fresh backup first if you may need to go back.</p>
       </div>
+      <ConfirmDialog
+        open={restoreOpen}
+        title="Stage this restore?"
+        message={`“${restoreFileName}” will replace the current database when the server restarts. Students, questions, exams and results will roll back to that backup. Continue?`}
+        confirmLabel="Upload & stage restore"
+        busy={restoring}
+        onConfirm={restore}
+        onCancel={() => setRestoreOpen(false)}
+      />
     </div>
   );
 }
@@ -636,17 +781,31 @@ function ActivityTab() {
   const { showToast } = useToast();
   const [log, setLog] = useState<ActivityLogEntry[]>([]);
   const [verifyResult, setVerifyResult] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [logSearch, setLogSearch] = useState('');
   const verifyChain = async () => {
+    if (verifying) return;
+    setVerifying(true);
     try {
       const res = await api.get('/admin/activity-log/verify');
       setVerifyResult(res.data.valid
         ? `Audit chain valid — ${res.data.checked} entries checked, no tampering detected.`
         : `Audit chain BROKEN at entry ${res.data.brokenAtId} (${res.data.checked} checked). Investigate immediately.`);
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setVerifying(false); }
   };
-  useEffect(() => {
-    api.get('/admin/activity-log').then((res) => setLog(res.data.log));
-  }, []);
+  const loadLog = () => {
+    setLoading(true);
+    api.get('/admin/activity-log').then((res) => { setLog(res.data.log); setLoadError(''); })
+      .catch((err) => setLoadError(apiErrorMessage(err)))
+      .finally(() => setLoading(false));
+  };
+  useEffect(loadLog, []);
+  const visibleLog = log.filter((entry) =>
+    !logSearch.trim() ||
+    `${entry.actor} ${entry.action} ${entry.details || ''}`.toLowerCase().includes(logSearch.trim().toLowerCase()));
 
   return (
     <div className="card overflow-hidden">
@@ -655,11 +814,25 @@ function ActivityTab() {
           <h2 className="font-semibold text-slate-900">Tamper-Evident Audit Log</h2>
           {verifyResult && <p className="text-xs text-slate-500 mt-1">{verifyResult}</p>}
         </div>
-        <button className="btn-secondary text-xs" onClick={verifyChain}>Verify Audit Chain</button>
+        <button className="btn-secondary text-xs" onClick={verifyChain} disabled={verifying}>{verifying ? 'Verifying…' : 'Verify Audit Chain'}</button>
       </div>
-      <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
-        <table className="w-full text-sm">
-          <thead className="sticky top-0 bg-gray-50">
+      <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-b border-slate-100">
+        <input className="input max-w-xs" placeholder="Search actor, action or details…" aria-label="Search activity log" value={logSearch} onChange={(e) => setLogSearch(e.target.value)} />
+        {logSearch && (
+          <>
+            <span className="text-xs text-gray-400">{visibleLog.length} of {log.length} shown</span>
+            <button className="btn-ghost btn-sm" onClick={() => setLogSearch('')}>Clear search</button>
+          </>
+        )}
+        {loadError && (
+          <span role="alert" className="text-sm text-red-700">Could not load activity log: {loadError}{' '}
+            <button className="btn-ghost btn-sm" onClick={loadLog}>Try again</button>
+          </span>
+        )}
+      </div>
+      <div className="table-scroll border-0 rounded-none max-h-[600px]">
+        <table className="table-sticky-head w-full text-sm">
+          <thead className="bg-gray-50">
             <tr className="text-gray-500 text-left border-b border-gray-200">
               <th className="px-4 py-2.5 font-medium">Time</th>
               <th className="px-4 py-2.5 font-medium">Actor</th>
@@ -668,10 +841,14 @@ function ActivityTab() {
             </tr>
           </thead>
           <tbody>
-            {log.length === 0 ? (
-              <tr><td colSpan={4} className="px-4 py-6 text-center text-gray-400">No activity recorded yet.</td></tr>
+            {loading ? (
+              <tr><td colSpan={4} className="px-4 py-6 text-center text-gray-400">Loading activity…</td></tr>
+            ) : log.length === 0 ? (
+              <tr><td colSpan={4} className="px-4 py-6 text-center text-gray-400">{loadError ? 'Activity log could not be loaded.' : 'No activity recorded yet.'}</td></tr>
+            ) : visibleLog.length === 0 ? (
+              <tr><td colSpan={4} className="px-4 py-6 text-center text-gray-400">No entries match your search.</td></tr>
             ) : (
-              log.map((entry) => (
+              visibleLog.map((entry) => (
                 <tr key={entry.id} className="border-t border-gray-100">
                   <td className="px-4 py-2.5 text-gray-400 text-xs whitespace-nowrap">{entry.created_at}</td>
                   <td className="px-4 py-2.5 text-gray-700 font-mono text-xs">{entry.actor}</td>

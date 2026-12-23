@@ -53,6 +53,11 @@ async function issueForAttempt(attempt, exam, admin, opts) {
   if (attempt.status !== 'submitted' && attempt.status !== 'auto_submitted') {
     return { ok: false, reason: 'Attempt not submitted' };
   }
+  // Descriptive answers must be marked first: the current score is
+  // provisional and a signed certificate must carry the final one.
+  if (attempt.marking_status === 'pending') {
+    return { ok: false, pendingMarking: true, reason: 'Manual marking pending — mark descriptive answers in Results first' };
+  }
   if (!attempt.passed) return { ok: false, reason: 'Student did not pass' };
   if (exam.is_practice) return { ok: false, reason: 'Practice exam — certificates are not issued' };
 
@@ -138,7 +143,7 @@ async function generateCertificatesForExam(examId, adminId, opts = {}) {
   } else {
     attempts = db.prepare(`SELECT * FROM exam_attempts WHERE exam_id = ? AND status IN ('submitted','auto_submitted')`).all(examId);
   }
-  const generated = []; const skipped = []; const failed = [];
+  const generated = []; const skipped = []; const failed = []; let pendingMarking = 0;
   for (const attempt of attempts) {
     const student = db.prepare('SELECT admission_number, surname, first_name FROM students WHERE id = ?').get(attempt.student_id);
     const label = student ? `${student.surname} ${student.first_name} (${student.admission_number})` : `student ${attempt.student_id}`;
@@ -146,7 +151,10 @@ async function generateCertificatesForExam(examId, adminId, opts = {}) {
       const result = await issueForAttempt(attempt, exam, admin, {
         regenerate: !!opts.regenerate, issuerName: opts.issuerName, issuerDesignation: opts.issuerDesignation,
       });
-      if (!result.ok) failed.push({ student: label, reason: result.reason });
+      if (!result.ok) {
+        if (result.pendingMarking) pendingMarking++;
+        failed.push({ student: label, reason: result.reason });
+      }
       else if (result.skipped) skipped.push({ student: label, certificate_number: result.certNumber, reason: result.reason });
       else {
         try { await storeCertificatePdf(result, attempt, exam); } catch (e) { console.error('PDF store failed:', e.message); }
@@ -154,7 +162,7 @@ async function generateCertificatesForExam(examId, adminId, opts = {}) {
       }
     } catch (err) { failed.push({ student: label, reason: err.message }); }
   }
-  return { generated, skipped, failed };
+  return { generated, skipped, failed, pendingMarking };
 }
 
 // List certificates
@@ -185,11 +193,11 @@ router.post('/generate', async (req, res) => {
   const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!requireExamAccess(req, res, exam)) return;
-  const { generated, skipped, failed } = await generateCertificatesForExam(examId, req.admin.id, {
+  const { generated, skipped, failed, pendingMarking } = await generateCertificatesForExam(examId, req.admin.id, {
     studentIds, regenerate, issuerName, issuerDesignation,
   });
-  logActivity(req.admin.username || 'admin', 'CERTIFICATES_GENERATED', `exam=${examId} generated=${generated.length} skipped=${skipped.length} failed=${failed.length}`, req.ip);
-  res.json({ generated, skipped, failed });
+  logActivity(req.admin.username || 'admin', 'CERTIFICATES_GENERATED', `exam=${examId} generated=${generated.length} skipped=${skipped.length} failed=${failed.length} pendingMarking=${pendingMarking || 0}`, req.ip);
+  res.json({ generated, skipped, failed, pendingMarking: pendingMarking || 0 });
 });
 
 // Reissue a certificate

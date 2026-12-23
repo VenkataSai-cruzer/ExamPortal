@@ -35,6 +35,20 @@ function resultsVisible(exam) {
   return exam.results_visibility === 'immediate' || !!exam.results_published;
 }
 
+const isPaused = (exam) => !!(exam && exam.paused_at);
+// Frozen remaining time while paused: expiry minus the pause moment,
+// so the student's clock genuinely stops instead of counting down.
+function remainingSecondsFor(attempt, exam) {
+  const end = isPaused(exam) ? new Date(exam.paused_at).getTime() : Date.now();
+  return Math.max(0, Math.floor((new Date(attempt.expires_at).getTime() - end) / 1000));
+}
+function pausedResponse(res, exam) {
+  return res.status(409).json({
+    error: 'Your teacher has paused this exam. Your timer is frozen and your answers are saved. Please wait.',
+    code: 'EXAM_PAUSED', paused: true, pauseReason: exam.pause_reason || null,
+  });
+}
+
 function shuffleArray(arr) {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -83,6 +97,7 @@ router.get('/available', (req, res) => {
       pass_mark_percent: e.pass_mark_percent,
       instructions: e.instructions,
       is_released: !!e.is_released,
+      is_paused: isPaused(e),
       flow_state: e.flow_state || (e.is_released ? 'live' : 'seating_published'),
       system_number: seat?.system_number || null,
       lab_row: seat?.lab_row ?? null,
@@ -90,8 +105,11 @@ router.get('/available', (req, res) => {
       attempt_status: attempt ? attempt.status : 'not_started',
       attempt_id: attempt ? attempt.id : null,
       can_resume: attempt && attempt.status === 'in_progress',
+      marking_status: attempt ? attempt.marking_status || 'not_required' : 'not_required',
       result: attempt && attempt.status !== 'in_progress' && resultsVisible(e)
-        ? { score: attempt.score, percentage: attempt.percentage, passed: !!attempt.passed }
+        ? (attempt.marking_status === 'pending'
+          ? { markingPending: true }
+          : { score: attempt.score, percentage: attempt.percentage, passed: !!attempt.passed })
         : null,
     };
   });
@@ -137,6 +155,9 @@ router.post('/:examId/start', (req, res) => {
   if (!existingAttempt && !exam.is_released) {
     return res.status(403).json({ error: 'This exam has not been started by your teacher yet. Please wait.' });
   }
+  // A new attempt must not start (and burn timer) during a pause.
+  // Students already writing resume into the paused screen instead.
+  if (!existingAttempt && isPaused(exam)) return pausedResponse(res, exam);
 
   let attempt = existingAttempt;
 
@@ -144,11 +165,11 @@ router.post('/:examId/start', (req, res) => {
     if (attempt.status !== 'in_progress') {
       return res.status(400).json({ error: 'You have already completed this exam.' });
     }
-    if (new Date(attempt.expires_at) < new Date()) {
+    if (!isPaused(exam) && new Date(attempt.expires_at) < new Date()) {
       // Time already up - auto submit now
       return res.status(410).json({ error: 'Your time for this exam has expired.', shouldSubmit: true, attemptId: attempt.id });
     }
-    // Resume existing attempt
+    // Resume existing attempt (paused screen if the exam is paused)
     return res.json(buildAttemptPayload(attempt, exam));
   }
 
@@ -168,9 +189,10 @@ router.post('/:examId/start', (req, res) => {
   let orderedIds;
   if (exam.adaptive) {
     const poolWithDifficulty = snapshotQuestions.length
-      ? snapshotQuestions.map((q) => ({ id: q.id, difficulty: q.difficulty }))
+      ? snapshotQuestions.filter((q) => (q.question_type || 'mcq') === 'mcq').map((q) => ({ id: q.id, difficulty: q.difficulty }))
       : db.prepare(
-          `SELECT q.id, q.difficulty FROM exam_questions eq JOIN questions q ON q.id = eq.question_id WHERE eq.exam_id = ?`
+          `SELECT q.id, q.difficulty FROM exam_questions eq JOIN questions q ON q.id = eq.question_id
+           WHERE eq.exam_id = ? AND COALESCE(q.question_type,'mcq') = 'mcq'`
         ).all(exam.id);
     const first = pickNextQuestion(poolWithDifficulty, [], 'easy');
     if (!first) return res.status(400).json({ error: 'This exam does not have enough questions configured. Please contact your administrator.' });
@@ -218,7 +240,7 @@ router.post('/:examId/start', (req, res) => {
     attempt = db.prepare('SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?').get(exam.id, req.student.id);
     if (!attempt) return res.status(500).json({ error: 'Failed to load exam attempt.' });
     if (attempt.status !== 'in_progress') return res.status(400).json({ error: 'You have already completed this exam.' });
-    if (new Date(attempt.expires_at) < new Date()) {
+    if (!isPaused(exam) && new Date(attempt.expires_at) < new Date()) {
       return res.status(410).json({ error: 'Your time for this exam has expired.', shouldSubmit: true, attemptId: attempt.id });
     }
     return res.json(buildAttemptPayload(attempt, exam));
@@ -249,7 +271,7 @@ function buildAttemptPayload(attempt, exam) {
       { key: 'D', text: q.option_d },
     ];
 
-    if (exam.shuffle_options) {
+    if (exam.shuffle_options && (q.question_type || 'mcq') !== 'descriptive') {
       if (!optionOrderMap[qid]) {
         optionOrderMap[qid] = shuffleArray(['A', 'B', 'C', 'D']);
       }
@@ -259,11 +281,16 @@ function buildAttemptPayload(attempt, exam) {
 
     const answer = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ? AND question_id = ?').get(attempt.id, qid);
 
+    const descriptive = (q.question_type || 'mcq') === 'descriptive';
     return {
       id: q.id,
       question_text: q.question_text,
-      options,
+      question_type: descriptive ? 'descriptive' : 'mcq',
+      // Descriptive questions have no options; model_answer is a teacher
+      // marking guide and is deliberately never included here.
+      options: descriptive ? [] : options,
       selected_option: answer ? answer.selected_option : null,
+      text_answer: answer ? answer.text_answer || '' : '',
       is_flagged: answer ? !!answer.is_flagged : false,
       difficulty: q.difficulty || 'medium',
       locked: answer ? !!answer.locked : false,
@@ -280,6 +307,9 @@ function buildAttemptPayload(attempt, exam) {
     examTitle: exam.title,
     durationMinutes: exam.duration_minutes,
     expiresAt: attempt.expires_at,
+    paused: isPaused(exam),
+    pauseReason: exam.pause_reason || null,
+    remainingSeconds: remainingSecondsFor(attempt, exam),
     startedAt: attempt.started_at,
     instructions: exam.instructions,
     adaptive: !!exam.adaptive,
@@ -293,7 +323,7 @@ function buildAttemptPayload(attempt, exam) {
 
 // Autosave a single answer
 router.post('/attempt/:attemptId/answer', (req, res) => {
-  const { questionId, selectedOption, isFlagged, isSkipped, clientUpdatedAt, finalize } = req.body;
+  const { questionId, selectedOption, textAnswer, isFlagged, isSkipped, clientUpdatedAt, finalize } = req.body;
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ? AND student_id = ?').get(req.params.attemptId, req.student.id);
   if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
   const binding = getDeviceBinding(req, attempt.exam_id);
@@ -306,6 +336,8 @@ router.post('/attempt/:attemptId/answer', (req, res) => {
     db.prepare('UPDATE exam_attempts SET device_id = ?, device_session_id = ? WHERE id = ?').run(binding.deviceId, binding.sessionId, attempt.id);
   }
   if (attempt.status !== 'in_progress') return res.status(400).json({ error: 'This exam has already been submitted.' });
+  const examRowForPause = db.prepare('SELECT paused_at, pause_reason FROM exams WHERE id = ?').get(attempt.exam_id);
+  if (isPaused(examRowForPause)) return pausedResponse(res, examRowForPause);
   if (new Date(attempt.expires_at) < new Date()) return res.status(410).json({ error: 'Time expired.', shouldSubmit: true });
 
   const existingAnswer = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ? AND question_id = ?').get(req.params.attemptId, questionId);
@@ -316,6 +348,15 @@ router.post('/attempt/:attemptId/answer', (req, res) => {
   if (normalizedOption !== null && !['A', 'B', 'C', 'D'].includes(normalizedOption)) {
     return res.status(400).json({ error: 'Invalid selected option.' });
   }
+  // Descriptive text answer: bounded length, stored verbatim (rendered
+  // as text everywhere; never interpreted as HTML).
+  let normalizedText = null;
+  if (textAnswer !== undefined) {
+    if (typeof textAnswer !== 'string') return res.status(400).json({ error: 'textAnswer must be text.' });
+    if (textAnswer.length > 20000) return res.status(400).json({ error: 'Answer is too long (20,000 characters maximum).' });
+    normalizedText = textAnswer;
+  }
+  const hasAnswer = normalizedOption !== null || !!(normalizedText && normalizedText.trim());
   // Clamp the client clock: a far-future timestamp must not poison the
   // stale-write guard and silently drop every later autosave.
   const nowMs = Date.now();
@@ -331,14 +372,17 @@ router.post('/attempt/:attemptId/answer', (req, res) => {
 
   db.prepare(
     `UPDATE attempt_answers SET selected_option = ?, is_flagged = ?, is_skipped = ?,
-     answered_at = CASE WHEN ? IS NOT NULL THEN datetime('now') ELSE answered_at END,
+     text_answer = CASE WHEN ? IS NOT NULL THEN ? ELSE text_answer END,
+     answered_at = CASE WHEN ? THEN datetime('now') ELSE answered_at END,
      client_updated_at = ?
      WHERE attempt_id = ? AND question_id = ?`
   ).run(
     normalizedOption,
     isFlagged ? 1 : 0,
-    isSkipped || normalizedOption === null ? 1 : 0,
-    normalizedOption,
+    isSkipped || !hasAnswer ? 1 : 0,
+    normalizedText,
+    normalizedText,
+    hasAnswer ? 1 : 0,
     String(effectiveClientMs),
     req.params.attemptId,
     questionId
@@ -369,9 +413,10 @@ router.post('/attempt/:attemptId/answer', (req, res) => {
       return res.json({ saved: true, adaptive: true, complete: true, currentDifficulty: next, difficultyReached: reached, answeredCount, totalQuestions: exam.num_questions });
     }
     const poolWithDifficulty = snap
-      ? snap.payload.questions.map((q) => ({ id: q.id, difficulty: q.difficulty }))
+      ? snap.payload.questions.filter((q) => (q.question_type || 'mcq') === 'mcq').map((q) => ({ id: q.id, difficulty: q.difficulty }))
       : db.prepare(
-          `SELECT q.id, q.difficulty FROM exam_questions eq JOIN questions q ON q.id = eq.question_id WHERE eq.exam_id = ?`
+          `SELECT q.id, q.difficulty FROM exam_questions eq JOIN questions q ON q.id = eq.question_id
+           WHERE eq.exam_id = ? AND COALESCE(q.question_type,'mcq') = 'mcq'`
         ).all(exam.id);
     const nextQuestionRow = pickNextQuestion(poolWithDifficulty, servedIds, next);
     if (!nextQuestionRow) {
@@ -410,8 +455,15 @@ router.post('/attempt/:attemptId/heartbeat', (req, res) => {
   db.prepare(`UPDATE exam_attempts SET last_seen_at = datetime('now') WHERE id = ?`).run(req.params.attemptId);
 
   const updated = db.prepare('SELECT tab_switch_count, expires_at FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
-  const remainingSeconds = Math.max(0, Math.floor((new Date(updated.expires_at).getTime() - Date.now()) / 1000));
-  res.json({ tabSwitchCount: updated.tab_switch_count, expiresAt: updated.expires_at, timeExpired: new Date(updated.expires_at) < new Date(), remainingSeconds, serverTime: Date.now() });
+  const exam = db.prepare('SELECT paused_at, pause_reason FROM exams WHERE id = ?').get(attempt.exam_id);
+  const paused = isPaused(exam);
+  const remainingSeconds = remainingSecondsFor(updated, exam);
+  res.json({
+    tabSwitchCount: updated.tab_switch_count, expiresAt: updated.expires_at,
+    timeExpired: !paused && new Date(updated.expires_at) < new Date(),
+    remainingSeconds, paused, pauseReason: exam ? exam.pause_reason || null : null,
+    serverTime: Date.now(),
+  });
 });
 
 // Submit / finish exam (manual or auto on timeout)
@@ -425,6 +477,8 @@ router.post('/attempt/:attemptId/submit', (req, res) => {
     return res.status(403).json({ error: 'Device mismatch.' });
   }
 
+  const examForPause = db.prepare('SELECT paused_at, pause_reason FROM exams WHERE id = ?').get(attempt.exam_id);
+  if (attempt.status === 'in_progress' && isPaused(examForPause)) return pausedResponse(res, examForPause);
   const wasInProgress = attempt.status === 'in_progress';
   const updatedAttempt = finalizeAttempt(attempt.id, !!auto);
 
@@ -439,11 +493,14 @@ router.post('/attempt/:attemptId/submit', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(updatedAttempt.exam_id);
   const visible = resultsVisible(exam);
 
-  if (!visible) {
+  if (!visible || updatedAttempt.marking_status === 'pending') {
     return res.json({
       submitted: true,
       resultAvailable: false,
-      message: 'Your exam has been submitted. Results will be available after publication.',
+      markingPending: updatedAttempt.marking_status === 'pending',
+      message: updatedAttempt.marking_status === 'pending'
+        ? 'Your exam has been submitted. Descriptive answers are waiting for teacher marking; your final result will be available after marking.'
+        : 'Your exam has been submitted. Results will be available after publication.',
       submittedAt: updatedAttempt.submitted_at,
     });
   }
@@ -490,23 +547,32 @@ router.get('/attempt/:attemptId/review', (req, res) => {
     if (!q) return null;
     const ans = ansMap[qid];
     const maxMarks = marksByQ[qid] || 1;
+    const descriptive = (q.question_type || 'mcq') === 'descriptive';
     let awarded = 0;
     let status = 'unanswered';
-    if (ans && ans.selected_option) {
+    if (descriptive) {
+      if (ans && ans.manual_marks !== null && ans.manual_marks !== undefined) {
+        awarded = ans.manual_marks; status = 'marked';
+      } else if (ans && ans.text_answer && ans.text_answer.trim()) status = 'marking_pending';
+    } else if (ans && ans.selected_option) {
       if (q.correct_option === ans.selected_option) { awarded = maxMarks; status = 'correct'; }
       else { status = 'incorrect'; if (attempt.negative_marking) awarded = -maxMarks; }
     }
     const item = {
       question_id: q.id,
       question_text: q.question_text,
-      options: { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d },
+      question_type: descriptive ? 'descriptive' : 'mcq',
+      options: descriptive ? {} : { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d },
       student_answer: ans ? ans.selected_option : null,
+      text_answer: ans ? ans.text_answer || '' : '',
+      manual_feedback: ans ? ans.manual_feedback || null : null,
       awarded_marks: awarded,
       max_marks: maxMarks,
       status,
     };
-    // correct answers permitted because results are visible
-    item.correct_option = q.correct_option;
+    // correct answers permitted because results are visible (MCQ only;
+    // the descriptive model answer stays a teacher marking guide)
+    if (!descriptive) item.correct_option = q.correct_option;
     return item;
   }).filter(Boolean);
 
@@ -525,6 +591,8 @@ router.get('/attempt/:attemptId/review', (req, res) => {
       percentage: attempt.percentage,
       passed: !!attempt.passed,
       negative_marking: !!attempt.negative_marking,
+      marking_status: attempt.marking_status || 'not_required',
+      total_marks: attempt.total_marks,
     },
     questions,
   });

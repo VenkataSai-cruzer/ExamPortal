@@ -28,7 +28,7 @@ function finalizeAttempt(attemptId, auto) {
           pass_mark_percent: exam.pass_mark_percent,
         },
   });
-  const { correct, wrong, skipped, score, percentage, passed } = metrics;
+  const { correct, wrong, skipped, score, percentage, passed, totalMarks, markingStatus } = metrics;
   const total = metrics.total;
   const newStatus = auto ? 'auto_submitted' : 'submitted';
 
@@ -39,9 +39,10 @@ function finalizeAttempt(attemptId, auto) {
   const updated = db.transaction(() => {
     const row = db.prepare(
       `UPDATE exam_attempts SET status = ?, submitted_at = datetime('now'), score = ?, total_questions = ?,
-       correct_count = ?, wrong_count = ?, skipped_count = ?, percentage = ?, passed = ?
+       correct_count = ?, wrong_count = ?, skipped_count = ?, percentage = ?, passed = ?,
+       total_marks = ?, marking_status = ?
        WHERE id = ? AND status = 'in_progress'`
-    ).run(newStatus, score, total, correct, wrong, skipped, percentage, passed, attempt.id);
+    ).run(newStatus, score, total, correct, wrong, skipped, percentage, passed, totalMarks, markingStatus, attempt.id);
     return row.changes > 0 ? db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(attempt.id) : null;
   })();
 
@@ -53,7 +54,11 @@ function finalizeAttempt(attemptId, auto) {
 }
 
 function finalizeExpiredAttempts() {
-  const expired = db.prepare(`SELECT id FROM exam_attempts WHERE status = 'in_progress' AND datetime(expires_at) < datetime('now')`).all();
+  // A teacher-paused exam freezes every timer: never auto-submit its
+  // attempts, however long the pause lasts. Resume extends expires_at
+  // by the paused duration, so expiry math stays correct afterwards.
+  const expired = db.prepare(`SELECT a.id FROM exam_attempts a JOIN exams e ON e.id = a.exam_id
+    WHERE a.status = 'in_progress' AND e.paused_at IS NULL AND datetime(a.expires_at) < datetime('now')`).all();
   for (const row of expired) {
     finalizeAttempt(row.id, true);
   }

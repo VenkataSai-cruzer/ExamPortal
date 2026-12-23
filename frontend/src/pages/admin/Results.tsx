@@ -10,11 +10,13 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 interface ResultRow {
   id: number; student_id: number; admission_number: string; surname: string; first_name: string;
   class_name: string | null; system_number: string | null; correct_count: number; total_questions: number;
+  score: number; total_marks: number | null; marking_status?: string;
   percentage: number; passed: number; submitted_at: string; tab_switch_count: number;
 }
 interface Stats { totalAttempts: number; highest: number; lowest: number; average: number; passCount: number; failCount: number; }
 interface ItemRow {
   question_id: number; question_text: string; difficulty: string | null;
+  question_type?: string; marked?: number;
   served: number; correct: number; skipped: number; facility_percent: number;
   discrimination: number | null; discrimination_label: string | null; flag: string | null;
   correct_option: string | null;
@@ -41,6 +43,12 @@ export default function Results() {
   const [regradeTarget, setRegradeTarget] = useState<ItemRow | null>(null);
   const [regradeOption, setRegradeOption] = useState('A');
   const [regradeReason, setRegradeReason] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [examsLoading, setExamsLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [markInputs, setMarkInputs] = useState<Record<number, { marks: string; feedback: string }>>({});
+  const [markingBusy, setMarkingBusy] = useState(false);
   const { admin } = useAdminAuth();
   const isAdmin = admin?.role === 'admin';
 
@@ -48,25 +56,50 @@ export default function Results() {
     api.get('/exams').then((res) => {
       setExams(res.data.exams);
       if (!examId && res.data.exams.length > 0) setExamId(String(res.data.exams[0].id));
-    });
+    }).catch((err) => setLoadError(apiErrorMessage(err)))
+      .finally(() => setExamsLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
+  const loadResults = () => {
     if (!examId) return;
-    setSearchParams({ examId }); setLoading(true);
+    setLoading(true);
     api.get(`/results/exam/${examId}`).then((res) => {
       setResults(res.data.results); setStats(res.data.stats); setAbsentees(res.data.absentees);
-    }).finally(() => setLoading(false));
+      setLoadError('');
+    }).catch((err) => setLoadError(apiErrorMessage(err)))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    if (!examId) return;
+    setSearchParams({ examId });
+    // Never show the previous exam's figures while the next one loads.
+    setResults([]); setStats(null); setAbsentees([]); setAnalysis([]);
+    loadResults();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [examId]);
 
   useEffect(() => {
-    if (!reviewAttemptId) { setReviewData(null); return; }
+    if (!reviewAttemptId) { setReviewData(null); setReviewError(''); return; }
     setReviewLoading(true);
+    setReviewData(null);
+    setReviewError('');
     api.get(`/results/attempt/${reviewAttemptId}/review`)
-      .then((res) => setReviewData(res.data))
-      .catch((err) => showToast(apiErrorMessage(err), 'error'))
+      .then((res) => {
+        setReviewData(res.data);
+        const inputs: Record<number, { marks: string; feedback: string }> = {};
+        for (const q of res.data.questions || []) {
+          if (q.question_type === 'descriptive') {
+            inputs[q.question_id] = {
+              marks: q.manual_marks === null || q.manual_marks === undefined ? '' : String(q.manual_marks),
+              feedback: q.manual_feedback || '',
+            };
+          }
+        }
+        setMarkInputs(inputs);
+      })
+      .catch((err) => setReviewError(apiErrorMessage(err)))
       .finally(() => setReviewLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewAttemptId]);
@@ -82,17 +115,20 @@ export default function Results() {
   }, [examId, tab]);
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || busyAction) return;
+    setBusyAction(true);
     try {
       await api.delete(`/results/attempt/${deleteTarget.id}`);
       showToast('Result deleted. Student can retake the exam.');
       setDeleteTarget(null);
-      setResults((p) => p.filter((r) => r.id !== deleteTarget.id));
+      loadResults();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyAction(false); }
   };
 
   const handleRegrade = async () => {
-    if (!regradeTarget || !regradeReason.trim()) return;
+    if (!regradeTarget || !regradeReason.trim() || busyAction) return;
+    setBusyAction(true);
     try {
       const res = await api.post(`/results/exam/${examId}/regrade`, {
         questionId: regradeTarget.question_id, correctOption: regradeOption, reason: regradeReason.trim(),
@@ -104,6 +140,41 @@ export default function Results() {
       ]);
       setResults(r.data.results); setStats(r.data.stats); setAbsentees(r.data.absentees); setAnalysis(i.data.items);
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyAction(false); }
+  };
+
+  const visibleResults = results.filter((r) =>
+    !resultSearch.trim() ||
+    `${r.admission_number} ${r.surname} ${r.first_name}`.toLowerCase().includes(resultSearch.trim().toLowerCase()));
+  const saveMarking = async () => {
+    if (!reviewAttemptId || !reviewData) return;
+    const descriptive = (reviewData.questions || []).filter((q: any) => q.question_type === 'descriptive');
+    const marks = [];
+    for (const q of descriptive) {
+      const input = markInputs[q.question_id];
+      if (!input || input.marks === '') {
+        showToast(`Enter marks for every descriptive answer (0–${q.max_marks}), including 0 for blank answers.`, 'error');
+        return;
+      }
+      const value = Number(input.marks);
+      if (!Number.isFinite(value) || value < 0 || value > q.max_marks) {
+        showToast(`Marks must be between 0 and ${q.max_marks}.`, 'error');
+        return;
+      }
+      marks.push({ questionId: q.question_id, marks: value, feedback: input.feedback.trim() || undefined });
+    }
+    setMarkingBusy(true);
+    try {
+      const res = await api.post(`/results/attempt/${reviewAttemptId}/mark`, { marks });
+      showToast(res.data.message);
+      const [review, list] = await Promise.all([
+        api.get(`/results/attempt/${reviewAttemptId}/review`),
+        api.get(`/results/exam/${examId}`),
+      ]);
+      setReviewData(review.data);
+      setResults(list.data.results); setStats(list.data.stats); setAbsentees(list.data.absentees);
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setMarkingBusy(false); }
   };
 
   const exportFile = (type: 'excel' | 'pdf') =>
@@ -117,11 +188,12 @@ export default function Results() {
           <p className="page-subtitle">View and export student exam results.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select className="input w-56" value={examId} onChange={(e) => setExamId(e.target.value)}>
+          <select className="input w-56" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>
+            {exams.length === 0 && <option value="">{examsLoading ? 'Loading exams…' : 'No exams yet'}</option>}
             {exams.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
           </select>
-          <button className="btn-secondary btn-sm" onClick={() => exportFile('excel')} disabled={!examId}>Excel</button>
-          <button className="btn-secondary btn-sm" onClick={() => exportFile('pdf')} disabled={!examId}>PDF</button>
+          <button className="btn-secondary btn-sm" onClick={() => exportFile('excel')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export Excel</button>
+          <button className="btn-secondary btn-sm" onClick={() => exportFile('pdf')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export PDF</button>
         </div>
       </div>
 
@@ -142,10 +214,37 @@ export default function Results() {
         </div>
       )}
 
-      <input className="input max-w-xs" placeholder="Search registration no. or name…" value={resultSearch} onChange={(e) => setResultSearch(e.target.value)} />
+      {loadError && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+          <span>Could not load results: {loadError}</span>
+          <button className="btn-secondary btn-sm" onClick={loadResults}>Try again</button>
+        </div>
+      )}
+      {!examsLoading && exams.length === 0 && !loadError && (
+        <p className="text-sm text-gray-400">No exams yet. Create and run an exam first — results will appear here.</p>
+      )}
+
+      {tab === 'results' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input className="input max-w-xs" placeholder="Search registration no. or name…" aria-label="Search results" value={resultSearch} onChange={(e) => setResultSearch(e.target.value)} />
+          {resultSearch && (
+            <>
+              <span className="text-xs text-gray-400">{visibleResults.length} of {results.length} shown</span>
+              <button className="btn-ghost btn-sm" onClick={() => setResultSearch('')}>Clear search</button>
+            </>
+          )}
+        </div>
+      )}
+      {results.some((r) => r.marking_status === 'pending') && (
+        <div className="card p-3 bg-amber-50 border-amber-200/60 text-amber-900 text-sm">
+          <span className="font-semibold">{results.filter((r) => r.marking_status === 'pending').length} attempt(s) waiting for manual marking.</span>{' '}
+          Open Review on each student, award marks for descriptive answers, then publish results / generate certificates.
+          Scores shown for those students are provisional.
+        </div>
+      )}
 
       {/* Tabs */}
-      <div className="flex gap-0 border-b border-gray-200" role="tablist" aria-label="Results views">
+      <div className="page-tabs flex gap-0 border-b border-gray-200 overflow-x-auto" role="tablist" aria-label="Results views">
         {([['results', 'Results'], ['analysis', 'Item analysis']] as const).map(([key, label]) => (
           <button key={key} role="tab" aria-selected={tab === key}
             onClick={() => setTab(key)}
@@ -175,12 +274,14 @@ export default function Results() {
                   <td className="text-gray-400">{idx + 1}</td>
                   <td className="max-w-xs truncate text-gray-800" title={item.question_text}>{item.question_text}</td>
                   <td className="text-center tabular-nums">{item.served}</td>
-                  <td className="text-center tabular-nums">{item.correct}</td>
-                  <td className="text-center tabular-nums">{item.facility_percent}%</td>
+                  <td className="text-center tabular-nums">{item.question_type === 'descriptive' ? `${item.marked || 0} marked` : item.correct}</td>
+                  <td className="text-center tabular-nums">{item.question_type === 'descriptive' && !(item.marked) ? '—' : `${item.facility_percent}%`}</td>
                   <td className="text-center text-xs">{item.discrimination === null ? <span className="text-gray-400">—</span> : `${item.discrimination} (${item.discrimination_label?.replace('_', ' ')})`}</td>
-                  <td className="text-center text-xs text-gray-500 tabular-nums">{item.opt_a}/{item.opt_b}/{item.opt_c}/{item.opt_d}</td>
+                  <td className="text-center text-xs text-gray-500 tabular-nums">{item.question_type === 'descriptive' ? 'Descriptive' : `${item.opt_a}/${item.opt_b}/${item.opt_c}/${item.opt_d}`}</td>
                   <td>{item.flag ? <span className={`badge ${item.flag === 'very_easy' ? 'badge-neutral' : 'badge-warning'}`}>{item.flag === 'very_easy' ? 'Very easy' : 'Review key'}</span> : <span className="text-gray-300">—</span>}</td>
-                  <td className="text-right">{isAdmin
+                  <td className="text-right">{item.question_type === 'descriptive'
+                    ? <span className="text-xs text-gray-400">Manual marking</span>
+                    : isAdmin
                     ? <button className="btn-ghost btn-sm" onClick={() => { setRegradeTarget(item); setRegradeOption(item.correct_option || 'A'); }}>Fix key</button>
                     : <span className="text-xs text-gray-400" title="Only admin can correct answer keys">Admin only</span>}</td>
                 </tr>
@@ -205,21 +306,29 @@ export default function Results() {
               {loading ? (
                 <tr><td colSpan={10} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
               ) : results.length === 0 ? (
-                <tr><td colSpan={10} className="py-12 text-center text-gray-400 text-sm">No submissions for this exam.</td></tr>
-              ) : results.filter((r) => !resultSearch || `${r.admission_number} ${r.surname} ${r.first_name}`.toLowerCase().includes(resultSearch.toLowerCase())).map((r) => (
+                <tr><td colSpan={10} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Results could not be loaded.' : 'No submissions for this exam yet.'}</td></tr>
+              ) : visibleResults.length === 0 ? (
+                <tr><td colSpan={10} className="py-12 text-center text-gray-400 text-sm">No results match “{resultSearch}”. Clear the search to see all {results.length} results.</td></tr>
+              ) : visibleResults.map((r) => (
                 <tr key={r.id}>
                   <td className="font-mono text-xs text-gray-700">{r.admission_number}</td>
                   <td className="font-medium text-gray-900">{r.surname} {r.first_name}</td>
                   <td className="text-gray-500">{r.class_name || '—'}</td>
                   <td className="font-mono text-xs text-gray-700">{r.system_number || '—'}</td>
                   <td className="text-center tabular-nums">{r.tab_switch_count ?? 0}</td>
-                  <td className="tabular-nums text-gray-700">{r.correct_count}/{r.total_questions}</td>
-                  <td className="font-semibold tabular-nums text-gray-900">{r.percentage}%</td>
-                  <td><span className={`badge ${r.passed ? 'badge-success' : 'badge-danger'}`}>{r.passed ? 'Pass' : 'Fail'}</span></td>
+                  <td className="tabular-nums text-gray-700">
+                    {r.total_marks !== null && r.total_marks !== undefined ? `${r.score}/${r.total_marks}` : `${r.correct_count}/${r.total_questions}`}
+                  </td>
+                  <td className="font-semibold tabular-nums text-gray-900">{r.marking_status === 'pending' ? '—' : `${r.percentage}%`}</td>
+                  <td>{r.marking_status === 'pending'
+                    ? <span className="badge badge-warning">Marking pending</span>
+                    : <span className={`badge ${r.passed ? 'badge-success' : 'badge-danger'}`}>{r.passed ? 'Pass' : 'Fail'}</span>}</td>
                   <td className="text-xs text-gray-400">{r.submitted_at}</td>
                   <td className="text-right">
                     <div className="flex justify-end gap-1">
-                      <button className="btn-ghost btn-sm" onClick={() => setReviewAttemptId(r.id)}>Review</button>
+                      <button className={`btn-ghost btn-sm ${r.marking_status === 'pending' ? 'font-semibold text-amber-700' : ''}`} onClick={() => setReviewAttemptId(r.id)}>
+                        {r.marking_status === 'pending' ? 'Mark' : 'Review'}
+                      </button>
                       <button className="btn-ghost btn-sm text-red-600 hover:bg-red-50" onClick={() => setDeleteTarget(r)}>Reset</button>
                     </div>
                   </td>
@@ -254,26 +363,48 @@ export default function Results() {
               </select></label>
             <label className="block text-sm">Reason (required, audit-logged)
               <input className="input mt-1" value={regradeReason} onChange={(e) => setRegradeReason(e.target.value)} placeholder="e.g. Key was B, verified from textbook" /></label>
+            {regradeOption === regradeTarget.correct_option && (
+              <p className="text-xs text-amber-700">That is already the current key — choose a different option to regrade.</p>
+            )}
             <div className="flex justify-end gap-2">
-              <button className="btn-secondary" onClick={() => setRegradeTarget(null)}>Cancel</button>
-              <button className="btn-primary" disabled={!regradeReason.trim()} onClick={handleRegrade}>Regrade all attempts</button>
+              <button className="btn-ghost" onClick={() => setRegradeTarget(null)} disabled={busyAction}>Cancel</button>
+              <button className="btn-primary" disabled={busyAction || !regradeReason.trim() || regradeOption === regradeTarget.correct_option} onClick={handleRegrade}>{busyAction ? 'Regrading…' : 'Regrade all attempts'}</button>
             </div>
+            {reviewData.questions.some((q: any) => q.question_type === 'descriptive') && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+                <p className="text-xs text-gray-400 max-w-md">
+                  Saving marks recomputes the final score. Results can be published and certificates
+                  generated once every descriptive answer is marked.
+                </p>
+                <button className="btn-primary" disabled={markingBusy} onClick={saveMarking}>
+                  {markingBusy ? 'Saving…' : 'Save marks'}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </Modal>
 
       <ConfirmDialog open={!!deleteTarget} title="Reset result"
         message={`Delete this result for ${deleteTarget?.surname} ${deleteTarget?.first_name}? They can retake the exam.`}
-        confirmLabel="Reset" onConfirm={handleDelete} onCancel={() => setDeleteTarget(null)} />
+        confirmLabel="Reset" busy={busyAction} onConfirm={handleDelete} onCancel={() => setDeleteTarget(null)} />
 
       <Modal open={!!reviewAttemptId} onClose={() => setReviewAttemptId(null)} title="Attempt review" size="xl">
-        {reviewLoading && <p className="text-gray-400 text-sm">Loading…</p>}
+        {reviewLoading && <p className="text-gray-400 text-sm">Loading attempt…</p>}
+        {!reviewLoading && reviewError && (
+          <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">
+            Could not load this attempt: {reviewError}
+          </div>
+        )}
         {!reviewLoading && reviewData && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
               <div><div className="text-xs text-gray-400">Student</div><div className="font-medium">{reviewData.attempt.student.surname} {reviewData.attempt.student.first_name}</div></div>
               <div><div className="text-xs text-gray-400">Exam</div><div className="font-medium">{reviewData.attempt.exam.title}</div></div>
-              <div><div className="text-xs text-gray-400">Score</div><div className="font-medium">{reviewData.attempt.score} ({reviewData.attempt.percentage}%)</div></div>
+              <div><div className="text-xs text-gray-400">Score</div><div className="font-medium">
+                {reviewData.attempt.score}{reviewData.attempt.total_marks != null ? `/${reviewData.attempt.total_marks}` : ''}
+                {reviewData.attempt.marking_status === 'pending' ? ' (provisional — marking pending)' : ` (${reviewData.attempt.percentage}%)`}
+              </div></div>
               <div><div className="text-xs text-gray-400">Status</div><div className="font-medium capitalize">{reviewData.attempt.status}</div></div>
             </div>
             <div className="text-xs text-gray-400">Started: {reviewData.attempt.started_at} · Submitted: {reviewData.attempt.submitted_at}</div>
@@ -282,16 +413,44 @@ export default function Results() {
                 <div key={q.question_id} className="border border-gray-200 rounded-xl p-4">
                   <div className="flex items-start justify-between gap-2 mb-3">
                     <p className="text-sm text-gray-900 font-medium">{idx + 1}. {q.question_text}</p>
-                    <span className={`badge shrink-0 ${q.status === 'correct' ? 'badge-success' : q.status === 'incorrect' ? 'badge-danger' : 'badge-neutral'}`}>{q.status}</span>
+                    <span className={`badge shrink-0 ${q.status === 'correct' || q.status === 'marked' ? 'badge-success' : q.status === 'incorrect' ? 'badge-danger' : q.status === 'marking_pending' ? 'badge-warning' : 'badge-neutral'}`}>
+                      {q.status === 'marking_pending' ? 'marking pending' : q.status}
+                    </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 text-xs mb-2">
-                    {(['A','B','C','D'] as const).map((k) => (
-                      <div key={k} className={`${q.student_answer === k ? 'font-semibold text-indigo-700' : 'text-gray-600'} ${q.correct_option === k ? 'text-emerald-700' : ''}`}>
-                        {k}. {q.options[k]}{q.correct_option === k ? ' ✓' : ''}
+                  {q.question_type === 'descriptive' ? (
+                    <div className="space-y-3">
+                      <div className="bg-gray-50 border border-gray-100 rounded-lg p-3 text-sm text-gray-800 whitespace-pre-wrap">
+                        {q.text_answer && q.text_answer.trim() ? q.text_answer : <span className="text-gray-400 italic">No answer written.</span>}
                       </div>
-                    ))}
-                  </div>
-                  <div className="text-xs text-gray-400">Marks: {q.awarded_marks}/{q.max_marks} · Answer: {q.student_answer || '—'}</div>
+                      {q.model_answer && (
+                        <div className="text-xs text-gray-500 bg-indigo-50/60 border border-indigo-100 rounded-lg p-3 whitespace-pre-wrap">
+                          <span className="font-semibold text-indigo-700">Model answer / marking guide: </span>{q.model_answer}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-end gap-3">
+                        <label className="text-sm">Marks (0–{q.max_marks})
+                          <input type="number" min={0} max={q.max_marks} step="0.5" className="input mt-1 w-28"
+                            value={markInputs[q.question_id]?.marks ?? ''}
+                            onChange={(e) => setMarkInputs((prev) => ({ ...prev, [q.question_id]: { marks: e.target.value, feedback: prev[q.question_id]?.feedback || '' } }))} />
+                        </label>
+                        <label className="text-sm flex-1 min-w-52">Feedback <span className="text-gray-400 font-normal">(optional, shown to student)</span>
+                          <input className="input mt-1" value={markInputs[q.question_id]?.feedback ?? ''}
+                            onChange={(e) => setMarkInputs((prev) => ({ ...prev, [q.question_id]: { marks: prev[q.question_id]?.marks || '', feedback: e.target.value } }))} />
+                        </label>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 gap-1.5 text-xs mb-2">
+                        {(['A','B','C','D'] as const).map((k) => (
+                          <div key={k} className={`${q.student_answer === k ? 'font-semibold text-indigo-700' : 'text-gray-600'} ${q.correct_option === k ? 'text-emerald-700' : ''}`}>
+                            {k}. {q.options[k]}{q.correct_option === k ? ' ✓' : ''}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="text-xs text-gray-400">Marks: {q.awarded_marks}/{q.max_marks} · Answer: {q.student_answer || '—'}</div>
+                    </>
+                  )}
                 </div>
               ))}
             </div>

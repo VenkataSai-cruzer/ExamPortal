@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import Modal from './Modal';
 
 interface ConfirmDialogProps {
@@ -5,20 +6,40 @@ interface ConfirmDialogProps {
   title: string;
   message: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   danger?: boolean;
+  /** Disable both actions while the confirmed action is in flight. */
+  busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 export default function ConfirmDialog({
-  open, title, message, confirmLabel = 'Confirm', danger = true, onConfirm, onCancel,
+  open, title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel',
+  danger = true, busy = false, onConfirm, onCancel,
 }: ConfirmDialogProps) {
+  const messageId = useId();
   return (
-    <Modal open={open} onClose={onCancel} title={title} size="sm">
-      <p className="text-sm text-gray-600 mb-5 leading-relaxed">{message}</p>
-      <div className="flex justify-end gap-2">
-        <button className="btn-ghost" onClick={onCancel}>Cancel</button>
-        <button className={danger ? 'btn-danger' : 'btn-primary'} onClick={onConfirm}>
+    <Modal
+      open={open}
+      onClose={() => { if (!busy) onCancel(); }}
+      title={title}
+      size="sm"
+      hideClose={busy}
+      describedById={messageId}
+    >
+      <p id={messageId} className="text-sm text-gray-600 mb-5 leading-relaxed whitespace-pre-line">{message}</p>
+      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+        {/* Cancel is the safe default and receives initial focus. */}
+        <button data-autofocus className="btn-ghost min-h-[44px]" disabled={busy} onClick={onCancel}>
+          {cancelLabel}
+        </button>
+        <button
+          className={`${danger ? 'btn-danger' : 'btn-primary'} min-h-[44px]`}
+          disabled={busy}
+          aria-busy={busy || undefined}
+          onClick={onConfirm}
+        >
           {confirmLabel}
         </button>
       </div>

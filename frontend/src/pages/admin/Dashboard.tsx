@@ -44,7 +44,7 @@ const Icon = ({ name, size = 16 }: { name: string; size?: number }) => {
   );
 };
 
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ text, disabled }: { text: string; disabled?: boolean }) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
     const done = () => {
@@ -76,9 +76,11 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       onClick={copy}
+      disabled={disabled}
+      title={disabled ? 'Server address not loaded yet' : 'Copy server address'}
       className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500
         hover:text-gray-900 border border-gray-200 hover:border-gray-300 bg-white
-        rounded-md px-2.5 py-1 transition-all duration-150"
+        rounded-md px-2.5 py-1 transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
     >
       <Icon name={copied ? 'check' : 'copy'} size={12} />
       {copied ? 'Copied' : 'Copy'}
@@ -113,12 +115,15 @@ export default function Dashboard() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [nextExam, setNextExam] = useState<any>(null);
   const [status, setStatus] = useState<ServerStatus | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     const load = () => {
-      api.get('/reports/summary').then((res) => setSummary(res.data)).catch(() => {});
-      api.get('/admin/server-status').then((res) => setStatus(res.data)).catch(() => {});
-      api.get('/exams').then((res) => { const list = res.data.exams || []; setNextExam(list.find((e: any) => ['kiosk_lobby','live','seating_published','draft'].includes(e.flow_state)) || list[0] || null); }).catch(() => {});
+      let failed = false;
+      const fail = () => { failed = true; setLoadError(true); };
+      api.get('/reports/summary').then((res) => { setSummary(res.data); if (!failed) setLoadError(false); }).catch(fail);
+      api.get('/admin/server-status').then((res) => setStatus(res.data)).catch(fail);
+      api.get('/exams').then((res) => { const list = res.data.exams || []; setNextExam(list.find((e: any) => ['kiosk_lobby','live','seating_published','draft'].includes(e.flow_state)) || list[0] || null); }).catch(fail);
     };
     load();
     const interval = setInterval(load, 8000);
@@ -131,13 +136,13 @@ export default function Dashboard() {
     <div className="max-w-5xl space-y-8">
 
       {/* ── Header ── */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="page-header flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-gray-900">Dashboard</h1>
           <p className="text-sm text-gray-500 mt-0.5">System overview</p>
         </div>
         <Link
-          to="/admin/exams"
+          to="/admin/exams?new=1"
           className="inline-flex items-center gap-1.5 bg-gray-900 text-white text-sm font-medium
             px-4 py-2 rounded-lg hover:bg-gray-800 transition-colors duration-150"
         >
@@ -145,6 +150,12 @@ export default function Dashboard() {
           New exam
         </Link>
       </div>
+
+      {loadError && (
+        <div className="card p-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+          Could not reach the server. Figures below may be missing or out of date — check the server is running; this page retries automatically.
+        </div>
+      )}
 
       {/* ── Server address ── */}
       <div className="card p-5 flex flex-wrap items-center justify-between gap-5">
@@ -156,9 +167,9 @@ export default function Dashboard() {
           </div>
         </div>
         <div className="flex items-center gap-4">
-          <CopyButton text={serverAddr} />
+          <CopyButton text={serverAddr} disabled={!status} />
           <div className="text-right">
-            <div className="text-2xl font-bold text-gray-900 tabular-nums">{status?.connectedClients ?? 0}</div>
+            <div className="text-2xl font-bold text-gray-900 tabular-nums">{status ? status.connectedClients : '—'}</div>
             <div className="flex items-center gap-1.5 justify-end">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               <span className="text-xs text-gray-500">connected</span>
@@ -201,71 +212,10 @@ export default function Dashboard() {
 
       {summary && (summary.totalStudents === 0 || summary.totalQuestions === 0 || summary.totalExams === 0) && <SetupWizard />}
 
-      {/* ── Get started (only shown when setup is incomplete) ── */}
-      {summary && (summary.totalStudents === 0 || summary.totalQuestions === 0 || summary.totalExams === 0) && (
-        <div className="card">
-          <div className="px-5 py-4 border-b border-gray-100">
-            <h2 className="text-sm font-semibold text-gray-900">Setup checklist</h2>
-            <p className="text-xs text-gray-400 mt-0.5">Complete these steps to run your first exam.</p>
-          </div>
-          <div className="divide-y divide-gray-100">
-            {[
-              {
-                done: summary.totalStudents > 0,
-                step: '1',
-                label: 'Add students',
-                detail: 'Import a class list or add students manually.',
-                to: '/admin/students/import',
-              },
-              {
-                done: summary.totalQuestions > 0,
-                step: '2',
-                label: 'Add questions',
-                detail: 'Build your question bank before creating an exam.',
-                to: '/admin/questions',
-              },
-              {
-                done: summary.totalExams > 0,
-                step: '3',
-                label: 'Create an exam',
-                detail: 'Set up and publish an exam for students.',
-                to: '/admin/exams',
-              },
-            ].map((s) => (
-              <Link
-                key={s.label}
-                to={s.to}
-                className="flex items-center gap-4 px-5 py-4 hover:bg-gray-50 transition-colors duration-100 group"
-              >
-                <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                  s.done ? 'bg-emerald-100 text-emerald-600' : 'bg-gray-900 text-white'
-                }`}>
-                  {s.done
-                    ? <Icon name="check" size={13} />
-                    : s.step}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className={`text-sm font-medium ${s.done ? 'line-through text-gray-400' : 'text-gray-900'}`}>
-                    {s.label}
-                  </div>
-                  <div className="text-xs text-gray-400 mt-0.5">{s.detail}</div>
-                </div>
-                {!s.done && (
-                  <span className="text-gray-300 group-hover:text-gray-500 transition-colors duration-100">
-                    <Icon name="arrow-right" size={15} />
-                  </span>
-                )}
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* ── Quick actions ── */}
       <div className="flex flex-wrap gap-2">
-        <Link to="/admin/live"            className="btn-secondary btn-sm gap-1.5"><Icon name="clock" size={13} /> Live monitor</Link>
         <Link to="/admin/students/import" className="btn-secondary btn-sm gap-1.5"><Icon name="users" size={13} /> Import students</Link>
-        <Link to="/admin/results"         className="btn-secondary btn-sm gap-1.5"><Icon name="award" size={13} /> Results</Link>
+        <Link to="/admin/questions"       className="btn-secondary btn-sm gap-1.5"><Icon name="file-text" size={13} /> Add questions</Link>
       </div>
 
       {/* ── Stats ── */}

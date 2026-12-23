@@ -33,8 +33,15 @@ router.get('/devices', (req, res) => {
   const now = Date.now();
   const devices = rows.map((d) => {
     const hb = d.last_heartbeat ? new Date(d.last_heartbeat + 'Z').getTime() : 0;
-    const online = hb > 0 && (now - hb) < 90000; // 90s
-    return { ...d, online };
+    const online = hb > 0 && (now - hb) < 45000;
+    const latest = db.prepare(
+      'SELECT command, status FROM device_commands WHERE device_id = ? ORDER BY id DESC LIMIT 1'
+    ).get(d.device_id);
+    const flagReasons = [];
+    if (d.approved && d.is_active && !online) flagReasons.push('Offline / no heartbeat');
+    if (latest?.command === 'START_KIOSK' && latest.status === 'failed') flagReasons.push('Kiosk failed to open');
+    if (d.approved && (!d.system_number || !d.lab_row || !d.lab_seat)) flagReasons.push('System number/row/seat not set');
+    return { ...d, online, health_flagged: flagReasons.length > 0, flag_reasons: flagReasons, latest_command_status: latest?.status || null };
   });
   res.json({ devices });
 });
@@ -212,6 +219,10 @@ router.post('/start', (req, res) => {
   const startExam = db.prepare('SELECT * FROM exams WHERE id = ?').get(examId);
   if (!startExam) return res.status(404).json({ error: 'Exam not found.' });
   if (!requireExamAccess(req, res, startExam)) return;
+  const other = db.prepare(
+    `SELECT id, title, flow_state FROM exams WHERE id != ? AND flow_state IN ('kiosk_lobby','live') ORDER BY id LIMIT 1`
+  ).get(examId);
+  if (other) return res.status(409).json({ error: `Lab is busy: "${other.title}" is ${other.flow_state === 'live' ? 'Live' : 'in Kiosk Lobby'}. End/stop that exam first.` });
   const { startKiosksForPlan } = require('../utils/kioskLaunch');
   const result = startKiosksForPlan({
     examId, planId,

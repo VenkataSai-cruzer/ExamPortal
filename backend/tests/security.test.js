@@ -59,7 +59,7 @@ before(async () => {
   const rp1 = (await axios.post(`${BASE}/api/students/${student.id}/reset-password`, {}, { headers: adminHeaders })).data;
   tempPassword = await completeForcedPasswordChange(student.admission_number, rp1.temporaryPassword);
 
-  const sr2 = await axios.post(`${BASE}/api/students`, { admission_number: 'T002', surname: 'Test2', first_name: 'Student2', class_id: classId }, { headers: adminHeaders });
+  const sr2 = await axios.post(`${BASE}/api/students`, { admission_number: 'T002', surname: 'Test2', first_name: 'Student2', class_id: classes[1].id }, { headers: adminHeaders });
   const students2 = (await axios.get(`${BASE}/api/students`, { headers: adminHeaders })).data.students;
   student2 = students2.find((s) => s.admission_number === 'T002');
   const rp2 = (await axios.post(`${BASE}/api/students/${student2.id}/reset-password`, {}, { headers: adminHeaders })).data;
@@ -111,7 +111,7 @@ test('wrong student assignment token rejected', async () => {
   await axios.patch(`${BASE}/api/admin/kiosks/devices/${dev.id}`, { approved: true, is_active: true }, { headers: adminHeaders });
   await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${deviceToken}` } });
 
-  const planRes = await axios.post(`${BASE}/api/admin/seating/plans`, { exam_id: examId, mode: 'random', student_ids: [student.id], device_ids: [deviceId] }, { headers: adminHeaders });
+  const planRes = await axios.post(`${BASE}/api/admin/seating/plans`, { exam_id: examId, mode: 'random' }, { headers: adminHeaders });
   await axios.post(`${BASE}/api/admin/seating/plans/${planRes.data.planId}/lock`, {}, { headers: adminHeaders });
   const ks = await axios.post(`${BASE}/api/admin/kiosks/start`, { examId, planId: planRes.data.planId }, { headers: adminHeaders });
   const assignmentToken = ks.data.results[0].assignmentToken;
@@ -135,7 +135,7 @@ test('authorized lab device completes an entire exam', async () => {
   await axios.patch(`${BASE}/api/admin/kiosks/devices/${dev.id}`, { approved: true, is_active: true }, { headers: adminHeaders });
   await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${deviceToken}` } });
 
-  const planRes = await axios.post(`${BASE}/api/admin/seating/plans`, { exam_id: examId, mode: 'random', student_ids: [student.id], device_ids: [deviceId] }, { headers: adminHeaders });
+  const planRes = await axios.post(`${BASE}/api/admin/seating/plans`, { exam_id: examId, mode: 'random' }, { headers: adminHeaders });
   const planId = planRes.data.planId;
   await axios.post(`${BASE}/api/admin/seating/plans/${planId}/lock`, {}, { headers: adminHeaders });
   const ks = await axios.post(`${BASE}/api/admin/kiosks/start`, { examId, planId }, { headers: adminHeaders });
@@ -195,32 +195,19 @@ test('revoked assignment is rejected', async () => {
   assert.strictEqual(status, 403);
 });
 
-test('reassigned device invalidates old binding', async () => {
-  // Register and approve a second device
-  const deviceId2 = 'dev-reassign-' + Date.now();
-  const reg2 = await axios.post(`${BASE}/api/kiosk/register`, { device_id: deviceId2, hostname: 'lab2' });
-  const dt2 = reg2.data.device_token;
-  await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${dt2}` } });
-  const devs2 = (await axios.get(`${BASE}/api/admin/kiosks/devices`, { headers: adminHeaders })).data.devices;
-  const dev2 = devs2.find((d) => d.device_id === deviceId2);
-  await axios.patch(`${BASE}/api/admin/kiosks/devices/${dev2.id}`, { approved: true, is_active: true }, { headers: adminHeaders });
-
-  // Create a locked plan with student on first device, then reassign to second
-  // Use an already approved first device id from a new registration
-  const deviceId1 = 'dev-reassign1-' + Date.now();
-  const reg1 = await axios.post(`${BASE}/api/kiosk/register`, { device_id: deviceId1, hostname: 'lab1' });
-  const dt1 = reg1.data.device_token;
-  await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${dt1}` } });
-  const devs1 = (await axios.get(`${BASE}/api/admin/kiosks/devices`, { headers: adminHeaders })).data.devices;
-  const dev1 = devs1.find((d) => d.device_id === deviceId1);
-  await axios.patch(`${BASE}/api/admin/kiosks/devices/${dev1.id}`, { approved: true, is_active: true }, { headers: adminHeaders });
-
-  const planRes = await axios.post(`${BASE}/api/admin/seating/plans`, { exam_id: examId, mode: 'normal', student_ids: [student.id], device_ids: [deviceId1, deviceId2], assignments: [{ studentId: student.id, deviceId: deviceId1 }] }, { headers: adminHeaders });
-  await axios.post(`${BASE}/api/admin/seating/plans/${planRes.data.planId}/lock`, {}, { headers: adminHeaders });
-
-  // Reassign student to second device
-  await axios.post(`${BASE}/api/admin/seating/plans/${planRes.data.planId}/reassign`, { student_id: student.id, new_device_id: deviceId2 }, { headers: adminHeaders });
-  assert.ok(true);
+test('manual seating selection removed; submitted student cannot be reassigned', async () => {
+  const manual = await axios.post(`${BASE}/api/admin/seating/plans`,
+    { exam_id: examId, mode: 'normal', assignments: [{ studentId: student.id, deviceId: 'x' }] },
+    { headers: adminHeaders, validateStatus: () => true });
+  assert.strictEqual(manual.status, 400, 'manual per-student system selection is rejected');
+  const oldRoute = await axios.post(`${BASE}/api/admin/seating/plans/1/reassign`,
+    { student_id: student.id, new_device_id: 'x' },
+    { headers: adminHeaders, validateStatus: () => true });
+  assert.strictEqual(oldRoute.status, 404, 'old seating reassign route is gone; fallback is in Live Monitor');
+  const submitted = await axios.post(`${BASE}/api/admin/live/exams/${examId}/reassign-system`,
+    { student_id: student.id, reason: 'system stuck' },
+    { headers: adminHeaders, validateStatus: () => true });
+  assert.strictEqual(submitted.status, 409, 'submitted attempt is not moved');
 });
 
 test('teacher permissions are enforced separately', async () => {

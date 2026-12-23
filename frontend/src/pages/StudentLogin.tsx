@@ -72,7 +72,7 @@ export default function StudentLogin() {
         <p className="text-sm text-gray-500 leading-relaxed">This PC has not received an exam assignment yet. This screen retries automatically every 5 seconds — do not close it.</p>
         <ol className="text-left text-sm text-gray-600 leading-relaxed mt-4 space-y-1 list-decimal list-inside">
           <li>Teacher: approve this PC in <b>Kiosks</b></li>
-          <li>Teacher: press <b>Publish</b> on the exam (seating auto-assigns), or Seating → Start Kiosk</li>
+          <li>Teacher: Publish Seating → Start Kiosk. If this system is stuck, go to faculty — they can move you to a spare system.</li>
           <li>Your login opens here automatically</li>
         </ol>
         {errorMsg && <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mt-4">{errorMsg} Retrying…</p>}

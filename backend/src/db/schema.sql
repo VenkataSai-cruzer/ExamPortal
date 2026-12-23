@@ -453,7 +453,7 @@ CREATE TABLE IF NOT EXISTS device_sessions (
   student_id          INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
   assignment_token    TEXT NOT NULL,          -- stored hashed
   status              TEXT NOT NULL DEFAULT 'pending'
-                      CHECK (status IN ('pending','active','stopped','expired')),
+                      CHECK (status IN ('pending','active','stopped','expired','quarantined')),
   expires_at          TEXT NOT NULL,
   created_by          INTEGER REFERENCES admin(id) ON DELETE SET NULL,
   created_at          TEXT NOT NULL DEFAULT (datetime('now')),

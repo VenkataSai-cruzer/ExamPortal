@@ -75,7 +75,7 @@ before(async () => {
     student = (await axios.get(`${BASE}/api/students`, { headers: admin })).data.students.find((s) => s.admission_number === 'SNAP001');
   }
   const plan = await axios.post(`${BASE}/api/admin/seating/plans`,
-    { exam_id: examId, mode: 'random', student_ids: [student.id], device_ids: ['dev-snap-1'] }, { headers: admin });
+    { exam_id: examId, mode: 'random' }, { headers: admin });
   await axios.post(`${BASE}/api/admin/seating/plans/${plan.data.planId}/lock`, {}, { headers: admin });
   const ks = await axios.post(`${BASE}/api/admin/kiosks/start`, { examId, planId: plan.data.planId }, { headers: admin });
   assignmentToken = ks.data.results[0].assignmentToken;

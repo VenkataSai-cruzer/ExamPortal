@@ -253,13 +253,20 @@ io.on('connection', (socket) => {
           const plan = exam
             ? db.prepare(`SELECT * FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`).get(exam.id)
             : null;
-          if (exam && exam.is_published && !submitted && plan) {
+          const seatStillMatches = plan && payloadObj.studentId && db.prepare(
+            'SELECT id FROM seating_assignments WHERE plan_id = ? AND student_id = ? AND device_id = ?'
+          ).get(plan.id, payloadObj.studentId, dev.device_id);
+          if (exam && exam.is_published && ['kiosk_lobby', 'live'].includes(exam.flow_state) && !submitted && plan && seatStillMatches) {
             const { startKiosksForPlan } = require('./utils/kioskLaunch');
             startKiosksForPlan({
               examId: exam.id, planId: plan.id, io,
               serverUrl: `${socket.handshake.secure ? 'https' : 'http'}://${socket.handshake.headers.host}`,
               actorId: null, ip: socket.handshake.address, onlyDeviceId: dev.device_id,
             });
+            db.prepare(`UPDATE device_commands SET status = 'acked', acked_at = datetime('now') WHERE id = ?`).run(cmd.id);
+          } else {
+            // Stale launch (exam ended/stopped or student moved to a spare):
+            // cancel it so this PC never opens the wrong student's exam.
             db.prepare(`UPDATE device_commands SET status = 'acked', acked_at = datetime('now') WHERE id = ?`).run(cmd.id);
           }
         } else if (cmd.command === 'STOP_EXAM') {

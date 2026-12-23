@@ -85,7 +85,7 @@ test('adaptive exam: starts easy, steps up on correct, locks answers, weighted s
   let planRes;
   try {
     planRes = await axios.post(`${BASE}/api/admin/seating/plans`,
-      { exam_id: examId, mode: 'random', student_ids: [student.id], device_ids: [deviceId] },
+      { exam_id: examId, mode: 'random' },
       { headers: adminHeaders });
   } catch (err) {
     throw new Error('seating plan failed: ' + JSON.stringify(err.response?.data) + ' student=' + JSON.stringify(student));

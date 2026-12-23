@@ -120,6 +120,43 @@ db.prepare(`UPDATE exams SET flow_state = CASE
   WHEN is_published = 1 THEN 'seating_published'
   ELSE 'draft' END
   WHERE flow_state = 'draft' AND (is_published = 1 OR is_released = 1)`).run();
+// Fallback reassignment quarantines a stuck system for that exam so it is
+// not offered again as a spare. Existing DBs need the status CHECK widened.
+try {
+  const sessionSql = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name='device_sessions'"
+  ).get()?.sql || '';
+  if (sessionSql && !sessionSql.includes("'quarantined'")) {
+    db.pragma('foreign_keys = OFF');
+    db.transaction(() => {
+      db.exec(`CREATE TABLE device_sessions_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        device_id TEXT NOT NULL,
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        assignment_token TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending'
+          CHECK (status IN ('pending','active','stopped','expired','quarantined')),
+        expires_at TEXT NOT NULL,
+        created_by INTEGER REFERENCES admin(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        stopped_at TEXT
+      )`);
+      db.exec(`INSERT INTO device_sessions_new
+        (id, device_id, exam_id, student_id, assignment_token, status, expires_at, created_by, created_at, stopped_at)
+        SELECT id, device_id, exam_id, student_id, assignment_token, status, expires_at, created_by, created_at, stopped_at
+        FROM device_sessions`);
+      db.exec('DROP TABLE device_sessions');
+      db.exec('ALTER TABLE device_sessions_new RENAME TO device_sessions');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_device_sessions_device ON device_sessions(device_id)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_device_sessions_exam ON device_sessions(exam_id)');
+    })();
+    db.pragma('foreign_keys = ON');
+  }
+} catch (e) {
+  try { db.pragma('foreign_keys = ON'); } catch (_) {}
+  throw e;
+}
 addColumnIfMissing('students', 'active', 'INTEGER NOT NULL DEFAULT 1');
 try {
   db.exec(`CREATE TABLE IF NOT EXISTS exam_events (

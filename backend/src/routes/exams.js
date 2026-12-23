@@ -2,7 +2,7 @@ const express = require('express');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
-const { autoLaunchKiosks, startKiosksForPlan, physicalOrder } = require('../utils/kioskLaunch');
+const { autoLaunchKiosks, startKiosksForPlan, physicalOrder, isOnline } = require('../utils/kioskLaunch');
 const { ensureSnapshot } = require('../utils/examSnapshot');
 const { assignedSubjectIds, canAccessSubject, requireExamAccess, requireSubjectAccess } = require('../utils/facultyScope');
 const { sanitizeText } = require('../utils/sanitize');
@@ -20,6 +20,24 @@ router.use((req, res, next) => {
   }
   next();
 });
+
+// One shared lab runs one exam at a time. Another exam may be prepared
+// (Draft/Seating Published), but kiosks cannot open for two exams.
+function otherRunningExam(examId) {
+  return db.prepare(
+    `SELECT id, title, flow_state FROM exams
+     WHERE id != ? AND flow_state IN ('kiosk_lobby','live') ORDER BY id LIMIT 1`
+  ).get(examId);
+}
+function rejectIfLabBusy(req, res, examId) {
+  const other = otherRunningExam(examId);
+  if (!other) return false;
+  res.status(409).json({
+    error: `Lab is busy: "${other.title}" is ${other.flow_state === 'live' ? 'Live' : 'in Kiosk Lobby'}. End/stop that exam before opening kiosks for another exam.`,
+    runningExamId: other.id,
+  });
+  return true;
+}
 
 function validateQuestionPool(questionIds, subjectId, classId) {
   if (!Array.isArray(questionIds) || questionIds.length === 0) return null;
@@ -291,24 +309,38 @@ router.get('/:id/preflight', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   const students = exam.class_id
-    ? db.prepare('SELECT COUNT(*) as c FROM students WHERE class_id = ?').get(exam.class_id).c
-    : db.prepare('SELECT COUNT(*) as c FROM students').get().c;
+    ? db.prepare('SELECT COUNT(*) as c FROM students WHERE class_id = ? AND active = 1').get(exam.class_id).c
+    : db.prepare('SELECT COUNT(*) as c FROM students WHERE active = 1').get().c;
   const devices = db.prepare('SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1').all();
-  const { isOnline } = require('../utils/kioskLaunch');
-  const online = devices.filter(isOnline).length;
+  const onlineDevices = devices.filter(isOnline);
   const questions = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(exam.id).c;
   const lockedPlan = db.prepare(
-    `SELECT id FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`
+    `SELECT id, mode FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`
   ).get(exam.id);
+  const seated = lockedPlan
+    ? db.prepare('SELECT COUNT(*) as c FROM seating_assignments WHERE plan_id = ?').get(lockedPlan.id).c : 0;
+  const assignedIds = lockedPlan ? new Set(db.prepare(
+    'SELECT device_id FROM seating_assignments WHERE plan_id = ?').all(lockedPlan.id).map((r) => r.device_id)) : new Set();
+  const spareOnline = onlineDevices.filter((d) => !assignedIds.has(d.device_id)).length;
+  const layoutMissing = devices.filter((d) => !d.system_number || !d.lab_row || !d.lab_seat).length;
+  const running = otherRunningExam(exam.id);
   const warnings = [];
   if (questions < exam.num_questions) warnings.push(`Question pool has ${questions}, exam needs ${exam.num_questions}.`);
-  if (!students) warnings.push('No students in this exam class yet.');
-  if (!online) warnings.push('No approved student PCs are online — kiosk mode will not open anywhere yet.');
-  else if (online < students) warnings.push(`Only ${online} of ${students} student PCs are online; the rest open automatically when they connect.`);
+  if (!students) warnings.push('No active students in the exam class yet.');
+  if (devices.length < students) warnings.push(`Only ${devices.length} approved lab system(s) for ${students} students. Approve more systems in Laboratory.`);
+  if (!onlineDevices.length) warnings.push('No approved student PCs are online — kiosk mode will not open anywhere yet.');
+  else if (onlineDevices.length < students) warnings.push(`Only ${onlineDevices.length} of ${students} student PCs are online; offline assigned PCs are flagged in Live Monitor and can be moved to a spare.`);
+  if (lockedPlan && seated < students) warnings.push(`Locked seating covers ${seated} of ${students} students. Unpublish/regenerate seating before Start Kiosk.`);
+  if (layoutMissing) warnings.push(`${layoutMissing} approved PC(s) have no system number/row/seat. Set the lab layout so Normal seating follows physical order.`);
+  if (!spareOnline && ['kiosk_lobby', 'live'].includes(exam.flow_state)) warnings.push('No spare approved online system for fallback if a PC gets stuck.');
+  if (running) warnings.push(`Lab busy: "${running.title}" is ${running.flow_state === 'live' ? 'Live' : 'in Kiosk Lobby'}.`);
   res.json({
-    students, pcsOnline: online, pcsApproved: devices.length,
+    students, pcsOnline: onlineDevices.length, pcsApproved: devices.length,
+    spareOnline, layoutMissing, seated,
     questions, questionsNeeded: exam.num_questions,
-    seating: lockedPlan ? 'locked plan' : 'auto-assign on publish',
+    seating: lockedPlan ? `${lockedPlan.mode === 'random' ? 'Toast' : 'Normal'} locked plan` : 'Normal auto-assign on Publish Seating',
+    flow_state: exam.flow_state || 'draft',
+    runningExamId: running?.id || null,
     ready: warnings.length === 0, warnings,
   });
 });
@@ -317,6 +349,7 @@ router.get('/:id/preflight', (req, res) => {
 router.post('/:id/publish', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (rejectIfLabBusy(req, res, exam.id)) return;
 
   const poolSize = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(req.params.id).c;
   if (poolSize < exam.num_questions) {
@@ -362,6 +395,7 @@ router.post('/:id/publish', (req, res) => {
 router.post('/:id/release', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (rejectIfLabBusy(req, res, exam.id)) return;
   if (!exam.is_published) return res.status(400).json({ error: 'Publish the exam before releasing it.' });
   if (exam.is_released) return res.json({ message: 'Exam already released. Students can begin.' });
 
@@ -453,13 +487,22 @@ router.post('/:id/publish-seating', (req, res) => {
   const poolSize = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(exam.id).c;
   if (poolSize < exam.num_questions) return res.status(400).json({ error: `Not enough questions in the pool. Need ${exam.num_questions}, have ${poolSize}.` });
   let plan = lockedPlanFor(exam.id);
+  if (plan) {
+    const studentCount = exam.class_id
+      ? db.prepare('SELECT COUNT(*) as c FROM students WHERE class_id = ? AND active = 1').get(exam.class_id).c
+      : db.prepare('SELECT COUNT(*) as c FROM students WHERE active = 1').get().c;
+    const seatedCount = db.prepare('SELECT COUNT(*) as c FROM seating_assignments WHERE plan_id = ?').get(plan.id).c;
+    if (seatedCount < studentCount) {
+      return res.status(409).json({ error: `Locked seating covers ${seatedCount} of ${studentCount} students. Delete/regenerate seating so every student has a system, then Publish Seating.` });
+    }
+  }
   if (!plan) {
     const students = exam.class_id
       ? db.prepare('SELECT id, admission_number FROM students WHERE class_id = ? AND active = 1 ORDER BY admission_number').all(exam.class_id)
       : db.prepare('SELECT id, admission_number FROM students WHERE active = 1 ORDER BY admission_number').all();
     const devices = db.prepare('SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1').all().sort(physicalOrder);
     if (!students.length) return res.status(400).json({ error: 'No students for this exam yet. Add/import students first.' });
-    if (devices.length < students.length) return res.status(400).json({ error: `Only ${devices.length} approved lab PC(s) for ${students.length} students. Approve PCs in Laboratory, or make a seating plan for a subset in Seating.` });
+    if (devices.length < students.length) return res.status(400).json({ error: `Only ${devices.length} approved lab PC(s) for ${students.length} students. Approve PCs in Laboratory, then generate Normal/Toast seating.` });
     plan = db.transaction(() => {
       const r = db.prepare(`INSERT INTO seating_plans (exam_id, mode, status, generated_by, locked_by, locked_at) VALUES (?, 'normal', 'locked', ?, ?, datetime('now'))`).run(exam.id, req.admin.id, req.admin.id);
       const ins = db.prepare('INSERT INTO seating_assignments (plan_id, student_id, device_id, seat_position) VALUES (?,?,?,?)');
@@ -485,6 +528,7 @@ router.post('/:id/start-kiosk', (req, res) => {
   }
   const plan = lockedPlanFor(exam.id);
   if (!plan) return res.status(400).json({ error: 'No locked seating plan. Publish seating first.' });
+  if (rejectIfLabBusy(req, res, exam.id)) return;
   db.prepare(`UPDATE exams SET flow_state = 'kiosk_lobby', is_released = 0 WHERE id = ?`).run(exam.id);
   const result = startKiosksForPlan({ examId: exam.id, planId: plan.id, io: req.app.get('io'), serverUrl: `${req.protocol}://${req.get('host')}`, actorId: req.admin.id, ip: req.ip });
   if (result.error) return res.status(result.status || 400).json({ error: result.error });

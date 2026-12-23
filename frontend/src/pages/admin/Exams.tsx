@@ -210,7 +210,7 @@ export default function Exams() {
                     {FLOW[flowOf(exam)].label}
                   </button>
                 )}
-                {flowOf(exam) === 'live' && <Link to={`/admin/live?examId=${exam.id}`} className="btn-secondary btn-sm">Live Monitor</Link>}
+                {['kiosk_lobby','live'].includes(flowOf(exam)) && <Link to={`/admin/live?examId=${exam.id}`} className="btn-secondary btn-sm">Live Monitor</Link>}
                 {flowOf(exam) === 'ended' && <>
                   <Link to={`/admin/results?examId=${exam.id}`} className="btn-primary btn-sm">Results</Link>
                   <Link to="/admin/certificates" className="btn-secondary btn-sm">Certificates</Link>

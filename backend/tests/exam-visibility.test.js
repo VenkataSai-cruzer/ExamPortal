@@ -100,8 +100,7 @@ before(async () => {
 
   // seating for eligible student
   const planRes = await axios.post(`${BASE}/api/admin/seating/plans`, {
-    exam_id: examId, mode: 'normal', student_ids: [studentId], device_ids: [deviceA],
-    assignments: [{ studentId, deviceId: deviceA }],
+    exam_id: examId, mode: 'normal',
   }, { headers: H });
   planId = planRes.data.planId;
   await axios.post(`${BASE}/api/admin/seating/plans/${planId}/lock`, {}, { headers: H });
@@ -181,7 +180,7 @@ test('unassigned device cannot enter', async () => {
   assert.ok(status === 401 || status === 403);
 });
 
-test('seating rejects a student from another class (prevents mismatched assignment)', async () => {
+test('manual seating selection is rejected; automatic seating uses exam class only', async () => {
   let status;
   try {
     await axios.post(`${BASE}/api/admin/seating/plans`, {
@@ -209,8 +208,7 @@ test('student from another class cannot see or enter a class-scoped exam via ses
 test('draft seating plan can be deleted; locked plan is kept as history', async () => {
   const statusOf = (p) => p.then((r) => r.status).catch((e) => e.response ? e.response.status : 0);
   const draft = await axios.post(`${BASE}/api/admin/seating/plans`, {
-    exam_id: examId, mode: 'normal', student_ids: [studentId], device_ids: [deviceA],
-    assignments: [{ studentId, deviceId: deviceA }],
+    exam_id: examId, mode: 'normal',
   }, { headers: H });
   const draftId = draft.data.planId;
   assert.strictEqual(await statusOf(axios.delete(`${BASE}/api/admin/seating/plans/${draftId}`, { headers: H })), 200);

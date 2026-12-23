@@ -65,7 +65,7 @@ test('administrator can approve a pending device while preserving identity', asy
   assert.strictEqual(after.hostname, 'VenkatSai');
 });
 
-test('unapproved device remains unusable for seating/exam access', async () => {
+test('manual seating is rejected and automatic seating excludes unapproved devices', async () => {
   // Create a second unapproved device and verify seating rejects it.
   const secondId = deviceId + '-second';
   await axios.post(`${BASE}/api/kiosk/register`, {
@@ -93,15 +93,15 @@ test('unapproved device remains unusable for seating/exam access', async () => {
   const students = (await axios.get(`${BASE}/api/students`, { headers: H })).data.students;
   const student = students.find((s) => s.admission_number === 'APR001');
 
-  let status;
-  try {
-    await axios.post(`${BASE}/api/admin/seating/plans`, {
-      exam_id: examId, mode: 'normal', student_ids: [student.id], device_ids: [secondId],
-      assignments: [{ studentId: student.id, deviceId: secondId }],
-    }, { headers: H });
-    status = 200;
-  } catch (e) {
-    status = e.response.status;
-  }
-  assert.strictEqual(status, 400);
+  const manual = await axios.post(`${BASE}/api/admin/seating/plans`, {
+    exam_id: examId, mode: 'normal', student_ids: [student.id], device_ids: [secondId],
+    assignments: [{ studentId: student.id, deviceId: secondId }],
+  }, { headers: H, validateStatus: () => true });
+  assert.strictEqual(manual.status, 400, 'manual system selection removed');
+  const auto = await axios.post(`${BASE}/api/admin/seating/plans`, {
+    exam_id: examId, mode: 'normal',
+  }, { headers: H });
+  const detail = await axios.get(`${BASE}/api/admin/seating/plans/${auto.data.planId}`, { headers: H });
+  assert.strictEqual(detail.data.assignments.length, 1);
+  assert.notStrictEqual(detail.data.assignments[0].device_id, secondId, 'unapproved PC is never auto-seated');
 });

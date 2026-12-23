@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
 const { assignedSubjectIds, requireExamAccess } = require('../utils/facultyScope');
+const { isOnline, physicalOrder, startKiosksForPlan } = require('../utils/kioskLaunch');
 
 // Live monitoring for teachers: who is writing, progress, flags, event feed.
 // Faculty (admin + teacher) access; the page polls this snapshot and also
@@ -13,75 +14,266 @@ router.use(requireAdmin);
 router.get('/exams', (req, res) => {
   const rows = db.prepare(
     `SELECT e.id, e.title, e.subject_id, e.scheduled_date, e.scheduled_time, e.duration_minutes,
-            e.is_published, e.is_released,
+            e.is_published, e.is_released, e.flow_state,
             (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id) AS attempt_count,
             (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id AND a.status = 'in_progress') AS in_progress_count
      FROM exams e
-     WHERE e.is_published = 1 OR EXISTS (SELECT 1 FROM exam_attempts a WHERE a.exam_id = e.id)
-     ORDER BY e.id DESC
+     WHERE e.flow_state IN ('seating_published','kiosk_lobby','live','ended') OR e.is_published = 1 OR EXISTS (SELECT 1 FROM exam_attempts a WHERE a.exam_id = e.id)
+     ORDER BY CASE e.flow_state WHEN 'live' THEN 0 WHEN 'kiosk_lobby' THEN 1 WHEN 'seating_published' THEN 2 ELSE 3 END, e.id DESC
      LIMIT 50`
   ).all();
   const scope = assignedSubjectIds(req.admin);
   res.json({ exams: scope === null ? rows : rows.filter((e) => scope.includes(e.subject_id)) });
 });
 
-// Full live snapshot for one exam.
+// Full live snapshot for one exam. Includes every seated student (even
+// before an attempt exists, so lobby/absent/stuck systems are visible),
+// system health flags, and approved online spare systems for fallback.
 router.get('/exams/:examId', (req, res) => {
   const exam = db.prepare(
-    `SELECT id, title, subject_id, scheduled_date, scheduled_time, duration_minutes,
-            is_published, is_released, num_questions, adaptive
+    `SELECT id, title, subject_id, class_id, scheduled_date, scheduled_time, duration_minutes,
+            is_published, is_released, flow_state, num_questions, adaptive
      FROM exams WHERE id = ?`
   ).get(req.params.examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!requireExamAccess(req, res, exam)) return;
+  exam.flow_state = exam.flow_state || (exam.is_released ? 'live' : exam.is_published ? 'seating_published' : 'draft');
 
+  const plan = db.prepare(
+    `SELECT * FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`
+  ).get(exam.id);
+  const assignments = plan ? db.prepare(`
+    SELECT sa.student_id, sa.device_id AS assigned_device_id, sa.seat_position,
+           s.admission_number, s.surname, s.first_name,
+           kd.system_number, kd.hostname, kd.device_label, kd.lab_row, kd.lab_seat,
+           kd.approved, kd.is_active, kd.last_heartbeat
+    FROM seating_assignments sa
+    JOIN students s ON s.id = sa.student_id
+    LEFT JOIN kiosk_devices kd ON kd.device_id = sa.device_id
+    WHERE sa.plan_id = ?
+    ORDER BY COALESCE(kd.lab_row,9999), COALESCE(kd.lab_seat,9999), kd.system_number, sa.seat_position
+  `).all(plan.id) : [];
   const attempts = db.prepare(
-    `SELECT a.id AS attempt_id, a.status, a.started_at, a.expires_at, a.submitted_at,
+    `SELECT a.id AS attempt_id, a.student_id, a.status, a.started_at, a.expires_at, a.submitted_at,
             a.tab_switch_count, a.device_id, a.last_seen_at, a.total_questions,
-            a.current_difficulty, a.difficulty_reached,
-            s.id AS student_id, s.admission_number, s.surname, s.first_name,
+            a.current_difficulty, a.difficulty_reached, s.admission_number, s.surname, s.first_name,
             (SELECT COUNT(*) FROM attempt_answers aa
               WHERE aa.attempt_id = a.id AND aa.selected_option IS NOT NULL) AS answered_count,
             (SELECT COUNT(*) FROM attempt_answers aa
               WHERE aa.attempt_id = a.id AND aa.is_flagged = 1) AS flagged_count
-     FROM exam_attempts a
-     JOIN students s ON s.id = a.student_id
-     WHERE a.exam_id = ?
-     ORDER BY s.surname, s.first_name`
-  ).all(req.params.examId);
-
+     FROM exam_attempts a JOIN students s ON s.id = a.student_id
+     WHERE a.exam_id = ?`
+  ).all(exam.id);
+  const attemptByStudent = new Map(attempts.map((a) => [a.student_id, a]));
   const now = Date.now();
-  const students = attempts.map((a) => ({
-    ...a,
-    name: [a.surname, a.first_name].filter(Boolean).join(' '),
-    remaining_seconds: a.status === 'in_progress'
-      ? Math.max(0, Math.floor((new Date(a.expires_at).getTime() - now) / 1000))
-      : 0,
-    // No heartbeat for 60s while in progress = probably disconnected.
-    stale: a.status === 'in_progress' && a.last_seen_at
-      ? now - new Date(a.last_seen_at.replace(' ', 'T') + 'Z').getTime() > 60000
-      : false,
+  const rows = assignments.length ? assignments : attempts.map((a) => ({
+    student_id: a.student_id, assigned_device_id: a.device_id, seat_position: null,
+    admission_number: a.admission_number, surname: a.surname, first_name: a.first_name,
+    system_number: null, hostname: null, device_label: null, lab_row: null, lab_seat: null,
+    approved: 1, is_active: 1, last_heartbeat: null,
   }));
-
+  const students = rows.map((row) => {
+    const a = attemptByStudent.get(row.student_id);
+    const device = row.assigned_device_id
+      ? db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(row.assigned_device_id) : null;
+    const latestCommand = row.assigned_device_id ? db.prepare(
+      `SELECT command, status, created_at FROM device_commands
+       WHERE device_id = ? ORDER BY id DESC LIMIT 1`).get(row.assigned_device_id) : null;
+    const deviceOnline = isOnline(device);
+    const stale = !!(a && a.status === 'in_progress' && a.last_seen_at
+      && now - new Date(a.last_seen_at.replace(' ', 'T') + 'Z').getTime() > 60000);
+    const submitted = !!(a && a.status !== 'in_progress');
+    const flagReasons = [];
+    if (!submitted && ['kiosk_lobby', 'live'].includes(exam.flow_state)) {
+      if (!device || !device.approved || !device.is_active) flagReasons.push('Assigned system is not approved/active');
+      else if (!deviceOnline) flagReasons.push('System offline / no heartbeat');
+      if (latestCommand?.command === 'START_KIOSK' && latestCommand.status === 'failed') {
+        flagReasons.push('Kiosk failed to open on this system');
+      }
+      if (stale) flagReasons.push('Student screen has no signal');
+    }
+    const presenceStatus = submitted ? 'submitted'
+      : flagReasons.length ? 'system_flagged'
+      : a?.status === 'in_progress' ? 'writing'
+      : exam.flow_state === 'kiosk_lobby' ? 'waiting_lobby'
+      : exam.flow_state === 'live' ? 'not_started'
+      : 'assigned';
+    return {
+      attempt_id: a?.attempt_id || null,
+      student_id: row.student_id,
+      status: a?.status || 'not_started',
+      presence_status: presenceStatus,
+      admission_number: row.admission_number,
+      surname: row.surname, first_name: row.first_name,
+      name: [row.surname, row.first_name].filter(Boolean).join(' '),
+      answered_count: a?.answered_count || 0,
+      flagged_count: a?.flagged_count || 0,
+      total_questions: a?.total_questions || exam.num_questions,
+      tab_switch_count: a?.tab_switch_count || 0,
+      remaining_seconds: a?.status === 'in_progress'
+        ? Math.max(0, Math.floor((new Date(a.expires_at).getTime() - now) / 1000)) : 0,
+      stale,
+      device_id: row.assigned_device_id,
+      system_number: row.system_number,
+      hostname: row.hostname || row.device_label,
+      lab_row: row.lab_row, lab_seat: row.lab_seat,
+      device_online: deviceOnline,
+      last_heartbeat: row.last_heartbeat,
+      system_flagged: flagReasons.length > 0,
+      flag_reasons: flagReasons,
+      current_difficulty: a?.current_difficulty,
+      difficulty_reached: a?.difficulty_reached,
+    };
+  });
+  const assignedDeviceIds = new Set(assignments.map((a) => a.assigned_device_id));
+  const spareDevices = db.prepare(
+    'SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1'
+  ).all().filter((d) => isOnline(d) && !assignedDeviceIds.has(d.device_id)
+    && !db.prepare(`SELECT id FROM device_sessions WHERE device_id = ? AND status IN ('pending','active')`).get(d.device_id)
+    && !db.prepare(`SELECT id FROM device_sessions WHERE device_id = ? AND exam_id = ? AND status = 'quarantined'`).get(d.device_id, exam.id))
+    .sort(physicalOrder)
+    .map((d) => ({
+      device_id: d.device_id, system_number: d.system_number, hostname: d.hostname || d.device_label,
+      lab_row: d.lab_row, lab_seat: d.lab_seat, online: true,
+    }));
   const summary = {
     total: students.length,
     in_progress: students.filter((s) => s.status === 'in_progress').length,
-    submitted: students.filter((s) => s.status === 'submitted' || s.status === 'auto_submitted').length,
+    submitted: students.filter((s) => s.presence_status === 'submitted').length,
     flagged: students.filter((s) => s.tab_switch_count > 0).length,
     stale: students.filter((s) => s.stale).length,
+    waiting: students.filter((s) => ['waiting_lobby', 'not_started', 'assigned'].includes(s.presence_status)).length,
+    system_flagged: students.filter((s) => s.system_flagged).length,
+    spare_systems: spareDevices.length,
   };
-
   const events = db.prepare(
     `SELECT ev.id, ev.type, ev.detail, ev.created_at, ev.attempt_id,
             s.admission_number, s.surname, s.first_name
-     FROM exam_events ev
-     LEFT JOIN students s ON s.id = ev.student_id
-     WHERE ev.exam_id = ?
-     ORDER BY ev.id DESC
-     LIMIT 100`
-  ).all(req.params.examId);
+     FROM exam_events ev LEFT JOIN students s ON s.id = ev.student_id
+     WHERE ev.exam_id = ? ORDER BY ev.id DESC LIMIT 100`
+  ).all(exam.id);
+  res.json({ exam, planId: plan?.id || null, summary, students, spareDevices, events, server_time: now });
+});
 
-  res.json({ exam, summary, students, events, server_time: now });
+// Fallback: a seated system is stuck/offline/failed. Student comes to
+// faculty; faculty move that one student to a spare approved online
+// system. Attempt, answers and expiry are preserved in Live; in Lobby
+// the new system simply opens the same assigned lobby.
+router.post('/exams/:examId/reassign-system', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
+  if (!['kiosk_lobby', 'live'].includes(exam.flow_state)) {
+    return res.status(409).json({ error: 'System reassignment is available only while the kiosk lobby or exam is running.' });
+  }
+  const studentId = Number(req.body?.student_id);
+  const reason = String(req.body?.reason || '').trim();
+  if (!studentId) return res.status(400).json({ error: 'student_id is required.' });
+  if (!reason) return res.status(400).json({ error: 'A reason is required (e.g. system stuck / no display).' });
+  const plan = db.prepare(
+    `SELECT * FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`
+  ).get(exam.id);
+  if (!plan) return res.status(409).json({ error: 'No locked seating plan for this exam.' });
+  const assignment = db.prepare(
+    'SELECT * FROM seating_assignments WHERE plan_id = ? AND student_id = ?'
+  ).get(plan.id, studentId);
+  if (!assignment) return res.status(404).json({ error: 'Student is not seated in this exam.' });
+  const attempt = db.prepare(
+    'SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?'
+  ).get(exam.id, studentId);
+  if (attempt && attempt.status !== 'in_progress') {
+    return res.status(409).json({ error: 'Student has already submitted; no system change is needed.' });
+  }
+  const assignedIds = new Set(db.prepare(
+    'SELECT device_id FROM seating_assignments WHERE plan_id = ?'
+  ).all(plan.id).map((r) => r.device_id));
+  const spares = db.prepare('SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1').all()
+    .filter((d) => isOnline(d) && !assignedIds.has(d.device_id)
+      && !db.prepare(`SELECT id FROM device_sessions WHERE device_id = ? AND status IN ('pending','active')`).get(d.device_id)
+    && !db.prepare(`SELECT id FROM device_sessions WHERE device_id = ? AND exam_id = ? AND status = 'quarantined'`).get(d.device_id, exam.id))
+    .sort(physicalOrder);
+  if (!spares.length) {
+    return res.status(409).json({ error: 'No spare approved online system is available. Connect/approve a spare PC in Laboratory, keep its kiosk agent running, then try again.' });
+  }
+  const requestedId = req.body?.new_device_id ? String(req.body.new_device_id) : null;
+  const newDevice = requestedId ? spares.find((d) => d.device_id === requestedId) : spares[0];
+  if (!newDevice) {
+    return res.status(409).json({ error: 'Selected system is not a spare approved online system. Choose one from the spare list.' });
+  }
+  const oldDevice = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(assignment.device_id);
+  const io = req.app.get('io');
+  // Stop/expire the old binding first so the old PC can never resume or
+  // submit after the move, even if it reconnects later.
+  db.transaction(() => {
+    const quarantined = db.prepare(`UPDATE device_sessions SET status = 'quarantined', stopped_at = datetime('now')
+      WHERE exam_id = ? AND student_id = ? AND status IN ('pending','active')`).run(exam.id, studentId);
+    if (!quarantined.changes) {
+      // No launch session existed (PC was offline): still quarantine the
+      // stuck system for this exam so it is not offered as a spare.
+      const crypto = require('crypto');
+      db.prepare(`INSERT INTO device_sessions (device_id, exam_id, student_id, assignment_token, status, expires_at, created_by)
+        VALUES (?,?,?,?, 'quarantined', datetime('now','+4 hours'), ?)`)
+        .run(assignment.device_id, exam.id, studentId,
+          crypto.createHash('sha256').update(crypto.randomBytes(32)).digest('hex'), req.admin.id);
+    }
+    db.prepare('UPDATE seating_assignments SET device_id = ? WHERE plan_id = ? AND student_id = ?')
+      .run(newDevice.device_id, plan.id, studentId);
+  })();
+  const stopCmd = db.prepare(
+    `INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`
+  ).run(assignment.device_id, 'STOP_EXAM', JSON.stringify({ examId: exam.id, reason: 'reassigned_to_spare_system' }));
+  if (io) io.to(`device:${assignment.device_id}`).emit('kiosk:stop', { commandId: stopCmd.lastInsertRowid, examId: exam.id });
+  const launch = startKiosksForPlan({
+    examId: exam.id, planId: plan.id, io,
+    serverUrl: `${req.protocol}://${req.get('host')}`,
+    actorId: req.admin.id, ip: req.ip, onlyDeviceId: newDevice.device_id,
+  });
+  const sent = (launch.results || []).find((r) => r.deviceId === newDevice.device_id && r.status === 'sent');
+  if (!sent) {
+    // Roll the seat back rather than strand the student on a system that
+    // did not accept the launch command.
+    db.transaction(() => {
+      db.prepare(`UPDATE device_sessions SET status = 'expired', stopped_at = datetime('now')
+        WHERE exam_id = ? AND student_id = ? AND device_id = ? AND status IN ('pending','active')`)
+        .run(exam.id, studentId, newDevice.device_id);
+      db.prepare('UPDATE seating_assignments SET device_id = ? WHERE plan_id = ? AND student_id = ?')
+        .run(assignment.device_id, plan.id, studentId);
+    })();
+    return res.status(409).json({ error: 'Spare system did not accept the kiosk launch. Check its agent and try another spare.' });
+  }
+  const newSession = db.prepare(
+    `SELECT * FROM device_sessions WHERE exam_id = ? AND student_id = ? AND device_id = ?
+     AND status IN ('pending','active') ORDER BY id DESC LIMIT 1`
+  ).get(exam.id, studentId, newDevice.device_id);
+  if (attempt && newSession) {
+    // Preserve attempt/answers/expiry exactly; only the device binding moves.
+    db.prepare('UPDATE exam_attempts SET device_id = ?, device_session_id = ? WHERE id = ?')
+      .run(newDevice.device_id, newSession.id, attempt.id);
+  }
+  recordExamEvent(req, {
+    examId: exam.id, attemptId: attempt?.id || null, studentId,
+    type: 'system_reassigned',
+    detail: `${oldDevice?.system_number || assignment.device_id} -> ${newDevice.system_number || newDevice.device_id} (reason: ${reason})`,
+  });
+  logActivity(req.admin.username, 'SYSTEM_REASSIGNED',
+    `exam=${exam.id} student=${studentId} from=${assignment.device_id} to=${newDevice.device_id} reason=${reason}`, req.ip);
+  if (io) {
+    io.to(`student:${studentId}`).emit('exam:reassigned', {
+      examId: exam.id, systemNumber: newDevice.system_number, flowState: exam.flow_state,
+    });
+    io.to('admins').emit('live:event', { exam_id: exam.id, type: 'system_reassigned' });
+  }
+  res.json({
+    ok: true,
+    message: `Student moved to ${newDevice.system_number || newDevice.hostname || 'spare system'}. ${exam.flow_state === 'live' ? 'Kiosk opens there and resumes the same attempt with answers/time preserved.' : 'Kiosk lobby opens there.'}`,
+    flow_state: exam.flow_state,
+    oldDeviceId: assignment.device_id,
+    oldSystemNumber: oldDevice?.system_number || null,
+    newDeviceId: newDevice.device_id,
+    newSystemNumber: newDevice.system_number || null,
+    attemptId: attempt?.id || null,
+    expiresAt: attempt?.expires_at || null,
+  });
 });
 
 // ---------------- Teacher controls ----------------
@@ -97,6 +289,8 @@ function loadAttemptForControl(req, res) {
   if (!attempt) { res.status(404).json({ error: 'Attempt not found.' }); return null; }
   const reason = String((req.body && req.body.reason) || '').trim();
   if (!reason) { res.status(400).json({ error: 'A reason is required for this action.' }); return null; }
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(attempt.exam_id);
+  if (!exam || !requireExamAccess(req, res, exam)) return null;
   return { attempt, reason };
 }
 

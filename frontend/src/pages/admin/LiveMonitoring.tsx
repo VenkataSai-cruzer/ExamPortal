@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { io, Socket } from 'socket.io-client';
-import api, { getAdminToken } from '../../api/client';
+import api, { apiErrorMessage, getAdminToken } from '../../api/client';
 import Modal from '../../components/Modal';
 
 // Live monitoring + projector mode.
@@ -15,11 +16,29 @@ interface LiveExam {
   title: string;
   attempt_count: number;
   in_progress_count: number;
+  flow_state?: string;
+}
+interface SpareDevice {
+  device_id: string;
+  system_number: string | null;
+  hostname: string | null;
+  lab_row: number | null;
+  lab_seat: number | null;
+  online: boolean;
 }
 
 interface LiveStudent {
-  attempt_id: number;
+  attempt_id: number | null;
+  student_id: number;
   status: string;
+  presence_status: string;
+  system_number: string | null;
+  hostname: string | null;
+  lab_row: number | null;
+  lab_seat: number | null;
+  device_online: boolean;
+  system_flagged: boolean;
+  flag_reasons: string[];
   admission_number: string;
   name: string;
   answered_count: number;
@@ -44,9 +63,10 @@ interface LiveEvent {
 }
 
 interface Snapshot {
-  exam: { id: number; title: string; duration_minutes: number; adaptive?: number };
-  summary: { total: number; in_progress: number; submitted: number; flagged: number; stale: number };
+  exam: { id: number; title: string; duration_minutes: number; adaptive?: number; flow_state?: string };
+  summary: { total: number; in_progress: number; submitted: number; flagged: number; stale: number; waiting: number; system_flagged: number; spare_systems: number };
   students: LiveStudent[];
+  spareDevices: SpareDevice[];
   events: LiveEvent[];
 }
 
@@ -61,6 +81,7 @@ const EVENT_LABELS: Record<string, string> = {
   teacher_warning: 'Teacher warning sent',
   time_extended: 'Extra time granted',
   teacher_force_submit: 'Force-submitted by teacher',
+  system_reassigned: 'Moved to spare system',
 };
 
 function formatTime(seconds: number): string {
@@ -80,6 +101,12 @@ export default function LiveMonitoring() {
   const [controlMessage, setControlMessage] = useState('Please focus on your exam.');
   const [controlMinutes, setControlMinutes] = useState(5);
   const [controlBusy, setControlBusy] = useState(false);
+  const [searchParams] = useSearchParams();
+  const [reassign, setReassign] = useState<LiveStudent | null>(null);
+  const [reassignDeviceId, setReassignDeviceId] = useState('');
+  const [reassignReason, setReassignReason] = useState('System stuck / not responding');
+  const [reassignBusy, setReassignBusy] = useState(false);
+  const [notice, setNotice] = useState('');
 
   const runControl = async () => {
     if (!control || !controlReason.trim()) return;
@@ -99,6 +126,28 @@ export default function LiveMonitoring() {
       setControlBusy(false);
     }
   };
+  const runReassign = async () => {
+    if (!reassign || !examId || !reassignReason.trim()) return;
+    if (!snapshot?.spareDevices?.length) {
+      setError('No spare approved online system is available. Connect/approve a spare PC in Laboratory, keep its kiosk agent running, then try again.');
+      return;
+    }
+    setReassignBusy(true);
+    try {
+      const res = await api.post(`/admin/live/exams/${examId}/reassign-system`, {
+        student_id: reassign.student_id,
+        new_device_id: reassignDeviceId || snapshot.spareDevices[0].device_id,
+        reason: reassignReason.trim(),
+      });
+      setNotice(res.data.message);
+      setReassign(null);
+      loadSnapshot(examId);
+    } catch (err) {
+      setError(apiErrorMessage(err));
+    } finally {
+      setReassignBusy(false);
+    }
+  };
   const projectorRef = useRef<HTMLDivElement>(null);
 
   const loadSnapshot = useCallback(async (id: number) => {
@@ -116,7 +165,10 @@ export default function LiveMonitoring() {
       const list: LiveExam[] = res.data.exams || [];
       setExams(list);
       if (list.length && examId === null) {
-        const active = list.find((e) => e.in_progress_count > 0) || list[0];
+        const requested = Number(searchParams.get('examId'));
+        const active = list.find((e) => e.id === requested)
+          || list.find((e) => e.flow_state === 'live' || e.flow_state === 'kiosk_lobby')
+          || list.find((e) => e.in_progress_count > 0) || list[0];
         setExamId(active.id);
       }
     }).catch(() => setError('Could not load exams.'));
@@ -215,7 +267,7 @@ export default function LiveMonitoring() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Live Monitoring</h1>
-          <p className="page-subtitle">Every student writing right now — progress, time left and flags, updated live.</p>
+          <p className="page-subtitle">Seated students, system health, progress and flags. If a PC gets stuck, move the student to a spare system — answers and time are preserved.</p>
         </div>
         <div className="flex gap-2 items-center">
           <select
@@ -238,6 +290,7 @@ export default function LiveMonitoring() {
       </div>
 
       {error && <div className="card p-3 text-amber-700 bg-amber-50 border-amber-200/30">{error}</div>}
+      {notice && <div className="card p-3 text-emerald-700 bg-emerald-50 border-emerald-200/30">{notice}</div>}
 
       {summary && summary.total > 0 && summary.in_progress === 0 && summary.submitted >= summary.total && examId !== null && (
         <div className="card p-3 flex flex-wrap items-center justify-between gap-3 bg-emerald-50 border-emerald-200/30">
@@ -259,13 +312,15 @@ export default function LiveMonitoring() {
       )}
 
       {summary && (
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
           {[
             { label: 'Writing now', value: summary.in_progress, dot: 'status-dot-green' },
             { label: 'Submitted', value: summary.submitted, dot: 'status-dot-blue' },
             { label: 'Total', value: summary.total, dot: 'status-dot-blue' },
             { label: 'Flagged (tab switch)', value: summary.flagged, dot: 'status-dot-amber' },
-            { label: 'No signal', value: summary.stale, dot: 'status-dot-amber' },
+            { label: 'Waiting / not started', value: summary.waiting, dot: 'status-dot-blue' },
+            { label: 'System flagged', value: summary.system_flagged, dot: 'status-dot-amber' },
+            { label: 'Spare systems', value: summary.spare_systems, dot: 'status-dot-green' },
           ].map((c) => (
             <div key={c.label} className="card p-3">
               <div className="flex items-center gap-2"><span className={c.dot} aria-hidden="true" /><span className="stat-label">{c.label}</span></div>
@@ -280,18 +335,24 @@ export default function LiveMonitoring() {
             Colour is never the only signal: every state also has a text label. */}
         <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
           {(snapshot?.students || []).map((s) => {
-            const submitted = s.status !== 'in_progress';
+            const submitted = s.presence_status === 'submitted';
             const cardClass = submitted
               ? 'student-card-submitted'
-              : s.stale
+              : s.system_flagged || s.stale
                 ? 'student-card-offline'
                 : s.tab_switch_count > 0
                   ? 'student-card-flagged'
                   : 'student-card-writing';
-            const dot = submitted ? 'status-dot-grey' : s.stale ? 'status-dot-amber' : s.tab_switch_count > 0 ? 'status-dot-amber' : 'status-dot-green';
-            const statusText = submitted ? 'Submitted' : s.stale ? 'No signal' : s.tab_switch_count > 0 ? 'Writing · flagged' : 'Writing';
+            const dot = submitted ? 'status-dot-grey' : s.system_flagged || s.stale ? 'status-dot-amber' : s.tab_switch_count > 0 ? 'status-dot-amber' : 'status-dot-green';
+            const statusText = submitted ? 'Submitted'
+              : s.system_flagged ? 'System flagged — see faculty'
+              : s.presence_status === 'waiting_lobby' ? 'Waiting in lobby'
+              : s.presence_status === 'not_started' ? 'Not started / absent?'
+              : s.presence_status === 'assigned' ? 'Assigned'
+              : s.tab_switch_count > 0 ? 'Writing · flagged' : 'Writing';
+            const canReassign = !submitted && ['kiosk_lobby', 'live'].includes(snapshot?.exam?.flow_state || '');
             return (
-              <div key={s.attempt_id} className={cardClass}>
+              <div key={s.student_id} className={cardClass}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-semibold text-gray-900 truncate">{s.name}</div>
@@ -302,25 +363,37 @@ export default function LiveMonitoring() {
                   </span>
                 </div>
                 <div className="mt-2 space-y-0.5">
+                  <div className="font-semibold">{s.system_number || s.hostname || 'No system'}{s.lab_row ? ` · Row ${s.lab_row}, Seat ${s.lab_seat || '-'}` : ''} · {s.device_online ? 'Online' : 'Offline'}</div>
+                  {s.flag_reasons?.map((reason) => (
+                    <div key={reason} className="text-amber-700 font-medium">{reason}</div>
+                  ))}
                   <div>{s.answered_count}/{s.total_questions ?? '—'} answered{s.flagged_count > 0 ? ` · ${s.flagged_count} marked` : ''}</div>
                   {snapshot?.exam?.adaptive && <div className="capitalize">Level: {s.current_difficulty || '—'}</div>}
-                  <div className="font-mono">{submitted ? '—' : formatTime(s.remaining_seconds)} left</div>
+                  <div className="font-mono">{submitted || !s.attempt_id ? '—' : formatTime(s.remaining_seconds)} left</div>
                   <div className={s.tab_switch_count > 0 ? 'text-amber-700 font-medium' : 'text-gray-400'}>
                     {s.tab_switch_count > 0 ? `${s.tab_switch_count} tab switch${s.tab_switch_count > 1 ? 'es' : ''}` : 'No flags'}
                   </div>
                 </div>
-                {!submitted && (
+                {(s.attempt_id && !submitted) || canReassign ? (
                   <div className="flex flex-wrap gap-1.5 mt-3 pt-2 border-t border-gray-100">
-                    <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'warn' })}>Warn</button>
-                    <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'extend' })}>+ Time</button>
-                    <button className="btn-danger btn-sm" onClick={() => setControl({ attemptId: s.attempt_id, name: s.name, action: 'force-submit' })}>Submit</button>
+                    {s.attempt_id && !submitted && <>
+                      <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id!, name: s.name, action: 'warn' })}>Warn</button>
+                      <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id!, name: s.name, action: 'extend' })}>+ Time</button>
+                      <button className="btn-danger btn-sm" onClick={() => setControl({ attemptId: s.attempt_id!, name: s.name, action: 'force-submit' })}>Submit</button>
+                    </>}
+                    {canReassign && (
+                      <button className={s.system_flagged ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}
+                        onClick={() => { setReassign(s); setReassignDeviceId(snapshot?.spareDevices?.[0]?.device_id || ''); setNotice(''); }}>
+                        Reassign System
+                      </button>
+                    )}
                   </div>
-                )}
+                ) : null}
               </div>
             );
           })}
           {snapshot && snapshot.students.length === 0 && (
-            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No students have started this exam yet.</div>
+            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No seated students for this exam yet. Generate/lock seating, then Publish Seating.</div>
           )}
         </div>
 
@@ -384,6 +457,48 @@ export default function LiveMonitoring() {
                 onClick={runControl}
               >
                 {controlBusy ? 'Working…' : 'Confirm'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={!!reassign} onClose={() => setReassign(null)}
+        title={reassign ? `Reassign System — ${reassign.name} (${reassign.admission_number})` : ''} size="sm">
+        {reassign && (
+          <div className="space-y-4">
+            <p className="text-sm text-gray-600">
+              Current system: <b>{reassign.system_number || reassign.hostname || '—'}</b>.
+              The old kiosk is stopped and its assignment cancelled. The spare kiosk opens
+              {snapshot?.exam?.flow_state === 'live' ? ' and resumes the same attempt with answers and time preserved.' : ' the same waiting lobby.'}
+            </p>
+            {snapshot?.spareDevices?.length ? (
+              <div>
+                <label className="label">Spare approved online system</label>
+                <select className="input" value={reassignDeviceId} onChange={(e) => setReassignDeviceId(e.target.value)}>
+                  {snapshot.spareDevices.map((d) => (
+                    <option key={d.device_id} value={d.device_id}>
+                      {d.system_number || d.hostname || d.device_id}{d.lab_row ? ` · Row ${d.lab_row}, Seat ${d.lab_seat || '-'}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="rounded-lg bg-amber-50 border border-amber-200/30 px-3 py-2 text-sm text-amber-800">
+                No spare approved online system is available. Connect/approve a spare PC in Laboratory,
+                keep its kiosk agent running, then reopen this dialog.
+              </div>
+            )}
+            <div>
+              <label className="label label-required">Reason (recorded in audit log)</label>
+              <input className="input" value={reassignReason} onChange={(e) => setReassignReason(e.target.value)}
+                placeholder="e.g. System stuck / no display / power issue" />
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button className="btn-ghost" onClick={() => setReassign(null)}>Cancel</button>
+              <button className="btn-primary" disabled={reassignBusy || !reassignReason.trim() || !snapshot?.spareDevices?.length}
+                onClick={runReassign}>
+                {reassignBusy ? 'Moving…' : 'Move to Spare System'}
               </button>
             </div>
           </div>

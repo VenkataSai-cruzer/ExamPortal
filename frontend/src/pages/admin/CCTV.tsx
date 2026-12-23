@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 
@@ -9,6 +9,12 @@ import { useToast } from '../../context/ToastContext';
 interface CameraSlot {
   id: number; name: string; slot: number; zone_preset: string;
   stream_url: string; protocol: string; enabled: boolean;
+  preview?: { available: boolean; kind: string; refreshMs: number; note: string;
+    stream_url?: string; snapshot_url?: string };
+}
+interface Detection {
+  configured: boolean; reachable: boolean; status: string; message: string;
+  startCommand?: string; envHint?: string;
 }
 interface Settings {
   sound_enabled: boolean; popup_enabled: boolean;
@@ -50,6 +56,8 @@ export default function CCTV() {
   const [slots, setSlots] = useState<Record<number, CameraSlot | null>>({ 1: null, 2: null });
   const [settings, setSettings] = useState<Settings>({ sound_enabled: true, popup_enabled: true, expected_people_override: null });
   const [frigateConfigured, setFrigateConfigured] = useState(false);
+  const [detection, setDetection] = useState<Detection | null>(null);
+  const [testedPreview, setTestedPreview] = useState<Record<number, string>>({});
   const [expectedPeople, setExpectedPeople] = useState<number | null>(null);
   const [checklist, setChecklist] = useState<{ key: string; label: string; done: boolean }[]>([]);
   const [events, setEvents] = useState<CctvEvent[]>([]);
@@ -73,6 +81,7 @@ export default function CCTV() {
       setSlots(setup.data.cameras);
       setSettings(setup.data.settings);
       setFrigateConfigured(!!setup.data.frigateConfigured);
+      setDetection(setup.data.detection || null);
       setExpectedPeople(setup.data.expectedPeople);
       setChecklist(setup.data.checklist || []);
       setEvents(ev.data.events || []);
@@ -115,6 +124,7 @@ export default function CCTV() {
     try {
       const res = await api.put(`/cctv/setup/${slot}`, { ...forms[slot], name: forms[slot].name.trim(), stream_url: forms[slot].stream_url.trim() });
       showToast(res.data.message);
+      setTestedPreview((m) => ({ ...m, [slot]: '' }));
       load();
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
@@ -129,6 +139,16 @@ export default function CCTV() {
     try {
       const res = await api.post('/cctv/test-url', { stream_url: forms[slot].stream_url.trim() });
       setTestMsg((m) => ({ ...m, [slot]: res.data.message || res.data.status }));
+      if (res.data.previewable && res.data.preview_path) {
+        try {
+          const u = new URL(forms[slot].stream_url.trim());
+          u.username = ''; u.password = '';
+          u.pathname = res.data.preview_path; u.search = '';
+          setTestedPreview((m) => ({ ...m, [slot]: u.toString() }));
+        } catch { /* saved preview still works via server proxy */ }
+      } else {
+        setTestedPreview((m) => ({ ...m, [slot]: '' }));
+      }
     } catch (err) {
       setTestMsg((m) => ({ ...m, [slot]: apiErrorMessage(err) }));
     } finally { setBusy(''); }
@@ -193,7 +213,7 @@ export default function CCTV() {
           </p>
         </div>
         <span className={frigateConfigured ? 'badge-success' : 'badge-neutral'}>
-          {!loaded ? 'Checking detection…' : frigateConfigured ? 'Frigate detection connected' : 'Frigate not connected yet'}
+          {!loaded ? 'Checking detection…' : frigateConfigured ? 'Detection ON — Frigate connected' : 'Detection OFF — Frigate not running'}
         </span>
       </div>
 
@@ -222,6 +242,24 @@ export default function CCTV() {
         )}
       </div>
 
+
+      <div className={`card p-3 text-sm ${detection?.reachable ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'}`} role="status">
+        <div className="font-semibold">
+          {detection?.reachable ? 'Detection is ON' : 'Detection is OFF'} — preview and detection are different
+        </div>
+        <p className="mt-1">{detection?.message || 'Checking Frigate detection service…'}</p>
+        {!detection?.reachable && (
+          <div className="mt-2 space-y-1">
+            <p>Live preview below only shows video. Person/phone/movement detection runs in Frigate on the lab server:</p>
+            <code className="block bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto">
+              {detection?.startCommand || 'cd deployment/cctv && docker compose up -d'}
+            </code>
+            <p>{detection?.envHint || 'Set CBT_FRIGATE_URL=http://127.0.0.1:5000 in backend/.env and restart Proctify.'}
+              {' '}Until then, use mock alerts to test pop-up/sound/Live Monitor. No detections are faked.</p>
+          </div>
+        )}
+      </div>
+
       <div className="grid lg:grid-cols-2 gap-4">
         {[1, 2].map((slot) => (
           <div key={slot} className="card p-3 space-y-3">
@@ -231,6 +269,12 @@ export default function CCTV() {
                 {!slots[slot] ? 'Not set up' : forms[slot].stream_url.trim() === (slots[slot]?.stream_url || '') && forms[slot].name.trim() === (slots[slot]?.name || '') && forms[slot].zone_preset === slots[slot]?.zone_preset ? 'Saved' : 'Unsaved changes'}
               </span>
             </div>
+            <CameraPreview
+              title={forms[slot].name || `Camera ${slot}`}
+              saved={slots[slot]}
+              testedUrl={testedPreview[slot] || ''}
+              detectionOn={frigateConfigured}
+            />
             <div>
               <label className="label">Name</label>
               <input className="input" value={forms[slot].name}
@@ -240,7 +284,7 @@ export default function CCTV() {
               <label className="label">Stream URL (RTSP lab camera or phone IP-webcam)</label>
               <input className="input" value={forms[slot].stream_url}
                 placeholder={slot === 1 ? 'rtsp://admin:password@192.168.1.64:554/Streaming/Channels/102' : 'http://192.168.1.50:8080/video'}
-                onChange={(e) => setForms({ ...forms, [slot]: { ...forms[slot], stream_url: e.target.value } })} />
+                onChange={(e) => { setForms({ ...forms, [slot]: { ...forms[slot], stream_url: e.target.value } }); setTestedPreview((m) => ({ ...m, [slot]: '' })); }} />
               <p className="text-xs text-gray-400 mt-1">
                 Password in the URL is stored encrypted and never shown back. Same LAN/Wi-Fi only.
               </p>
@@ -369,6 +413,74 @@ export default function CCTV() {
           is invisible — always look before acting. No marks are deducted automatically.
         </p>
       </div>
+    </div>
+  );
+}
+
+
+// Live preview: saved cameras stream through the server (signed token,
+// password never in browser); a just-tested unsaved phone URL previews
+// directly. RTSP/Frigate previews refresh latest.jpg. Fullscreen for lab TV.
+function CameraPreview({ title, saved, testedUrl, detectionOn }:
+  { title: string; saved: CameraSlot | null; testedUrl: string; detectionOn: boolean }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  const [tick, setTick] = useState(0);
+  const preview = saved?.preview;
+  const refreshMs = preview?.refreshMs || 0;
+  useEffect(() => { setFailed(false); }, [saved?.id, saved?.stream_url, testedUrl]);
+  useEffect(() => {
+    if (!refreshMs) return;
+    const t = setInterval(() => setTick((v) => v + 1), refreshMs);
+    return () => clearInterval(t);
+  }, [refreshMs]);
+  const src = testedUrl
+    ? testedUrl
+    : preview?.available
+      ? (refreshMs && preview.snapshot_url
+          ? `${preview.snapshot_url}&t=${tick}`
+          : preview.stream_url || '')
+      : '';
+  const label = testedUrl
+    ? 'LIVE preview (tested, not saved yet)'
+    : preview?.kind === 'frigate-snapshot'
+      ? 'Preview — Frigate latest frame (refreshing)'
+      : preview?.available
+        ? 'LIVE preview'
+        : saved
+          ? 'No preview available'
+          : 'No camera saved yet';
+  return (
+    <div ref={boxRef} className="relative rounded-xl bg-gray-900 overflow-hidden aspect-video">
+      {src && !failed ? (
+        <img src={src} alt={`${title} live preview`}
+          className="absolute inset-0 h-full w-full object-contain bg-black"
+          onError={() => setFailed(true)} />
+      ) : (
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+          <div className="text-gray-100 font-semibold">{failed ? 'Preview could not load' : label}</div>
+          <p className="text-gray-400 text-sm mt-1 max-w-md">
+            {failed
+              ? 'Keep the phone/camera app streaming on the same Wi-Fi/LAN, then Test connection again. For Android IP Webcam the video path is /video.'
+              : preview?.note || 'Paste the stream URL, press Test connection, then Save — live video appears here.'}
+          </p>
+        </div>
+      )}
+      <div className="absolute top-2 left-2 flex flex-wrap gap-2">
+        <span className="badge-neutral bg-black/70 text-white">{label}</span>
+        <span className={detectionOn ? 'badge-success' : 'badge-warning'}>
+          {detectionOn ? 'Detection ON' : 'Detection OFF (Frigate)'}
+        </span>
+      </div>
+      <button type="button" className="btn-secondary btn-sm absolute bottom-2 right-2"
+        onClick={() => boxRef.current?.requestFullscreen?.().catch(() => {})}>
+        Fullscreen
+      </button>
+      {preview?.note && src && !failed && (
+        <div className="absolute bottom-2 left-2 max-w-[70%] text-xs text-white bg-black/60 rounded px-2 py-1">
+          {preview.note}
+        </div>
+      )}
     </div>
   );
 }

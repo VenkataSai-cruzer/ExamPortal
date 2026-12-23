@@ -2,6 +2,7 @@ const express = require('express');
 const http = require('http');
 const https = require('https');
 const net = require('net');
+const crypto = require('crypto');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
@@ -34,6 +35,114 @@ router.post('/events/webhook', (req, res) => {
   });
   if (!result.ok) return res.status(400).json({ error: result.reason });
   res.json({ ok: true, duplicate: !!result.duplicate, id: result.id });
+});
+
+
+// ---- Live preview (MJPEG/snapshot) ----
+// Saved HTTP cameras (Android IP Webcam etc.) preview through a short-lived
+// signed token so an <img> can load MJPEG without exposing the admin token
+// or camera password. RTSP previews come from Frigate latest.jpg when
+// Frigate is configured; otherwise an explicit placeholder explains why.
+function previewSecret() {
+  return process.env.CBT_CCTV_KEY || process.env.JWT_SECRET || 'proctify-cctv-preview';
+}
+function signPreviewToken(slot) {
+  // Bucketed expiry keeps the preview URL stable across 5s page polls
+  // (otherwise the MJPEG <img> would reconnect/flicker every poll).
+  const exp = Math.ceil(Date.now() / 600000) * 600 + 600;
+  const payload = `${slot}.${exp}`;
+  const sig = crypto.createHmac('sha256', previewSecret()).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+function verifyPreviewToken(slot, token) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3 || Number(parts[0]) !== Number(slot)) return false;
+  if (Number(parts[1]) < Math.floor(Date.now() / 1000)) return false;
+  const expected = crypto.createHmac('sha256', previewSecret())
+    .update(`${parts[0]}.${parts[1]}`).digest('base64url');
+  const a = Buffer.from(expected); const b = Buffer.from(parts[2]);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+// IP Webcam serves its control page at / and MJPEG at /video, JPEG at
+// /shot.jpg. A teacher pasting just http://phone:8080 must still preview.
+function previewPaths(cam) {
+  const raw = (cam.path || '').trim();
+  const pathOnly = raw.split('?')[0];
+  if (!raw || pathOnly === '/') return { stream: '/video', snapshot: '/shot.jpg' };
+  if (/shot\.jpg|snapshot/i.test(pathOnly)) return { stream: '/video', snapshot: raw };
+  if (/\.mjpg|\/video/i.test(pathOnly)) return { stream: raw, snapshot: '/shot.jpg' };
+  return { stream: raw, snapshot: raw };
+}
+function previewInfo(cam) {
+  if (!cam) return null;
+  const frigate = !!process.env.CBT_FRIGATE_URL;
+  if (cam.protocol === 'rtsp' || cam.protocol === 'onvif') {
+    return frigate
+      ? { available: true, kind: 'frigate-snapshot', refreshMs: 1000,
+          note: 'Preview refreshes from Frigate (latest frame). Detection boxes are in Frigate.' }
+      : { available: false, kind: 'none', refreshMs: 0,
+          note: 'RTSP preview needs Frigate/go2rtc running. Start deployment/cctv, set CBT_FRIGATE_URL, restart Proctify.' };
+  }
+  return { available: true, kind: 'mjpeg', refreshMs: 0,
+    note: 'Live MJPEG preview from the camera/phone. Preview is not detection.' };
+}
+function placeholderSvg(res, title, detail) {
+  const esc = (t) => String(t).replace(/[<>&"]/g, '');
+  res.setHeader('Content-Type', 'image/svg+xml');
+  res.setHeader('Cache-Control', 'no-store');
+  return res.send(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720">`
+    + `<rect width="1280" height="720" fill="#111827"/>`
+    + `<text x="640" y="330" fill="#f9fafb" font-family="sans-serif" font-size="36" text-anchor="middle">${esc(title)}</text>`
+    + `<text x="640" y="385" fill="#9ca3af" font-family="sans-serif" font-size="22" text-anchor="middle">${esc(detail)}</text></svg>`);
+}
+function proxyPreview(req, res, cam) {
+  const mode = req.query.mode === 'snapshot' ? 'snapshot' : 'stream';
+  if (cam.protocol === 'rtsp' || cam.protocol === 'onvif') {
+    const frigate = process.env.CBT_FRIGATE_URL;
+    if (!frigate) return placeholderSvg(res, 'No RTSP preview yet',
+      'Start Frigate (deployment/cctv), set CBT_FRIGATE_URL, restart Proctify.');
+    const name = cam.slot ? `lab_cam_${cam.slot}` : 'lab_cam_1';
+    return fetch(`${frigate.replace(/\/+$/, '')}/api/${name}/latest.jpg`)
+      .then(async (up) => {
+        if (!up.ok) return placeholderSvg(res, 'Frigate has no frame yet', `Camera ${name} in Frigate is not producing frames.`);
+        res.setHeader('Content-Type', up.headers.get('content-type') || 'image/jpeg');
+        res.setHeader('Cache-Control', 'no-store');
+        return res.send(Buffer.from(await up.arrayBuffer()));
+      })
+      .catch(() => placeholderSvg(res, 'Frigate offline', 'Detection/preview service is not reachable.'));
+  }
+  const paths = previewPaths(cam);
+  const targetPath = mode === 'snapshot' ? paths.snapshot : paths.stream;
+  const url = withCredentials(`http://${cam.host}${cam.port ? ':' + cam.port : ''}${targetPath}`, cam);
+  const client = url.startsWith('https') ? https : http;
+  const upstreamReq = client.get(url, { timeout: 8000 }, (upstream) => {
+    const type = upstream.headers['content-type'] || '';
+    if (upstream.statusCode < 200 || upstream.statusCode >= 400 || /text\/html/i.test(type)) {
+      upstream.resume();
+      return placeholderSvg(res, 'Camera preview unavailable',
+        'Stream reachable but no video at this path. For IP Webcam use /video (preview) — check the app is streaming.');
+    }
+    res.writeHead(200, {
+      'Content-Type': type || (mode === 'snapshot' ? 'image/jpeg' : 'multipart/x-mixed-replace'),
+      'Cache-Control': 'no-store',
+    });
+    upstream.pipe(res);
+  });
+  upstreamReq.on('timeout', () => upstreamReq.destroy(new Error('timeout')));
+  upstreamReq.on('error', () => {
+    if (!res.headersSent) placeholderSvg(res, 'Camera offline', 'Keep the phone/camera app streaming on the same Wi-Fi/LAN.');
+    else res.end();
+  });
+  req.on('close', () => upstreamReq.destroy());
+}
+router.get('/preview/:slot', (req, res) => {
+  const slot = Number(req.params.slot);
+  if (![1, 2].includes(slot) || !verifyPreviewToken(slot, req.query.token)) {
+    return res.status(403).json({ error: 'Preview link expired. Reload the CCTV page.' });
+  }
+  const cam = db.prepare('SELECT * FROM cctv_cameras WHERE slot = ?').get(slot);
+  if (!cam) return placeholderSvg(res, `Camera ${slot} not set up`, 'Save a camera URL first, then preview appears here.');
+  return proxyPreview(req, res, cam);
 });
 
 router.use(requireAdmin);
@@ -206,6 +315,9 @@ function cameraRow(cam) {
     zone_preset: cam.zone_preset || 'rows',
     stream_url: streamUrlForDisplay(cam),
     enabled: !!cam.enabled,
+    preview: cam.slot ? { ...previewInfo(cam),
+      stream_url: `/api/cctv/preview/${cam.slot}?token=${signPreviewToken(cam.slot)}`,
+      snapshot_url: `/api/cctv/preview/${cam.slot}?mode=snapshot&token=${signPreviewToken(cam.slot)}` } : previewInfo(cam),
     created_at: cam.created_at,
     updated_at: cam.updated_at,
   };
@@ -216,14 +328,44 @@ function cameraRow(cam) {
 
 // One call for the CCTV page: Camera 1/2 slots, alert settings, Frigate
 // status, expected people, and a plain-language readiness checklist.
-router.get('/setup', (req, res) => {
+let frigateProbeCache = { at: 0, value: null };
+async function frigateStatus() {
+  const url = process.env.CBT_FRIGATE_URL || '';
+  if (!url) return { configured: false, reachable: false, status: 'not_configured',
+    message: 'Detection is OFF: Frigate is not configured. Preview/mock alerts work, but no person/phone detection runs.',
+    startCommand: 'cd deployment/cctv && docker compose up -d',
+    envHint: 'Then set CBT_FRIGATE_URL=http://127.0.0.1:5000 in backend/.env and restart Proctify.' };
+  if (Date.now() - frigateProbeCache.at < 5000 && frigateProbeCache.value) return frigateProbeCache.value;
+  let value;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1500);
+    const up = await fetch(`${url.replace(/\/+$/, '')}/api/version`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    value = up.ok
+      ? { configured: true, reachable: true, status: 'connected',
+          message: 'Detection ON: Frigate is connected. Person/phone/movement alerts will appear below and in Live Monitor.' }
+      : { configured: true, reachable: false, status: 'error',
+          message: `Detection OFF: Frigate answered HTTP ${up.status}. Check deployment/cctv containers.` };
+  } catch (e) {
+    value = { configured: true, reachable: false, status: 'offline',
+      message: 'Detection OFF: CBT_FRIGATE_URL is set but Frigate is not reachable. Start it and check the URL.',
+      startCommand: 'cd deployment/cctv && docker compose up -d' };
+  }
+  frigateProbeCache = { at: Date.now(), value };
+  return value;
+}
+
+router.get('/setup', async (req, res) => {
   const rows = db.prepare('SELECT * FROM cctv_cameras ORDER BY slot ASC, id ASC').all();
   const bySlot = { 1: null, 2: null };
   for (const row of rows) {
     if (row.slot === 1 || row.slot === 2) bySlot[row.slot] = cameraRow(row);
   }
-  const frigateConfigured = !!process.env.CBT_FRIGATE_URL;
+  const detection = await frigateStatus();
+  const frigateConfigured = detection.reachable;
   res.json({
+    detection,
     cameras: bySlot,
     otherCameras: rows.filter((r) => r.slot !== 1 && r.slot !== 2).map(cameraRow),
     settings: getSettings(),
@@ -232,7 +374,7 @@ router.get('/setup', (req, res) => {
     checklist: [
       { key: 'camera1', label: 'Camera 1 saved', done: !!bySlot[1] },
       { key: 'camera2', label: 'Camera 2 saved (optional at home)', done: !!bySlot[2] },
-      { key: 'frigate', label: 'Frigate detection connected (CBT_FRIGATE_URL)', done: frigateConfigured },
+      { key: 'frigate', label: 'Frigate detection connected and reachable', done: detection.reachable },
       { key: 'mock', label: 'Mock alert tested (no camera needed)', done: !!db.prepare("SELECT id FROM cctv_events WHERE source = 'mock' LIMIT 1").get() },
     ],
     teacherReviewOnly: true,
@@ -282,7 +424,15 @@ router.post('/test-url', requireFacultyScope, async (req, res) => {
   } catch (err) {
     return res.status(400).json({ error: err.message || 'Invalid stream URL.' });
   }
-  res.json(await testStreamTarget(parsed));
+  const result = await testStreamTarget(parsed);
+  const paths = previewPaths({ path: parsed.path });
+  res.json({ ...result,
+    previewable: result.ok && parsed.protocol !== 'rtsp',
+    preview_path: parsed.protocol === 'rtsp' ? null : paths.stream,
+    snapshot_path: parsed.protocol === 'rtsp' ? null : paths.snapshot,
+    message: result.ok && parsed.protocol !== 'rtsp'
+      ? `${result.message} Live preview is shown below — save to keep it. Detection still needs Frigate.`
+      : result.message });
 });
 
 router.put('/settings', requireFacultyScope, (req, res) => {

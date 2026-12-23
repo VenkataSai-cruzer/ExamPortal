@@ -106,3 +106,19 @@ keep its screen awake; place it high in a corner, like a lab camera.
   into one track, so counts can be wrong in a full room.
 - CPU-only Frigate handles 2 cameras at 5 fps on a modern server;
   a Coral USB or Intel iGPU makes it faster (optional, not required).
+
+
+## Preview vs detection (important)
+
+Saving a reachable phone/camera now shows **live video preview** at the top
+of its Camera card (Android IP Webcam root URL `http://phone:8080` is
+auto-converted to `/video` MJPEG, snapshot `/shot.jpg`). Use **Fullscreen**
+for a lab TV/projector check.
+
+Preview is **not** detection. The CCTV page shows **Detection ON/OFF**
+explicitly: person/phone/movement detection only runs when Frigate is
+running and reachable (`cd deployment/cctv && docker compose up -d`, then
+`CBT_FRIGATE_URL=http://127.0.0.1:5000` in `backend/.env`, restart
+Proctify). Without Frigate there are no real detections — only mock alerts,
+which are labelled TEST. RTSP lab cameras preview via Frigate's latest
+frame once Frigate is connected.

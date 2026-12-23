@@ -25,6 +25,9 @@ export default function Students() {
   const [formError, setFormError] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [logoutTarget, setLogoutTarget] = useState<Student | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
 
   const loadStudents = () => {
     setLoading(true);
@@ -32,12 +35,13 @@ export default function Students() {
     if (search) params.search = search;
     if (classFilter) params.classId = classFilter;
     api.get('/students', { params })
-      .then((res) => setStudents(res.data.students))
+      .then((res) => { setStudents(res.data.students); setLoadError(''); })
+      .catch((err) => setLoadError(apiErrorMessage(err)))
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
-    api.get('/meta/classes').then((res) => setClasses(res.data.classes));
+    api.get('/meta/classes').then((res) => setClasses(res.data.classes)).catch((err) => showToast(apiErrorMessage(err), 'error'));
   }, []);
 
   useEffect(() => {
@@ -45,7 +49,9 @@ export default function Students() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, classFilter]);
-  const pageStudents = students.slice((page - 1) * 50, page * 50);
+  const maxPage = Math.max(1, Math.ceil(students.length / 50));
+  const safePage = Math.min(page, maxPage);
+  const pageStudents = students.slice((safePage - 1) * 50, safePage * 50);
 
   const openAdd = () => {
     setEditingId(null); setForm(emptyForm); setFormError(''); setModalOpen(true);
@@ -57,9 +63,14 @@ export default function Students() {
   };
 
   const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault(); setSaving(true); setFormError('');
+    e.preventDefault();
+    if (!form.admission_number.trim() || !form.surname.trim() || !form.first_name.trim()) {
+      setFormError('Registration number, surname and first name are required.');
+      return;
+    }
+    setSaving(true); setFormError('');
     try {
-      const payload = { ...form, class_id: form.class_id || null };
+      const payload = { admission_number: form.admission_number.trim(), surname: form.surname.trim(), first_name: form.first_name.trim(), other_name: form.other_name.trim(), class_id: form.class_id || null };
       if (editingId) { await api.put(`/students/${editingId}`, payload); showToast('Student updated.'); }
       else { await api.post('/students', payload); showToast('Student added.'); }
       setModalOpen(false); loadStudents();
@@ -68,12 +79,25 @@ export default function Students() {
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || busyAction) return;
+    setBusyAction(true);
     try {
       await api.delete(`/students/${deleteTarget.id}`);
       showToast('Student removed.');
       setDeleteTarget(null); loadStudents();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyAction(false); }
+  };
+
+  const handleForceLogout = async () => {
+    if (!logoutTarget || busyAction) return;
+    setBusyAction(true);
+    try {
+      await api.post(`/students/${logoutTarget.id}/force-logout`);
+      showToast(`${logoutTarget.admission_number} signed out. They can sign in again.`);
+      setLogoutTarget(null);
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyAction(false); }
   };
 
   return (
@@ -81,7 +105,7 @@ export default function Students() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Students</h1>
-          <p className="page-subtitle">{students.length} registered</p>
+          <p className="page-subtitle">{(search || classFilter) ? `${students.length} matching student${students.length !== 1 ? 's' : ''}` : `${students.length} registered`}</p>
         </div>
         <div className="flex gap-2">
           <button className="btn-secondary" onClick={() => navigate('/admin/students/import')}>
@@ -98,7 +122,16 @@ export default function Students() {
           <option value="">All sections</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        {(search || classFilter) && (
+          <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); setClassFilter(''); setPage(1); }}>Clear filters</button>
+        )}
       </div>
+      {loadError && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+          <span>Could not load students: {loadError}</span>
+          <button className="btn-secondary btn-sm" onClick={loadStudents}>Try again</button>
+        </div>
+      )}
 
       {/* Table */}
       <div className="table-container">
@@ -115,7 +148,7 @@ export default function Students() {
             {loading ? (
               <tr><td colSpan={4} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
             ) : pageStudents.length === 0 ? (
-              <tr><td colSpan={4} className="py-12 text-center text-gray-400 text-sm">No students found.</td></tr>
+              <tr><td colSpan={4} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Students could not be loaded.' : (search || classFilter) ? 'No students match your filters. Clear filters to see all students.' : 'No students yet. Add a student or import your class list.'}</td></tr>
             ) : pageStudents.map((s) => (
               <tr key={s.id}>
                 <td className="font-mono text-gray-700 text-xs">{s.admission_number}</td>
@@ -123,10 +156,7 @@ export default function Students() {
                 <td className="text-gray-500">{s.class_name || <span className="text-gray-300">—</span>}</td>
                 <td className="text-right">
                   <div className="flex justify-end gap-1">
-                    <button className="btn-ghost btn-sm" onClick={async () => {
-                      try { await api.post(`/students/${s.id}/force-logout`); showToast(`${s.admission_number} signed out. They can sign in again.`); }
-                      catch (err) { showToast(apiErrorMessage(err), 'error'); }
-                    }}>Force Logout</button>
+                    <button className="btn-ghost btn-sm" onClick={() => setLogoutTarget(s)}>Force logout</button>
                     <button className="btn-ghost btn-sm" onClick={() => openEdit(s)}>Edit</button>
                     <button className="btn-ghost btn-sm text-red-600 hover:text-red-700 hover:bg-red-50" onClick={() => setDeleteTarget(s)}>Delete</button>
                   </div>
@@ -139,10 +169,10 @@ export default function Students() {
 
       {students.length > 50 && (
         <div className="flex items-center justify-between text-sm text-gray-500">
-          <span>Showing {pageStudents.length} of {students.length} · Page {page} of {Math.ceil(students.length / 50)}</span>
+          <span>Showing {pageStudents.length} of {students.length} · Page {safePage} of {maxPage}</span>
           <div className="flex gap-2">
-            <button className="btn-secondary btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-            <button className="btn-secondary btn-sm" disabled={page >= Math.ceil(students.length / 50)} onClick={() => setPage(page + 1)}>Next</button>
+            <button className="btn-secondary btn-sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>Previous</button>
+            <button className="btn-secondary btn-sm" disabled={safePage >= maxPage} onClick={() => setPage(safePage + 1)}>Next</button>
           </div>
         </div>
       )}
@@ -184,10 +214,20 @@ export default function Students() {
       </Modal>
 
       <ConfirmDialog
+        open={!!logoutTarget}
+        title="Force logout"
+        message={`Sign out ${logoutTarget?.surname} ${logoutTarget?.first_name} (${logoutTarget?.admission_number}) everywhere? If they are writing an exam, their kiosk session will end. They can sign in again.`}
+        confirmLabel="Force logout"
+        busy={busyAction}
+        onConfirm={handleForceLogout}
+        onCancel={() => setLogoutTarget(null)}
+      />
+
+      <ConfirmDialog
         open={!!deleteTarget}
         title="Remove student"
         message={`Remove ${deleteTarget?.surname} ${deleteTarget?.first_name}? Their exam history will also be deleted.`}
-        confirmLabel="Remove"
+        confirmLabel="Remove" busy={busyAction}
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />

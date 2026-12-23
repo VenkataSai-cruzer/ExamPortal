@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
 import { Exam } from '../../types';
 import { useToast } from '../../context/ToastContext';
-import { SkeletonRows } from '../../components/ui';
+import { ErrorState, SkeletonRows } from '../../components/ui';
+import ConfirmDialog from '../../components/ConfirmDialog';
 
 interface Device {
   id: number;
@@ -68,6 +69,11 @@ export default function Seating() {
   const [locking, setLocking] = useState(false);
   const [error, setError] = useState('');
 
+  const [loadError, setLoadError] = useState('');
+  const [plansLoading, setPlansLoading] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{ kind: 'lock' | 'regenerate' | 'delete'; planId?: number } | null>(null);
   const [activePlan, setActivePlan] = useState<SeatingPlan | null>(null);
   const [activeAssignments, setActiveAssignments] = useState<SeatingAssignment[]>([]);
 
@@ -78,8 +84,22 @@ export default function Seating() {
     Promise.all([
       api.get('/exams').then((r) => setExams(r.data.exams)),
       api.get('/admin/kiosks/devices').then((r) => setDevices(r.data.devices)),
-    ]).finally(() => setLoading(false));
+    ])
+      .then(() => setLoadError(''))
+      .catch((err) => setLoadError(apiErrorMessage(err)))
+      .finally(() => setLoading(false));
   };
+
+  // Existing plans for the chosen exam must be visible without regenerating.
+  useEffect(() => {
+    if (!examId) { setPlans([]); return; }
+    setPlansLoading(true);
+    api.get(`/admin/seating/plans?examId=${examId}`)
+      .then((r) => setPlans(r.data.plans || []))
+      .catch((err) => showToast(apiErrorMessage(err), 'error'))
+      .finally(() => setPlansLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [examId]);
 
   useEffect(() => { loadBase(); }, []);
 
@@ -126,23 +146,28 @@ export default function Seating() {
   };
 
   const downloadPdf = async () => {
-    if (!activePlan) return;
+    if (!activePlan || downloading) return;
+    setDownloading(true);
     try {
       const res = await api.get(`/admin/seating/plans/${activePlan.id}/pdf`, { responseType: 'blob' });
       const url = URL.createObjectURL(res.data);
       const a = document.createElement('a'); a.href = url; a.download = `seating-plan-${activePlan.id}.pdf`; a.click();
       URL.revokeObjectURL(url);
+      showToast('Faculty seating PDF downloaded.');
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setDownloading(false); }
   };
 
   const regeneratePlan = async () => {
-    if (!activePlan) return;
+    if (!activePlan || regenerating) return;
+    setRegenerating(true);
     try {
       await api.post(`/admin/seating/plans/${activePlan.id}/regenerate`, {});
       showToast('Seating plan regenerated.');
       const detail = await api.get(`/admin/seating/plans/${activePlan.id}`);
       setActivePlan(detail.data.plan); setActiveAssignments(detail.data.assignments);
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setRegenerating(false); }
   };
 
   const viewPlan = async (plan: SeatingPlan) => {
@@ -157,11 +182,12 @@ export default function Seating() {
   };
 
   const deletePlan = async (planId: number) => {
-    if (!confirm('Delete this draft seating plan?')) return;
     try {
       await api.delete(`/admin/seating/plans/${planId}`);
       showToast('Plan deleted.');
-      api.get(`/admin/seating/plans?examId=${examId}`).then((r) => setPlans(r.data.plans));
+      if (activePlan?.id === planId) { setActivePlan(null); setActiveAssignments([]); }
+      const r = await api.get(`/admin/seating/plans?examId=${examId}`);
+      setPlans(r.data.plans);
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
     }
@@ -170,6 +196,7 @@ export default function Seating() {
   const publishedExams = exams; // seating can be prepared before Publish (recommended) or fixed after
 
   if (loading) return <SkeletonRows rows={6} />;
+  if (loadError) return <ErrorState description={loadError} onRetry={loadBase} />;
 
   return (
     <div className="page-section">
@@ -185,7 +212,7 @@ export default function Seating() {
           <div>
             <label className="label">Step 1 · Exam</label>
             <select className="input" value={examId} onChange={(e) => { setExamId(e.target.value); setActivePlan(null); setActiveAssignments([]); }}>
-              <option value="">Select exam</option>
+              <option value="">{exams.length === 0 ? 'No exams yet — create one on the Exams page' : 'Select exam'}</option>
               {publishedExams.map((e) => (
                 <option key={e.id} value={e.id}>
                   {e.title} ({e.flow_state === 'draft' || !e.is_published ? 'Draft' : e.flow_state || 'Published'})
@@ -209,10 +236,14 @@ export default function Seating() {
           Extra approved online systems stay as spares if a PC gets stuck.
           {selectedExam?.class_name ? <> Exam class: <b>{selectedExam.class_name}</b>.</> : null}
         </div>
-        <div className="flex gap-2">
-          <button className="btn-primary" onClick={createPlan} disabled={creating || !examId}>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className={activePlan?.status === 'draft' ? 'btn-secondary' : 'btn-primary'} onClick={createPlan} disabled={creating || !examId || approvedDevices.length === 0}>
             {creating ? 'Assigning…' : mode === 'toast' ? 'Generate Toast Seating' : 'Generate Normal Seating'}
           </button>
+          {!examId && <span className="text-xs text-gray-400">Select an exam first.</span>}
+          {examId && approvedDevices.length === 0 && (
+            <span className="text-xs text-amber-700">No approved systems yet — approve lab PCs in Laboratory first.</span>
+          )}
         </div>
       </div>
 
@@ -222,18 +253,18 @@ export default function Seating() {
             <div>
               <h3 className="font-semibold text-gray-900">Seating Plan #{activePlan.id}</h3>
               <p className="text-sm text-gray-500">
-                Exam {activePlan.exam_id} · {activePlan.mode === 'random' ? 'Toast (random)' : 'Normal (roll order)'} · Status {activePlan.status}
+                {exams.find((e) => e.id === activePlan.exam_id)?.title || `Exam ${activePlan.exam_id}`} · {activePlan.mode === 'random' ? 'Toast (random)' : 'Normal (roll order)'} · {activePlan.status === 'locked' ? 'Locked' : 'Draft'} · {activeAssignments.length} student{activeAssignments.length !== 1 ? 's' : ''}
                 {activePlan.locked_at ? ` · Locked ${activePlan.locked_at}` : ''}
               </p>
             </div>
             <div className="flex gap-2">
               {activePlan.status === 'draft' && (<>
-                <button className="btn-secondary btn-sm" onClick={regeneratePlan}>Regenerate</button>
-                <button className="btn-primary btn-sm" onClick={lockPlan} disabled={locking}>
+                <button className="btn-secondary btn-sm" onClick={() => setConfirmAction({ kind: 'regenerate' })} disabled={regenerating}>{regenerating ? 'Regenerating…' : 'Regenerate'}</button>
+                <button className="btn-primary btn-sm" onClick={() => setConfirmAction({ kind: 'lock' })} disabled={locking}>
                   {locking ? 'Locking…' : 'Lock Seating'}
                 </button>
               </>)}
-              <button className="btn-secondary btn-sm" onClick={downloadPdf}>Faculty Seating PDF</button>
+              <button className="btn-secondary btn-sm" onClick={downloadPdf} disabled={downloading}>{downloading ? 'Downloading…' : 'Faculty Seating PDF'}</button>
             </div>
           </div>
 
@@ -243,7 +274,7 @@ export default function Seating() {
                 <tr>
                   <th>Seat</th>
                   <th>Student</th>
-                  <th>Admission</th>
+                  <th>Registration no.</th>
                   <th>Assigned System</th>
                 </tr>
               </thead>
@@ -266,6 +297,10 @@ export default function Seating() {
         </div>
       )}
 
+      {examId && plansLoading && <p className="text-sm text-gray-400">Loading existing seating plans…</p>}
+      {examId && !plansLoading && plans.length === 0 && (
+        <p className="text-sm text-gray-400">No seating plan for this exam yet. Generate one above.</p>
+      )}
       {plans.length > 0 && (
         <div className="table-container">
           <table className="table">
@@ -286,7 +321,7 @@ export default function Seating() {
                   <td>
                     <span className={p.status === 'locked' ? 'badge-success' : 'badge-warning'}>
                       <span className={p.status === 'locked' ? 'status-dot-green' : 'status-dot-amber'} aria-hidden="true" />
-                      {p.status}
+                      {p.status === 'locked' ? 'Locked' : 'Draft'}
                     </span>
                   </td>
                   <td className="text-xs">{p.created_at}</td>
@@ -294,7 +329,7 @@ export default function Seating() {
                     <div className="flex justify-end gap-2">
                       <button className="btn-ghost btn-sm" onClick={() => viewPlan(p)}>View</button>
                       {p.status === 'draft' && (
-                        <button className="btn-ghost btn-sm text-red-700" onClick={() => deletePlan(p.id)}>Delete</button>
+                        <button className="btn-ghost btn-sm text-red-700" onClick={() => setConfirmAction({ kind: 'delete', planId: p.id })}>Delete</button>
                       )}
                     </div>
                   </td>
@@ -304,6 +339,29 @@ export default function Seating() {
           </table>
         </div>
       )}
+      <ConfirmDialog
+        open={!!confirmAction}
+        title={confirmAction?.kind === 'lock' ? 'Lock seating?' : confirmAction?.kind === 'regenerate' ? 'Regenerate seating?' : 'Delete seating plan?'}
+        message={
+          confirmAction?.kind === 'lock'
+            ? 'Locking freezes these assignments. You cannot regenerate or delete a locked plan. Next step is Publish Seating on the Exams page.'
+            : confirmAction?.kind === 'regenerate'
+              ? 'Regenerating replaces every current assignment in this draft plan. Students may get different systems.'
+              : 'Delete this draft seating plan? Its assignments will be removed. This cannot be undone.'
+        }
+        confirmLabel={confirmAction?.kind === 'lock' ? 'Lock Seating' : confirmAction?.kind === 'regenerate' ? 'Regenerate' : 'Delete'}
+        danger={confirmAction?.kind !== 'lock'}
+        busy={locking || regenerating}
+        onConfirm={async () => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          if (!action) return;
+          if (action.kind === 'lock') await lockPlan();
+          else if (action.kind === 'regenerate') await regeneratePlan();
+          else if (action.planId) await deletePlan(action.planId);
+        }}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 }

@@ -3,6 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import { io, Socket } from 'socket.io-client';
 import api, { apiErrorMessage, getAdminToken } from '../../api/client';
 import Modal from '../../components/Modal';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import { EmptyState, SkeletonRows } from '../../components/ui';
+import { useToast } from '../../context/ToastContext';
+import { Link } from 'react-router-dom';
 
 // Live monitoring + projector mode.
 // The teacher sees every student writing right now: progress, time left,
@@ -95,6 +99,7 @@ function formatTime(seconds: number): string {
 }
 
 export default function LiveMonitoring() {
+  const { showToast } = useToast();
   const [exams, setExams] = useState<LiveExam[]>([]);
   const [examId, setExamId] = useState<number | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -113,11 +118,21 @@ export default function LiveMonitoring() {
   const [notice, setNotice] = useState('');
   const [cctvAlerts, setCctvAlerts] = useState<any[]>([]);
   const [cctvPopup, setCctvPopup] = useState<any | null>(null);
+  const [examsLoading, setExamsLoading] = useState(true);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [studentFilter, setStudentFilter] = useState<'all' | 'writing' | 'submitted' | 'flagged' | 'waiting'>('all');
+  const [endExamOpen, setEndExamOpen] = useState(false);
+  const [endingExam, setEndingExam] = useState(false);
   const cctvSettingsRef = useRef({ sound_enabled: true, popup_enabled: true });
   const seenCctvRef = useRef<Set<number>>(new Set());
 
+  const controlInvalid =
+    !controlReason.trim() ||
+    (control?.action === 'warn' && !controlMessage.trim()) ||
+    (control?.action === 'extend' && (!Number.isInteger(controlMinutes) || controlMinutes < 1 || controlMinutes > 120));
+
   const runControl = async () => {
-    if (!control || !controlReason.trim()) return;
+    if (!control || controlInvalid || controlBusy) return;
     setControlBusy(true);
     try {
       await api.post(`/admin/live/attempts/${control.attemptId}/${control.action}`, {
@@ -125,11 +140,12 @@ export default function LiveMonitoring() {
         message: controlMessage,
         minutes: controlMinutes,
       });
+      showToast(control.action === 'warn' ? `Warning sent to ${control.name}.` : control.action === 'extend' ? `${controlMinutes} extra minute(s) granted to ${control.name}.` : `${control.name}'s exam was force-submitted.`);
       setControl(null);
       setControlReason('');
       if (examId) loadSnapshot(examId);
-    } catch {
-      setError('Action failed. Check the reason and try again.');
+    } catch (err) {
+      setError(apiErrorMessage(err));
     } finally {
       setControlBusy(false);
     }
@@ -148,6 +164,7 @@ export default function LiveMonitoring() {
         reason: reassignReason.trim(),
       });
       setNotice(res.data.message);
+      showToast(res.data.message || 'Student moved to spare system.');
       setReassign(null);
       loadSnapshot(examId);
     } catch (err) {
@@ -179,7 +196,8 @@ export default function LiveMonitoring() {
           || list.find((e) => e.in_progress_count > 0) || list[0];
         setExamId(active.id);
       }
-    }).catch(() => setError('Could not load exams.'));
+    }).catch(() => setError('Could not load exams. Refresh the page to retry.'))
+      .finally(() => setExamsLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -260,6 +278,16 @@ export default function LiveMonitoring() {
 
   const summary = snapshot?.summary;
 
+  const visibleStudents = (snapshot?.students || []).filter((s) => {
+    if (studentSearch.trim() &&
+      !`${s.name} ${s.admission_number} ${s.system_number || ''} ${s.hostname || ''}`.toLowerCase().includes(studentSearch.trim().toLowerCase())) return false;
+    if (studentFilter === 'submitted') return s.presence_status === 'submitted';
+    if (studentFilter === 'flagged') return s.tab_switch_count > 0 || s.system_flagged || s.stale;
+    if (studentFilter === 'waiting') return ['waiting_lobby', 'not_started', 'assigned'].includes(s.presence_status);
+    if (studentFilter === 'writing') return !!s.attempt_id && s.presence_status !== 'submitted';
+    return true;
+  });
+
   if (projector && snapshot && summary) {
     const alerts = snapshot.events.filter((e) => e.type === 'tab_switch').slice(0, 5);
     return (
@@ -317,7 +345,7 @@ export default function LiveMonitoring() {
           <select
             className="input"
             value={examId ?? ''}
-            onChange={(e) => setExamId(Number(e.target.value))}
+            onChange={(e) => { setSnapshot(null); setNotice(''); setExamId(Number(e.target.value)); }}
             aria-label="Select exam"
           >
             {exams.length === 0 && <option value="">No published exams</option>}
@@ -327,30 +355,37 @@ export default function LiveMonitoring() {
               </option>
             ))}
           </select>
-          <button className="btn-primary" onClick={toggleProjector} disabled={!snapshot}>
+          <button className="btn-secondary" onClick={toggleProjector} disabled={!snapshot} title={!snapshot ? 'Select a live exam first' : undefined}>
             Projector mode
           </button>
         </div>
       </div>
 
-      {error && <div className="card p-3 text-amber-700 bg-amber-50 border-amber-200/30">{error}</div>}
-      {notice && <div className="card p-3 text-emerald-700 bg-emerald-50 border-emerald-200/30">{notice}</div>}
+      {error && (
+        <div className="card p-3 flex items-center justify-between gap-3 text-amber-700 bg-amber-50 border-amber-200/30" role="alert">
+          <span>{error}</span>
+          <button className="btn-ghost btn-sm shrink-0" onClick={() => setError('')}>Dismiss</button>
+        </div>
+      )}
+      {notice && (
+        <div className="card p-3 flex items-center justify-between gap-3 text-emerald-700 bg-emerald-50 border-emerald-200/30" role="status">
+          <span>{notice}</span>
+          <button className="btn-ghost btn-sm shrink-0" onClick={() => setNotice('')}>Dismiss</button>
+        </div>
+      )}
+      {examsLoading && <SkeletonRows rows={4} />}
+      {!examsLoading && exams.length === 0 && (
+        <EmptyState title="No exams to monitor" description="Publish seating and start the kiosk lobby from the Exams page; the exam will appear here." actionLabel="Open Exams" actionTo="/admin/exams" />
+      )}
+      {!examsLoading && exams.length > 0 && !snapshot && !error && <SkeletonRows rows={4} />}
 
       {summary && summary.total > 0 && summary.in_progress === 0 && summary.submitted >= summary.total && examId !== null && (
         <div className="card p-3 flex flex-wrap items-center justify-between gap-3 bg-emerald-50 border-emerald-200/30">
           <div className="text-emerald-700 font-medium">
             Everyone has submitted. End the exam to close kiosk mode on all systems.
           </div>
-          <button
-            className="btn-primary"
-            onClick={async () => {
-              try {
-                await api.post('/admin/kiosks/stop', { examId });
-                if (examId) loadSnapshot(examId);
-              } catch (err: any) { setError(err?.response?.data?.error || 'Could not end the exam.'); }
-            }}
-          >
-            End exam &amp; close all kiosks
+          <button className="btn-primary" onClick={() => setEndExamOpen(true)} disabled={endingExam}>
+            {endingExam ? 'Ending…' : 'End exam & close all kiosks'}
           </button>
         </div>
       )}
@@ -414,11 +449,30 @@ export default function LiveMonitoring() {
         </div>
       )}
 
+      {snapshot && snapshot.students.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input className="input max-w-xs" placeholder="Search name, registration no. or system…" aria-label="Search students" value={studentSearch} onChange={(e) => setStudentSearch(e.target.value)} />
+          <select className="input w-44" aria-label="Filter students by state" value={studentFilter} onChange={(e) => setStudentFilter(e.target.value as typeof studentFilter)}>
+            <option value="all">All students ({snapshot.students.length})</option>
+            <option value="writing">Writing</option>
+            <option value="submitted">Submitted</option>
+            <option value="flagged">Flagged / system issue</option>
+            <option value="waiting">Waiting / not started</option>
+          </select>
+          {(studentSearch || studentFilter !== 'all') && (
+            <>
+              <span className="text-xs text-gray-400">{visibleStudents.length} shown</span>
+              <button className="btn-ghost btn-sm" onClick={() => { setStudentSearch(''); setStudentFilter('all'); }}>Clear filters</button>
+            </>
+          )}
+        </div>
+      )}
+
       <div className="grid lg:grid-cols-3 gap-3 items-start">
         {/* Student grid — one card per seat, colour-coded by state.
             Colour is never the only signal: every state also has a text label. */}
         <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-          {(snapshot?.students || []).map((s) => {
+          {visibleStudents.map((s) => {
             const submitted = s.presence_status === 'submitted';
             const cardClass = submitted
               ? 'student-card-submitted'
@@ -463,12 +517,12 @@ export default function LiveMonitoring() {
                     {s.attempt_id && !submitted && <>
                       <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id!, name: s.name, action: 'warn' })}>Warn</button>
                       <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id!, name: s.name, action: 'extend' })}>+ Time</button>
-                      <button className="btn-danger btn-sm" onClick={() => setControl({ attemptId: s.attempt_id!, name: s.name, action: 'force-submit' })}>Submit</button>
+                      <button className="btn-danger btn-sm" onClick={() => setControl({ attemptId: s.attempt_id!, name: s.name, action: 'force-submit' })}>Force submit</button>
                     </>}
                     {canReassign && (
                       <button className={s.system_flagged ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}
                         onClick={() => { setReassign(s); setReassignDeviceId(snapshot?.spareDevices?.[0]?.device_id || ''); setNotice(''); }}>
-                        Reassign System
+                        Reassign system
                       </button>
                     )}
                   </div>
@@ -477,7 +531,10 @@ export default function LiveMonitoring() {
             );
           })}
           {snapshot && snapshot.students.length === 0 && (
-            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No seated students for this exam yet. Generate/lock seating, then Publish Seating.</div>
+            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No seated students for this exam yet. Generate/lock seating, then Publish Seating. <Link className="text-indigo-600 hover:underline" to={`/admin/seating?examId=${snapshot.exam.id}`}>Open Seating</Link></div>
+          )}
+          {snapshot && snapshot.students.length > 0 && visibleStudents.length === 0 && (
+            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No students match your search/filter.</div>
           )}
         </div>
 
@@ -532,15 +589,20 @@ export default function LiveMonitoring() {
               <label className="label label-required">Reason (recorded in audit log)</label>
               <input className="input" value={controlReason} onChange={(e) => setControlReason(e.target.value)}
                 placeholder="e.g. Talking to neighbour / power cut in lab" />
+              {!controlReason.trim() && <p className="text-xs text-gray-400 mt-1">A reason is required so the action can be reviewed later.</p>}
+              {control.action === 'warn' && !controlMessage.trim() && <p className="text-xs text-red-600 mt-1">Enter the message shown to the student.</p>}
+              {control.action === 'extend' && (!Number.isInteger(controlMinutes) || controlMinutes < 1 || controlMinutes > 120) && (
+                <p className="text-xs text-red-600 mt-1">Extra time must be a whole number between 1 and 120 minutes.</p>
+              )}
             </div>
             <div className="flex gap-2 justify-end">
               <button className="btn-ghost" onClick={() => setControl(null)}>Cancel</button>
               <button
                 className={control.action === 'force-submit' ? 'btn-danger' : 'btn-primary'}
-                disabled={controlBusy || !controlReason.trim()}
+                disabled={controlBusy || controlInvalid}
                 onClick={runControl}
               >
-                {controlBusy ? 'Working…' : 'Confirm'}
+                {controlBusy ? 'Working…' : control.action === 'warn' ? 'Send warning' : control.action === 'extend' ? 'Grant extra time' : 'Force-submit exam'}
               </button>
             </div>
           </div>
@@ -588,6 +650,27 @@ export default function LiveMonitoring() {
           </div>
         )}
       </Modal>
+      <ConfirmDialog
+        open={endExamOpen}
+        title="End exam and close all kiosks?"
+        message="Everyone has submitted. Ending now closes kiosk mode on all lab systems and finalises this exam session."
+        confirmLabel="End exam"
+        busy={endingExam}
+        onConfirm={async () => {
+          if (!examId || endingExam) return;
+          setEndingExam(true);
+          try {
+            await api.post('/admin/kiosks/stop', { examId });
+            showToast('Exam ended. All kiosks closed.');
+            setEndExamOpen(false);
+            loadSnapshot(examId);
+          } catch (err: any) {
+            setError(err?.response?.data?.error || 'Could not end the exam.');
+            setEndExamOpen(false);
+          } finally { setEndingExam(false); }
+        }}
+        onCancel={() => setEndExamOpen(false)}
+      />
     </div>
   );
 }

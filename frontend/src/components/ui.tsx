@@ -69,3 +69,15 @@ export function Spinner({ label = 'Loading…' }: { label?: string }) {
     </div>
   );
 }
+
+export function ErrorState({ title = 'Could not load this page', description, onRetry }: {
+  title?: string; description?: string; onRetry?: () => void;
+}) {
+  return (
+    <div className="card empty-state" role="alert">
+      <h3 className="empty-state-title">{title}</h3>
+      {description && <p className="empty-state-desc">{description}</p>}
+      {onRetry && <button onClick={onRetry} className="btn-primary mt-5">Try again</button>}
+    </div>
+  );
+}

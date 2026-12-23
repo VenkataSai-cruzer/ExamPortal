@@ -41,6 +41,10 @@ export default function Results() {
   const [regradeTarget, setRegradeTarget] = useState<ItemRow | null>(null);
   const [regradeOption, setRegradeOption] = useState('A');
   const [regradeReason, setRegradeReason] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [examsLoading, setExamsLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState(false);
+  const [reviewError, setReviewError] = useState('');
   const { admin } = useAdminAuth();
   const isAdmin = admin?.role === 'admin';
 
@@ -48,25 +52,38 @@ export default function Results() {
     api.get('/exams').then((res) => {
       setExams(res.data.exams);
       if (!examId && res.data.exams.length > 0) setExamId(String(res.data.exams[0].id));
-    });
+    }).catch((err) => setLoadError(apiErrorMessage(err)))
+      .finally(() => setExamsLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
+  const loadResults = () => {
     if (!examId) return;
-    setSearchParams({ examId }); setLoading(true);
+    setLoading(true);
     api.get(`/results/exam/${examId}`).then((res) => {
       setResults(res.data.results); setStats(res.data.stats); setAbsentees(res.data.absentees);
-    }).finally(() => setLoading(false));
+      setLoadError('');
+    }).catch((err) => setLoadError(apiErrorMessage(err)))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    if (!examId) return;
+    setSearchParams({ examId });
+    // Never show the previous exam's figures while the next one loads.
+    setResults([]); setStats(null); setAbsentees([]); setAnalysis([]);
+    loadResults();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [examId]);
 
   useEffect(() => {
-    if (!reviewAttemptId) { setReviewData(null); return; }
+    if (!reviewAttemptId) { setReviewData(null); setReviewError(''); return; }
     setReviewLoading(true);
+    setReviewData(null);
+    setReviewError('');
     api.get(`/results/attempt/${reviewAttemptId}/review`)
       .then((res) => setReviewData(res.data))
-      .catch((err) => showToast(apiErrorMessage(err), 'error'))
+      .catch((err) => setReviewError(apiErrorMessage(err)))
       .finally(() => setReviewLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewAttemptId]);
@@ -82,17 +99,20 @@ export default function Results() {
   }, [examId, tab]);
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || busyAction) return;
+    setBusyAction(true);
     try {
       await api.delete(`/results/attempt/${deleteTarget.id}`);
       showToast('Result deleted. Student can retake the exam.');
       setDeleteTarget(null);
-      setResults((p) => p.filter((r) => r.id !== deleteTarget.id));
+      loadResults();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyAction(false); }
   };
 
   const handleRegrade = async () => {
-    if (!regradeTarget || !regradeReason.trim()) return;
+    if (!regradeTarget || !regradeReason.trim() || busyAction) return;
+    setBusyAction(true);
     try {
       const res = await api.post(`/results/exam/${examId}/regrade`, {
         questionId: regradeTarget.question_id, correctOption: regradeOption, reason: regradeReason.trim(),
@@ -104,7 +124,12 @@ export default function Results() {
       ]);
       setResults(r.data.results); setStats(r.data.stats); setAbsentees(r.data.absentees); setAnalysis(i.data.items);
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyAction(false); }
   };
+
+  const visibleResults = results.filter((r) =>
+    !resultSearch.trim() ||
+    `${r.admission_number} ${r.surname} ${r.first_name}`.toLowerCase().includes(resultSearch.trim().toLowerCase()));
 
   const exportFile = (type: 'excel' | 'pdf') =>
     window.open(`/api/results/exam/${examId}/export/${type}?token=${localStorage.getItem('cbt_admin_token')}`, '_blank');
@@ -117,11 +142,12 @@ export default function Results() {
           <p className="page-subtitle">View and export student exam results.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select className="input w-56" value={examId} onChange={(e) => setExamId(e.target.value)}>
+          <select className="input w-56" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>
+            {exams.length === 0 && <option value="">{examsLoading ? 'Loading exams…' : 'No exams yet'}</option>}
             {exams.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
           </select>
-          <button className="btn-secondary btn-sm" onClick={() => exportFile('excel')} disabled={!examId}>Excel</button>
-          <button className="btn-secondary btn-sm" onClick={() => exportFile('pdf')} disabled={!examId}>PDF</button>
+          <button className="btn-secondary btn-sm" onClick={() => exportFile('excel')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export Excel</button>
+          <button className="btn-secondary btn-sm" onClick={() => exportFile('pdf')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export PDF</button>
         </div>
       </div>
 
@@ -142,7 +168,27 @@ export default function Results() {
         </div>
       )}
 
-      <input className="input max-w-xs" placeholder="Search registration no. or name…" value={resultSearch} onChange={(e) => setResultSearch(e.target.value)} />
+      {loadError && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+          <span>Could not load results: {loadError}</span>
+          <button className="btn-secondary btn-sm" onClick={loadResults}>Try again</button>
+        </div>
+      )}
+      {!examsLoading && exams.length === 0 && !loadError && (
+        <p className="text-sm text-gray-400">No exams yet. Create and run an exam first — results will appear here.</p>
+      )}
+
+      {tab === 'results' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input className="input max-w-xs" placeholder="Search registration no. or name…" aria-label="Search results" value={resultSearch} onChange={(e) => setResultSearch(e.target.value)} />
+          {resultSearch && (
+            <>
+              <span className="text-xs text-gray-400">{visibleResults.length} of {results.length} shown</span>
+              <button className="btn-ghost btn-sm" onClick={() => setResultSearch('')}>Clear search</button>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="page-tabs flex gap-0 border-b border-gray-200 overflow-x-auto" role="tablist" aria-label="Results views">
@@ -205,8 +251,10 @@ export default function Results() {
               {loading ? (
                 <tr><td colSpan={10} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
               ) : results.length === 0 ? (
-                <tr><td colSpan={10} className="py-12 text-center text-gray-400 text-sm">No submissions for this exam.</td></tr>
-              ) : results.filter((r) => !resultSearch || `${r.admission_number} ${r.surname} ${r.first_name}`.toLowerCase().includes(resultSearch.toLowerCase())).map((r) => (
+                <tr><td colSpan={10} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Results could not be loaded.' : 'No submissions for this exam yet.'}</td></tr>
+              ) : visibleResults.length === 0 ? (
+                <tr><td colSpan={10} className="py-12 text-center text-gray-400 text-sm">No results match “{resultSearch}”. Clear the search to see all {results.length} results.</td></tr>
+              ) : visibleResults.map((r) => (
                 <tr key={r.id}>
                   <td className="font-mono text-xs text-gray-700">{r.admission_number}</td>
                   <td className="font-medium text-gray-900">{r.surname} {r.first_name}</td>
@@ -254,9 +302,12 @@ export default function Results() {
               </select></label>
             <label className="block text-sm">Reason (required, audit-logged)
               <input className="input mt-1" value={regradeReason} onChange={(e) => setRegradeReason(e.target.value)} placeholder="e.g. Key was B, verified from textbook" /></label>
+            {regradeOption === regradeTarget.correct_option && (
+              <p className="text-xs text-amber-700">That is already the current key — choose a different option to regrade.</p>
+            )}
             <div className="flex justify-end gap-2">
-              <button className="btn-secondary" onClick={() => setRegradeTarget(null)}>Cancel</button>
-              <button className="btn-primary" disabled={!regradeReason.trim()} onClick={handleRegrade}>Regrade all attempts</button>
+              <button className="btn-ghost" onClick={() => setRegradeTarget(null)} disabled={busyAction}>Cancel</button>
+              <button className="btn-primary" disabled={busyAction || !regradeReason.trim() || regradeOption === regradeTarget.correct_option} onClick={handleRegrade}>{busyAction ? 'Regrading…' : 'Regrade all attempts'}</button>
             </div>
           </div>
         )}
@@ -264,10 +315,15 @@ export default function Results() {
 
       <ConfirmDialog open={!!deleteTarget} title="Reset result"
         message={`Delete this result for ${deleteTarget?.surname} ${deleteTarget?.first_name}? They can retake the exam.`}
-        confirmLabel="Reset" onConfirm={handleDelete} onCancel={() => setDeleteTarget(null)} />
+        confirmLabel="Reset" busy={busyAction} onConfirm={handleDelete} onCancel={() => setDeleteTarget(null)} />
 
       <Modal open={!!reviewAttemptId} onClose={() => setReviewAttemptId(null)} title="Attempt review" size="xl">
-        {reviewLoading && <p className="text-gray-400 text-sm">Loading…</p>}
+        {reviewLoading && <p className="text-gray-400 text-sm">Loading attempt…</p>}
+        {!reviewLoading && reviewError && (
+          <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">
+            Could not load this attempt: {reviewError}
+          </div>
+        )}
         {!reviewLoading && reviewData && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">

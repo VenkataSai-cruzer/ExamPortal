@@ -1,6 +1,6 @@
-import { EmptyState, SkeletonRows } from '../../components/ui';
+import { EmptyState, ErrorState, SkeletonRows } from '../../components/ui';
 import { useEffect, useState, FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
 import { Exam, Subject, ClassItem } from '../../types';
 import Modal from '../../components/Modal';
@@ -22,6 +22,11 @@ export default function Exams() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [search, setSearch] = useState('');
+  const [flowFilter, setFlowFilter] = useState('');
+  const [busyAction, setBusyAction] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [modalOpen, setModalOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -37,13 +42,22 @@ export default function Exams() {
 
   const loadExams = () => {
     setLoading(true);
-    api.get('/exams').then((res) => setExams(res.data.exams)).finally(() => setLoading(false));
+    api.get('/exams')
+      .then((res) => { setExams(res.data.exams); setLoadError(''); })
+      .catch((err) => setLoadError(apiErrorMessage(err)))
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => {
     loadExams();
-    api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects));
-    api.get('/meta/classes').then((res) => setClasses(res.data.classes));
+    api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects)).catch((err) => showToast(apiErrorMessage(err), 'error'));
+    api.get('/meta/classes').then((res) => setClasses(res.data.classes)).catch((err) => showToast(apiErrorMessage(err), 'error'));
+    // Dashboard "New exam" deep-link opens the wizard directly.
+    if (searchParams.get('new') === '1') {
+      setWizardOpen(true);
+      setSearchParams({}, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const openAdd = () => {
@@ -75,10 +89,11 @@ export default function Exams() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!form.title.trim()) { setError('Exam title is required.'); return; }
     setSaving(true);
     setError('');
     try {
-      const payload = { ...form, class_id: form.class_id || null };
+      const payload = { ...form, title: form.title.trim(), class_id: form.class_id || null };
       if (editingId) {
         await api.put(`/exams/${editingId}`, payload);
         showToast('Exam updated.');
@@ -96,7 +111,8 @@ export default function Exams() {
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || busyAction) return;
+    setBusyAction(true);
     try {
       await api.delete(`/exams/${deleteTarget.id}`);
       showToast('Exam deleted.');
@@ -104,10 +120,12 @@ export default function Exams() {
       loadExams();
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
-    }
+    } finally { setBusyAction(false); }
   };
 
   const toggleResultsPublish = async (exam: Exam) => {
+    if (busyAction) return;
+    setBusyAction(true);
     try {
       if (exam.results_published) {
         await api.post(`/exams/${exam.id}/unpublish-results`);
@@ -120,6 +138,7 @@ export default function Exams() {
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
     } finally {
+      setBusyAction(false);
       setResultsPublishTarget(null);
     }
   };
@@ -139,7 +158,8 @@ export default function Exams() {
     kiosk_lobby: { label: 'Stop Kiosk', endpoint: 'stop-kiosk', confirm: 'Stop kiosk on all systems and return to Seating Published? Students leave the lobby; no answers exist yet.' },
   };
   const runFlow = async () => {
-    if (!flowTarget) return;
+    if (!flowTarget || busyAction) return;
+    setBusyAction(true);
     const { exam, endpoint } = flowTarget;
     try {
       const res = await api.post(`/exams/${exam.id}/${endpoint}`);
@@ -147,8 +167,12 @@ export default function Exams() {
       else showToast(res.data.message);
       loadExams();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
-    finally { setFlowTarget(null); }
+    finally { setBusyAction(false); setFlowTarget(null); }
   };
+
+  const visibleExams = exams.filter((exam) =>
+    (!flowFilter || flowOf(exam) === flowFilter) &&
+    (!search.trim() || `${exam.title} ${exam.subject_name || ''} ${exam.class_name || ''}`.toLowerCase().includes(search.trim().toLowerCase())));
 
   return (
     <div className="page-section">
@@ -163,13 +187,32 @@ export default function Exams() {
         </button>
       </div>
 
+      <div className="flex flex-wrap gap-2">
+        <input className="input max-w-xs" placeholder="Search exams…" aria-label="Search exams" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select className="input w-48" aria-label="Filter by exam stage" value={flowFilter} onChange={(e) => setFlowFilter(e.target.value)}>
+          <option value="">All stages</option>
+          <option value="draft">Draft</option>
+          <option value="seating_published">Seating Published</option>
+          <option value="kiosk_lobby">Kiosk Lobby — Waiting</option>
+          <option value="live">Live</option>
+          <option value="ended">Ended</option>
+        </select>
+        {(search || flowFilter) && (
+          <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); setFlowFilter(''); }}>Clear filters</button>
+        )}
+      </div>
+
       <div className="grid gap-3">
         {loading ? (
           <SkeletonRows rows={3} />
+        ) : loadError ? (
+          <ErrorState description={loadError} onRetry={loadExams} />
         ) : exams.length === 0 ? (
-          <EmptyState title="No exams yet" description="Create your first exam as draft, make seating, then Publish Seating." />
+          <EmptyState title="No exams yet" description="Create your first exam as draft, make seating, then Publish Seating." actionLabel="Create Exam" onAction={openAdd} />
+        ) : visibleExams.length === 0 ? (
+          <EmptyState title="No exams match your filters" description="Try a different search or stage." actionLabel="Clear filters" onAction={() => { setSearch(''); setFlowFilter(''); }} />
         ) : (
-          exams.map((exam) => (
+          visibleExams.map((exam) => (
             <div key={exam.id} className="card p-2">
               <div className="flex flex-wrap items-center gap-3 justify-between p-2">
               <div className="min-w-0">
@@ -210,7 +253,7 @@ export default function Exams() {
                 {['kiosk_lobby','live'].includes(flowOf(exam)) && <Link to={`/admin/live?examId=${exam.id}`} className="btn-secondary btn-sm">Live Monitor</Link>}
                 {flowOf(exam) === 'ended' && <>
                   <Link to={`/admin/results?examId=${exam.id}`} className="btn-primary btn-sm">Results</Link>
-                  <Link to="/admin/certificates" className="btn-secondary btn-sm">Certificates</Link>
+                  <Link to={`/admin/certificates?examId=${exam.id}`} className="btn-secondary btn-sm">Certificates</Link>
                   {exam.results_visibility === 'manual' && (
                     <button className="btn-ghost btn-sm" onClick={() => setResultsPublishTarget(exam)}>
                       {exam.results_published ? 'Hide Results' : 'Publish Results'}
@@ -305,6 +348,7 @@ export default function Exams() {
         title="Delete Exam"
         message={`Delete "${deleteTarget?.title}"? All associated results will also be removed.`}
         confirmLabel="Delete"
+        busy={busyAction}
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />
@@ -319,6 +363,7 @@ export default function Exams() {
         }
         confirmLabel={resultsPublishTarget?.results_published ? 'Hide' : 'Publish'}
         danger={!!resultsPublishTarget?.results_published}
+        busy={busyAction}
         onConfirm={() => resultsPublishTarget && toggleResultsPublish(resultsPublishTarget)}
         onCancel={() => setResultsPublishTarget(null)}
       />
@@ -353,6 +398,7 @@ export default function Exams() {
         message={flowTarget ? `"${flowTarget.exam.title}" — ${flowTarget.confirm}` : ''}
         confirmLabel={flowTarget?.label || 'Confirm'}
         danger={!!flowTarget?.danger}
+        busy={busyAction}
         onConfirm={runFlow}
         onCancel={() => setFlowTarget(null)}
       />

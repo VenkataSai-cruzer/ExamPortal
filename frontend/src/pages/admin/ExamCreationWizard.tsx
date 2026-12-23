@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
 import { Subject, ClassItem } from '../../types';
+import ConfirmDialog from '../../components/ConfirmDialog';
 
 interface SelectedQuestion { id: number; marks: number; }
 interface QuestionRow {
@@ -59,6 +60,9 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const [importingQuestions, setImportingQuestions] = useState(false);
   const [questionSearch, setQuestionSearch] = useState('');
   const [questionTotal, setQuestionTotal] = useState(0);
+  const [metaLoading, setMetaLoading] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const [creatingQuestion, setCreatingQuestion] = useState(false);
 
   async function importQuestionsCSV(file: File) {
     setImportingQuestions(true);
@@ -117,6 +121,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   }, [open]);
 
   async function loadMeta() {
+    setMetaLoading(true);
     try {
       const [subjRes, classRes, qRes] = await Promise.all([
         api.get('/meta/subjects'),
@@ -127,7 +132,10 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       setSubject_name((prev) => prev || (subjRes.data.subjects || []).find((x: Subject) => String(x.id) === localStorage.getItem('proctify-last-subject'))?.name || '');
       setClasses(classRes.data.classes || []);
       setAllQuestions(qRes.data.questions || []);
-    } catch (e) { /* handled on use */ }
+      setQuestionTotal(qRes.data.total || (qRes.data.questions || []).length);
+    } catch (e) {
+      setError(`Could not load classes, subjects and questions: ${apiErrorMessage(e)} Close and reopen Create Exam to retry.`);
+    } finally { setMetaLoading(false); }
   }
 
   const availableQuestions = allQuestions.filter((q) => {
@@ -169,6 +177,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       if (!subject_name.trim()) return 'Type the subject name.';
     }
     if (step === 1) {
+      if (question_delivery === 'random' && questions_per_student < 1) return 'Questions per student must be at least 1.';
       if (!Number(duration_minutes) || Number(duration_minutes) < 1) return 'Duration must be at least 1 minute.';
       if (Number(pass_mark_percent) < 0 || Number(pass_mark_percent) > 100) return 'Passing marks must be between 0 and 100.';
     }
@@ -197,6 +206,13 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       setError('All four options are required.');
       return;
     }
+    const opts = [b.option_a, b.option_b, b.option_c, b.option_d].map((o) => o.trim().toLowerCase());
+    if (new Set(opts).size !== 4) {
+      setError('Options A–D must all be different.');
+      return;
+    }
+    if (creatingQuestion) return;
+    setCreatingQuestion(true);
     setError('');
     try {
       let sid = Number(b.subject_id);
@@ -229,10 +245,11 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         correct_option: b.correct_option, difficulty: b.difficulty,
         subject_id: sid, subject_name: subject_name.trim(), class_id: null, class_name: null,
       }]);
-      showToast('Question created.');
+      setSelected((prev) => (prev.some((s) => s.id === createdId) ? prev : [...prev, { id: createdId, marks: 1 }]));
+      showToast('Question created and selected for this exam.');
     } catch (e) {
       setError(apiErrorMessage(e));
-    }
+    } finally { setCreatingQuestion(false); }
   }
 
   async function handleSubmit() {
@@ -278,6 +295,9 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
 
   if (!open) return null;
 
+  const isDirty = !createdExamId && (!!title.trim() || !!subject_name.trim() || selected.length > 0 || !!instructions.trim() || !!description.trim());
+  const requestClose = () => { if (isDirty) setDiscardOpen(true); else onClose(); };
+
   return (
     <div className="card p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -285,7 +305,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           <h2 className="text-xl font-bold text-gray-900">Create Exam</h2>
           <p className="text-sm text-gray-500">Details → Questions → Save draft. Date/time are recorded automatically when you Start Exam.</p>
         </div>
-        <button className="btn-ghost btn-sm" onClick={onClose}>Close</button>
+        <button className="btn-ghost btn-sm" onClick={requestClose}>Close</button>
       </div>
 
       <div className="sticky top-[var(--admin-page-header-h,0px)] z-10 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-600">
@@ -304,7 +324,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         ))}
       </ol>
 
-      {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
+      {error && <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
 
       {/* STEP 1: basic details */}
       {step === 1 && (
@@ -375,15 +395,19 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         <div className="space-y-3">
           <div className="flex flex-wrap items-end gap-2">
             <div><label className="label">Auto-pick questions</label><input type="number" min={1} className="input w-24" value={autoPickCount} onChange={(e) => setAutoPickCount(Number(e.target.value))} /></div>
-            <button type="button" className="btn-secondary btn-sm" onClick={() => setSelected(availableQuestions.slice(0, Math.max(1, autoPickCount)).map((x) => ({ id: x.id, marks: 1 })))}>Auto-pick {Math.min(autoPickCount, availableQuestions.length)} of {availableQuestions.length}</button>
-            <span className="text-xs text-gray-400">or tick questions manually below</span>
+            <button type="button" className="btn-secondary btn-sm" disabled={metaLoading || availableQuestions.length === 0} onClick={() => setSelected(availableQuestions.slice(0, Math.max(1, autoPickCount)).map((x) => ({ id: x.id, marks: 1 })))}>Auto-pick {Math.min(autoPickCount, availableQuestions.length)} of {availableQuestions.length}</button>
+            <span className="text-xs text-gray-400">or tick questions manually below{selected.length > 0 ? ' — auto-pick replaces your current selection' : ''}</span>
           </div>
           {questionTotal > allQuestions.length && <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Showing first {allQuestions.length} of {questionTotal} questions. Filter by subject/section to narrow the list.</p>}
-          <input className="input" placeholder="Search questions…" value={questionSearch} onChange={(e) => setQuestionSearch(e.target.value)} />
+          <div className="flex gap-2">
+            <input className="input" placeholder="Search questions…" aria-label="Search questions" value={questionSearch} onChange={(e) => setQuestionSearch(e.target.value)} />
+            {questionSearch && <button type="button" className="btn-ghost btn-sm shrink-0" onClick={() => setQuestionSearch('')}>Clear</button>}
+          </div>
           <div>
             <label className="label">{question_delivery === 'random' ? `Question pool (${availableQuestions.length} available, select at least ${questions_per_student})` : `Questions (${availableQuestions.length} available)`}</label>
             <div className="max-h-56 overflow-auto border border-gray-200 rounded-lg">
-              {availableQuestions.length === 0 && <div className="p-3 text-sm text-gray-400">No questions match this subject/class.</div>}
+              {metaLoading && <div className="p-3 text-sm text-gray-400">Loading questions…</div>}
+              {!metaLoading && availableQuestions.length === 0 && <div className="p-3 text-sm text-gray-400">{questionSearch ? 'No questions match your search. Clear the search to see all.' : 'No questions for this subject/section yet — add one with “New question” or import a CSV below.'}</div>}
               {availableQuestions.map((q) => (
                 <label key={q.id} className="flex items-center gap-3 px-3 py-2 border-b border-gray-100 last:border-0 hover:bg-gray-50">
                   <input type="checkbox" checked={selected.some((s) => s.id === q.id)} onChange={() => toggleQuestion(q)} className="rounded border-gray-300" />
@@ -429,9 +453,9 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                 <div>
                   <label className="label">Difficulty</label>
                   <select className="input" value={newQuestion.difficulty} onChange={(e) => setNewQuestion({ ...newQuestion, difficulty: e.target.value })}>
-                    <option value="easy">easy</option>
-                    <option value="medium">medium</option>
-                    <option value="hard">hard</option>
+                    <option value="easy">Easy</option>
+                    <option value="medium">Medium</option>
+                    <option value="hard">Hard</option>
                   </select>
                 </div>
               </div>
@@ -442,7 +466,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               <div className="grid grid-cols-2 gap-3">
                 {(['option_a', 'option_b', 'option_c', 'option_d'] as const).map((opt) => (
                   <div key={opt}>
-                    <label className="label">{opt.toUpperCase()}</label>
+                    <label className="label">Option {opt.slice(-1).toUpperCase()}</label>
                     <input className="input" value={newQuestion[opt]} onChange={(e) => setNewQuestion({ ...newQuestion, [opt]: e.target.value })} />
                   </div>
                 ))}
@@ -454,7 +478,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                 </select>
               </div>
               <div className="flex gap-2">
-                <button className="btn-primary btn-sm" onClick={createQuestion}>Create Question</button>
+                <button className="btn-primary btn-sm" onClick={createQuestion} disabled={creatingQuestion}>{creatingQuestion ? 'Creating…' : 'Create & select question'}</button>
                 <button className="btn-ghost btn-sm" onClick={() => setShowNewQuestion(false)}>Cancel</button>
               </div>
             </div>
@@ -479,11 +503,12 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               </div>
             </div>
           )}
+          {error && <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
           <div className="sticky bottom-0 z-10 flex justify-between gap-3 bg-white border-t border-gray-100 py-2">
-            <button className="btn-ghost" onClick={() => setStep(1)}>Back</button>
+            <button className="btn-ghost" onClick={() => setStep(1)} disabled={!!createdExamId} title={createdExamId ? 'Exam already saved as draft' : undefined}>Back</button>
             {createdExamId ? (
               <div className="flex gap-3">
-                <button className="btn-ghost" onClick={onClose}>Close</button>
+                <button className="btn-ghost" onClick={onClose}>Done</button>
                 {onSetupSeating && <button className="btn-primary" onClick={() => { onSetupSeating(createdExamId); onClose(); }}>Set up seating</button>}
               </div>
             ) : (
@@ -493,6 +518,14 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         </div>
       )}
 
+      <ConfirmDialog
+        open={discardOpen}
+        title="Discard this exam draft?"
+        message="You have unsaved exam details or selected questions. Closing now will lose them — the exam has not been saved yet."
+        confirmLabel="Discard"
+        onConfirm={() => { setDiscardOpen(false); onClose(); }}
+        onCancel={() => setDiscardOpen(false)}
+      />
     </div>
   );
 }

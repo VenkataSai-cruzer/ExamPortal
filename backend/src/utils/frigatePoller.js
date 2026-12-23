@@ -1,10 +1,17 @@
-const { ingestCctvEvent } = require('./cctvEvents');
+const { ingestCctvEvent, expectedPeopleCount } = require('./cctvEvents');
 
 // Polls a Frigate NVR instance for detection events and ingests them.
 // Enable by setting CBT_FRIGATE_URL (e.g. http://127.0.0.1:5000) in
 // backend/.env. Frigate runs on the same lab server via Docker — see
 // deployment/cctv/. Polling its HTTP API avoids an MQTT dependency;
 // events are deduplicated by Frigate event id, so overlap is harmless.
+//
+// Zones (rows / door / teacher_desk, configured in Frigate) turn plain
+// person tracks into teacher-review proxies: door-zone entry, movement
+// across zones, teacher-desk presence. A person-count mismatch alert is
+// raised at most once per minute when the number of currently tracked
+// people differs from the seated-student expectation. Occlusion can merge
+// or split tracks, so counts are evidence to look — never proof.
 
 const LABELS = ['person', 'cell phone'];
 
@@ -13,17 +20,41 @@ async function pollFrigateOnce(baseUrl, io, fetchImpl = fetch) {
   const res = await fetchImpl(url);
   if (!res.ok) throw new Error(`Frigate API ${res.status}`);
   const events = await res.json();
+  const list = Array.isArray(events) ? events : [];
   let ingested = 0;
-  for (const ev of Array.isArray(events) ? events : []) {
+  for (const ev of list) {
     const result = ingestCctvEvent({
       source: 'frigate',
       externalId: ev.id,
       camera: ev.camera,
       label: ev.label,
       score: ev.top_score ?? ev.score ?? null,
+      zones: ev.current_zones || ev.zones || [],
+      enteredZones: ev.entered_zones || [],
       io,
     });
     if (result.ok && !result.duplicate) ingested += 1;
+  }
+
+  // Person-count mismatch: distinct person tracks still open (no end_time).
+  const expected = expectedPeopleCount();
+  if (expected !== null && expected > 0) {
+    const activePeople = new Set(
+      list.filter((ev) => ev.label === 'person' && !ev.end_time).map((ev) => ev.id)
+    ).size;
+    if (activePeople > 0 && activePeople !== expected) {
+      const bucket = Math.floor(Date.now() / 60000);
+      const result = ingestCctvEvent({
+        source: 'frigate',
+        externalId: `person-count-${bucket}`,
+        camera: 'lab cameras',
+        label: 'person_count_mismatch',
+        personCount: activePeople,
+        expectedPeople: expected,
+        io,
+      });
+      if (result.ok && !result.duplicate) ingested += 1;
+    }
   }
   return ingested;
 }

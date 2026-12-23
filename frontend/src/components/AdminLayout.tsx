@@ -14,6 +14,7 @@ const navItems = [
   { to: '/admin/certificates', label: 'Certificates',icon: 'award',          group: 'main' },
   { to: '/admin/kiosks',    label: 'Laboratory',         icon: 'monitor',        group: 'system' },
   { to: '/admin/seating',   label: 'Seating Plans',        icon: 'layout',         group: 'system' },
+  { to: '/admin/cctv',      label: 'CCTV',                 icon: 'camera',         group: 'system' },
   { to: '/admin/settings',  label: 'Settings',       icon: 'settings',       group: 'system' },
 ];
 

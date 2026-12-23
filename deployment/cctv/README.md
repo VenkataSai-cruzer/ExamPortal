@@ -68,3 +68,15 @@ Keep the Frigate UI/API (port 5000) on the lab LAN only — it is
 unauthenticated by default. Recordings retain 7 days in this config;
 adjust to your institution's policy and inform students that the lab is
 monitored during exams.
+
+## Proctify CCTV page
+
+Save the same two RTSP URLs in Proctify under **CCTV → Camera 1 / Camera 2**
+(zone presets: student rows, door/exit, teacher desk, full room) and use
+**Test connection** there. Zone coordinates in `config/config.yml`
+(`rows`, `door`, `teacher_desk`) turn person tracks into teacher-review
+alerts: phone, person-count mismatch, standing/leaving proxy (door zone),
+wandering proxy (zone crossings), teacher-desk movement. Alerts appear in
+Live Monitor with pop-up/sound and a snapshot; they never deduct marks or
+disqualify anyone automatically. Home phone test first:
+`docs/HOME-CAMERA-TEST.md`.

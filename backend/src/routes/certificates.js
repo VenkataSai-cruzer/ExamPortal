@@ -110,6 +110,53 @@ async function issueForAttempt(attempt, exam, admin, opts) {
   return { ok: true, certId: insert.lastInsertRowid, certNumber, templateId };
 }
 
+async function storeCertificatePdf(result, attempt, exam) {
+  const certRow = db.prepare('SELECT * FROM certificates WHERE id = ?').get(result.certId);
+  const tpl = result.templateId ? db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(result.templateId) : null;
+  const studentRow = db.prepare('SELECT * FROM students WHERE id = ?').get(attempt.student_id);
+  const examRow = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(exam.id);
+  const adminRow = getAdmin(certRow.issued_by);
+  const buf = await buildCertificatePdf({ cert: certRow, student: studentRow, exam: examRow, admin: adminRow, verifyUrl: certRow.qr_payload, template: tpl });
+  const fp = require('../utils/certStorage').save(certRow.certificate_number, buf);
+  db.prepare('UPDATE certificates SET file_path = ? WHERE id = ?').run(fp, certRow.id);
+}
+
+// Generate certificates for every eligible submitted attempt in an exam.
+// Eligibility (issueForAttempt): submitted/auto_submitted + passed +
+// non-practice. Idempotent unless regenerate is explicitly requested:
+// an already-issued certificate is skipped, never duplicated. Used by
+// End Exam (automatic) and the manual Certificates page action.
+async function generateCertificatesForExam(examId, adminId, opts = {}) {
+  const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(examId);
+  if (!exam) return { generated: [], skipped: [], failed: [{ student: null, reason: 'Exam not found' }] };
+  if (exam.is_practice) return { generated: [], skipped: [], failed: [], practice: true };
+  const admin = getAdmin(adminId);
+  let attempts;
+  if (Array.isArray(opts.studentIds) && opts.studentIds.length > 0) {
+    const placeholders = opts.studentIds.map(() => '?').join(',');
+    attempts = db.prepare(`SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id IN (${placeholders})`).all(examId, ...opts.studentIds);
+  } else {
+    attempts = db.prepare(`SELECT * FROM exam_attempts WHERE exam_id = ? AND status IN ('submitted','auto_submitted')`).all(examId);
+  }
+  const generated = []; const skipped = []; const failed = [];
+  for (const attempt of attempts) {
+    const student = db.prepare('SELECT admission_number, surname, first_name FROM students WHERE id = ?').get(attempt.student_id);
+    const label = student ? `${student.surname} ${student.first_name} (${student.admission_number})` : `student ${attempt.student_id}`;
+    try {
+      const result = await issueForAttempt(attempt, exam, admin, {
+        regenerate: !!opts.regenerate, issuerName: opts.issuerName, issuerDesignation: opts.issuerDesignation,
+      });
+      if (!result.ok) failed.push({ student: label, reason: result.reason });
+      else if (result.skipped) skipped.push({ student: label, certificate_number: result.certNumber, reason: result.reason });
+      else {
+        try { await storeCertificatePdf(result, attempt, exam); } catch (e) { console.error('PDF store failed:', e.message); }
+        generated.push({ student: label, certificate_number: result.certNumber, certificate_id: result.certId });
+      }
+    } catch (err) { failed.push({ student: label, reason: err.message }); }
+  }
+  return { generated, skipped, failed };
+}
+
 // List certificates
 router.get('/', (req, res) => {
   const { examId, studentId, status } = req.query;
@@ -130,67 +177,17 @@ router.get('/', (req, res) => {
   res.json({ certificates: rows });
 });
 
-// Generate (single bulk) certificates for an exam
+// Generate (single bulk) certificates for an exam — manual secondary
+// action; End Exam already auto-generates, so this fills any missing
+// certificates (or regenerates when explicitly requested).
 router.post('/generate', async (req, res) => {
   const { examId, studentIds, regenerate, issuerName, issuerDesignation } = req.body;
   const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!requireExamAccess(req, res, exam)) return;
-
-  const admin = getAdmin(req.admin.id);
-
-  let attempts = [];
-  if (Array.isArray(studentIds) && studentIds.length > 0) {
-    const placeholders = studentIds.map(() => '?').join(',');
-    attempts = db.prepare(
-      `SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id IN (${placeholders})`
-    ).all(examId, ...studentIds);
-  } else {
-    attempts = db.prepare(
-      `SELECT * FROM exam_attempts WHERE exam_id = ? AND status IN ('submitted','auto_submitted')`
-    ).all(examId);
-  }
-
-  const generated = [];
-  const skipped = [];
-  const failed = [];
-
-  for (const attempt of attempts) {
-    const student = db.prepare('SELECT admission_number, surname, first_name FROM students WHERE id = ?').get(attempt.student_id);
-    const label = student ? `${student.surname} ${student.first_name} (${student.admission_number})` : `student ${attempt.student_id}`;
-    try {
-      const result = await issueForAttempt(attempt, exam, admin, {
-        regenerate: !!regenerate,
-        issuerName,
-        issuerDesignation,
-      });
-      if (!result.ok) {
-        failed.push({ student: label, reason: result.reason });
-      } else if (result.skipped) {
-        skipped.push({ student: label, certificate_number: result.certNumber, reason: result.reason });
-      } else {
-        // Generate and store PDF on disk
-        try {
-          const certRow = db.prepare('SELECT * FROM certificates WHERE id = ?').get(result.certId);
-          const tpl = result.templateId ? db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(result.templateId) : null;
-          const studentRow = db.prepare('SELECT * FROM students WHERE id = ?').get(attempt.student_id);
-          const examRow = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(exam.id);
-          const adminRow = getAdmin(certRow.issued_by);
-          const { buildCertificatePdf } = require('../utils/certificatePdf');
-          const { save } = require('../utils/certStorage');
-          const buf = await buildCertificatePdf({ cert: certRow, student: studentRow, exam: examRow, admin: adminRow, verifyUrl: certRow.qr_payload, template: tpl });
-          const fp = save(certRow.certificate_number, buf);
-          db.prepare('UPDATE certificates SET file_path = ? WHERE id = ?').run(fp, certRow.id);
-        } catch (e) {
-          console.error('PDF store failed:', e.message);
-        }
-        generated.push({ student: label, certificate_number: result.certNumber, certificate_id: result.certId });
-      }
-    } catch (err) {
-      failed.push({ student: label, reason: err.message });
-    }
-  }
-
+  const { generated, skipped, failed } = await generateCertificatesForExam(examId, req.admin.id, {
+    studentIds, regenerate, issuerName, issuerDesignation,
+  });
   logActivity(req.admin.username || 'admin', 'CERTIFICATES_GENERATED', `exam=${examId} generated=${generated.length} skipped=${skipped.length} failed=${failed.length}`, req.ip);
   res.json({ generated, skipped, failed });
 });
@@ -349,4 +346,5 @@ router.get('/exam/:examId/download-all', async (req, res) => {
   await archive.finalize();
 });
 
+router.generateCertificatesForExam = generateCertificatesForExam;
 module.exports = router;

@@ -21,12 +21,18 @@ router.use(requireAdmin);
 function resultsQuery({ examId, classId, subjectId, studentId }) {
   let query = `
     SELECT a.*, e.title as exam_title, e.pass_mark_percent, s.name as subject_name,
-           st.admission_number, st.surname, st.first_name, st.other_name, c.name as class_name
+           st.admission_number, st.surname, st.first_name, st.other_name, c.name as class_name,
+           kd.system_number
     FROM exam_attempts a
     JOIN exams e ON e.id = a.exam_id
     JOIN students st ON st.id = a.student_id
     LEFT JOIN subjects s ON s.id = e.subject_id
     LEFT JOIN classes c ON c.id = st.class_id
+    LEFT JOIN kiosk_devices kd ON kd.device_id = COALESCE(a.device_id, (
+      SELECT sa.device_id FROM seating_assignments sa
+      JOIN seating_plans sp ON sp.id = sa.plan_id
+      WHERE sp.exam_id = a.exam_id AND sa.student_id = a.student_id
+      ORDER BY sp.id DESC LIMIT 1))
     WHERE a.status IN ('submitted','auto_submitted')`;
   const params = [];
   if (examId) { query += ' AND a.exam_id = ?'; params.push(examId); }
@@ -53,8 +59,13 @@ router.get('/exam/:examId', (req, res) => {
 
   const results = db
     .prepare(
-      `SELECT a.*, st.admission_number, st.surname, st.first_name, st.other_name, c.name as class_name
+      `SELECT a.*, st.admission_number, st.surname, st.first_name, st.other_name, c.name as class_name, kd.system_number
        FROM exam_attempts a JOIN students st ON st.id = a.student_id LEFT JOIN classes c ON c.id = st.class_id
+       LEFT JOIN kiosk_devices kd ON kd.device_id = COALESCE(a.device_id, (
+      SELECT sa.device_id FROM seating_assignments sa
+      JOIN seating_plans sp ON sp.id = sa.plan_id
+      WHERE sp.exam_id = a.exam_id AND sa.student_id = a.student_id
+      ORDER BY sp.id DESC LIMIT 1))
        WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted') ORDER BY a.percentage DESC`
     )
     .all(req.params.examId);
@@ -99,7 +110,11 @@ router.get('/exam/:examId/export/excel', async (req, res) => {
     .prepare(
       `SELECT a.*, st.admission_number, st.surname, st.first_name, st.other_name, c.name as class_name, kd.system_number
        FROM exam_attempts a JOIN students st ON st.id = a.student_id LEFT JOIN classes c ON c.id = st.class_id
-       LEFT JOIN kiosk_devices kd ON kd.device_id = a.device_id
+       LEFT JOIN kiosk_devices kd ON kd.device_id = COALESCE(a.device_id, (
+      SELECT sa.device_id FROM seating_assignments sa
+      JOIN seating_plans sp ON sp.id = sa.plan_id
+      WHERE sp.exam_id = a.exam_id AND sa.student_id = a.student_id
+      ORDER BY sp.id DESC LIMIT 1))
        WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted') ORDER BY st.admission_number`
     )
     .all(req.params.examId);
@@ -157,7 +172,11 @@ router.get('/exam/:examId/export/pdf', (req, res) => {
     .prepare(
       `SELECT a.*, st.admission_number, st.surname, st.first_name, st.other_name, c.name as class_name, kd.system_number
        FROM exam_attempts a JOIN students st ON st.id = a.student_id LEFT JOIN classes c ON c.id = st.class_id
-       LEFT JOIN kiosk_devices kd ON kd.device_id = a.device_id
+       LEFT JOIN kiosk_devices kd ON kd.device_id = COALESCE(a.device_id, (
+      SELECT sa.device_id FROM seating_assignments sa
+      JOIN seating_plans sp ON sp.id = sa.plan_id
+      WHERE sp.exam_id = a.exam_id AND sa.student_id = a.student_id
+      ORDER BY sp.id DESC LIMIT 1))
        WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted') ORDER BY st.admission_number`
     )
     .all(req.params.examId);

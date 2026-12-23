@@ -192,9 +192,10 @@ function inspectZip(buffer) {
 async function xlsxWorkbook(buffer) {
   inspectZip(buffer);
   const ExcelJS = require('exceljs');
+  const { sanitizeXlsx } = require('./spreadsheetImport');
   const workbook = new ExcelJS.Workbook();
   try {
-    await workbook.xlsx.load(buffer);
+    await workbook.xlsx.load(await sanitizeXlsx(buffer));
   } catch (err) {
     throw new ExtractionError(400, 'INVALID_XLSX', 'The uploaded file could not be read as an XLSX workbook. It may be corrupted or a legacy .xls file.');
   }

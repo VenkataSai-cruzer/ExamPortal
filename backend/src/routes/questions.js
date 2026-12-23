@@ -1,6 +1,6 @@
 const express = require('express');
 const multer = require('multer');
-const ExcelJS = require('exceljs');
+const { loadWorkbook, pickWorksheet, cellText, SpreadsheetError } = require('../services/spreadsheetImport');
 const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
@@ -171,37 +171,19 @@ router.post('/import', upload.single('file'), async (req, res) => {
   }
 
   try {
-    const workbook = new ExcelJS.Workbook();
-    const filename = req.file.originalname.toLowerCase();
-
-    if (filename.endsWith('.csv')) {
-      await workbook.csv.read(require('stream').Readable.from(req.file.buffer));
-    } else {
-      await workbook.xlsx.load(req.file.buffer);
-    }
-
-    const worksheet = workbook.worksheets[0];
-    const headerRow = worksheet.getRow(1).values.map((v) => (v ? String(v).trim().toLowerCase() : ''));
+    const workbook = await loadWorkbook(req.file.buffer, req.file.originalname);
+    const required = ['subject', 'question_text', 'option_a', 'option_b', 'option_c', 'option_d', 'correct_answer'];
+    const { worksheet, headerRowNumber, idx: found } = pickWorksheet(workbook, required);
+    const headerRow = [];
+    worksheet.getRow(headerRowNumber).eachCell({ includeEmpty: true }, (cell, col) => {
+      headerRow[col] = String(cellText(cell)).trim().toLowerCase().replace(/[\s-]+/g, '_');
+    });
     const colIndex = (name) => headerRow.findIndex((h) => h === name);
-
     const idx = {
-      subject: colIndex('subject'),
-      cls: colIndex('class'),
-      text: colIndex('question_text'),
-      a: colIndex('option_a'),
-      b: colIndex('option_b'),
-      c: colIndex('option_c'),
-      d: colIndex('option_d'),
-      correct: colIndex('correct_answer'),
-      difficulty: colIndex('difficulty'),
+      subject: found.subject, cls: colIndex('class'), text: found.question_text,
+      a: found.option_a, b: found.option_b, c: found.option_c, d: found.option_d,
+      correct: found.correct_answer, difficulty: colIndex('difficulty'),
     };
-
-    if ([idx.subject, idx.text, idx.a, idx.b, idx.c, idx.d, idx.correct].some((i) => i === -1)) {
-      return res.status(400).json({
-        error:
-          'File must contain columns: subject, question_text, option_a, option_b, option_c, option_d, correct_answer (class and difficulty optional).',
-      });
-    }
 
     const subjectCache = new Map();
     const getSubjectId = (name) => {
@@ -236,32 +218,40 @@ router.post('/import', upload.single('file'), async (req, res) => {
     );
 
     let created = 0;
+    const createdIds = [];
+    const importedSubjects = new Set();
     const errors = [];
     const rows = [];
     worksheet.eachRow((row, rowNumber) => {
-      if (rowNumber === 1) return;
+      if (rowNumber <= headerRowNumber) return;
       rows.push({ row, rowNumber });
     });
 
     const importTx = db.transaction(() => {
       for (const { row, rowNumber } of rows) {
-        const subjectName = String(row.values[idx.subject] || '').trim();
-        const questionText = sanitizeText(String(row.values[idx.text] || '').trim());
-        const optA = sanitizeText(String(row.values[idx.a] || '').trim());
-        const optB = sanitizeText(String(row.values[idx.b] || '').trim());
-        const optC = sanitizeText(String(row.values[idx.c] || '').trim());
-        const optD = sanitizeText(String(row.values[idx.d] || '').trim());
-        const correct = String(row.values[idx.correct] || '').trim().toUpperCase();
-        const className = idx.cls !== -1 ? String(row.values[idx.cls] || '').trim() : '';
-        const difficulty = idx.difficulty !== -1 ? String(row.values[idx.difficulty] || '').trim().toLowerCase() : 'medium';
+        const subjectName = cellText(row.getCell(idx.subject)).trim();
+        const questionText = sanitizeText(cellText(row.getCell(idx.text)).trim());
+        const optA = sanitizeText(cellText(row.getCell(idx.a)).trim());
+        const optB = sanitizeText(cellText(row.getCell(idx.b)).trim());
+        const optC = sanitizeText(cellText(row.getCell(idx.c)).trim());
+        const optD = sanitizeText(cellText(row.getCell(idx.d)).trim());
+        const correct = cellText(row.getCell(idx.correct)).trim().toUpperCase();
+        const className = idx.cls !== -1 ? cellText(row.getCell(idx.cls)).trim() : '';
+        const difficulty = idx.difficulty !== -1 ? cellText(row.getCell(idx.difficulty)).trim().toLowerCase() : 'medium';
 
         if (!subjectName || !questionText || !optA || !optB || !optC || !optD || !['A', 'B', 'C', 'D'].includes(correct)) {
           errors.push(`Row ${rowNumber}: missing/invalid fields, skipped.`);
           continue;
         }
 
-        insertStmt.run(
-          getSubjectId(subjectName),
+        const subjectId = getSubjectId(subjectName);
+        const scope = assignedSubjectIds(req.admin);
+        if (scope !== null && !scope.includes(Number(subjectId))) {
+          errors.push(`Row ${rowNumber}: subject "${subjectName}" is not assigned to you, skipped.`);
+          continue;
+        }
+        const info = insertStmt.run(
+          subjectId,
           getClassId(className),
           questionText,
           optA,
@@ -272,16 +262,19 @@ router.post('/import', upload.single('file'), async (req, res) => {
           ['easy', 'medium', 'hard'].includes(difficulty) ? difficulty : 'medium'
         );
         created++;
+        createdIds.push(Number(info.lastInsertRowid));
+        importedSubjects.add(subjectName);
       }
     });
 
     importTx();
 
     logActivity('admin', 'QUESTIONS_IMPORTED', `created=${created}, errors=${errors.length}`, req.ip);
-    res.json({ message: 'Import complete.', created, errors });
+    res.json({ message: `Imported ${created} question(s) from sheet "${worksheet.name}".`, created, createdIds, subjects: [...importedSubjects], sheet: worksheet.name, errors });
   } catch (err) {
+    if (err instanceof SpreadsheetError) return res.status(400).json({ error: err.message });
     console.error(err);
-    res.status(500).json({ error: 'Failed to process file. Ensure it is a valid Excel or CSV file.' });
+    res.status(500).json({ error: 'Import failed unexpectedly. Check the file format and try again.' });
   }
 });
 

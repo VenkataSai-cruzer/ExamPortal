@@ -73,12 +73,25 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       const res = await api.post(`/questions/import?${params}`, form, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
-      const { created, errors } = res.data;
-      showToast(`${created} question${created !== 1 ? 's' : ''} imported.`);
-      if (errors?.length) showToast(`${errors.length} row(s) skipped — check format.`, 'error');
-      // Reload questions
+      const { created, createdIds, subjects: importedSubjects, errors } = res.data;
+      // Reload questions and auto-select everything just imported, even if
+      // the file's subject(s) differ from the subject typed in step 1.
       const qRes = await api.get('/questions?pageSize=1000');
-      setAllQuestions(qRes.data.questions || []); setQuestionTotal(qRes.data.total || (qRes.data.questions || []).length);
+      const questions = qRes.data.questions || [];
+      setAllQuestions(questions); setQuestionTotal(qRes.data.total || questions.length);
+      const ids: number[] = Array.isArray(createdIds) ? createdIds : [];
+      if (ids.length) {
+        setSelected((prev) => {
+          const have = new Set(prev.map((x) => x.id));
+          return [...prev, ...ids.filter((id) => !have.has(id)).map((id) => ({ id, marks: 1 }))];
+        });
+        setQuestionSearch('');
+        if (Array.isArray(importedSubjects) && importedSubjects.length === 1) {
+          setSubject_name(importedSubjects[0]);
+        }
+      }
+      showToast(`${created} question${created !== 1 ? 's' : ''} imported and selected${importedSubjects?.length ? ` (${importedSubjects.join(', ')})` : ''}.`);
+      if (errors?.length) showToast(`${errors.length} row(s) skipped — check format.`, 'error');
     } catch (e) {
       setError(apiErrorMessage(e));
     } finally {

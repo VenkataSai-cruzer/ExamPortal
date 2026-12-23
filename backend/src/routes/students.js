@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const multer = require('multer');
-const ExcelJS = require('exceljs');
+const { loadWorkbook, pickWorksheet, cellText, SpreadsheetError } = require('../services/spreadsheetImport');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
@@ -197,30 +197,18 @@ router.post('/import', upload.single('file'), async (req, res) => {
   }
 
   try {
-    const workbook = new ExcelJS.Workbook();
-    const filename = req.file.originalname.toLowerCase();
-
-    if (filename.endsWith('.csv')) {
-      await workbook.csv.read(require('stream').Readable.from(req.file.buffer));
-    } else {
-      await workbook.xlsx.load(req.file.buffer);
-    }
-
-    const worksheet = workbook.worksheets[0];
-    const headerRow = worksheet.getRow(1).values.map((v) => (v ? String(v).trim().toLowerCase() : ''));
-
+    const workbook = await loadWorkbook(req.file.buffer, req.file.originalname);
+    const { worksheet, headerRowNumber, idx: found } = pickWorksheet(workbook, ['admission_number', 'surname', 'first_name']);
+    const headerRow = [];
+    worksheet.getRow(headerRowNumber).eachCell({ includeEmpty: true }, (cell, col) => {
+      headerRow[col] = String(cellText(cell)).trim().toLowerCase().replace(/[\s-]+/g, '_');
+    });
     const colIndex = (name) => headerRow.findIndex((h) => h === name);
-    const idxAdm = colIndex('admission_number');
-    const idxSurname = colIndex('surname');
-    const idxFirst = colIndex('first_name');
+    const idxAdm = found.admission_number;
+    const idxSurname = found.surname;
+    const idxFirst = found.first_name;
     const idxOther = colIndex('other_name');
     const idxClass = colIndex('class');
-
-    if (idxAdm === -1 || idxSurname === -1 || idxFirst === -1) {
-      return res.status(400).json({
-        error: 'File must contain columns: admission_number, surname, first_name (other_name and class optional).',
-      });
-    }
 
     const classCache = new Map();
     const getClassId = (className) => {
@@ -254,17 +242,17 @@ router.post('/import', upload.single('file'), async (req, res) => {
 
     const rows = [];
     worksheet.eachRow((row, rowNumber) => {
-      if (rowNumber === 1) return; // header
+      if (rowNumber <= headerRowNumber) return; // header
       rows.push({ row, rowNumber });
     });
 
     const importTx = db.transaction(() => {
       for (const { row, rowNumber } of rows) {
-        const admissionNumber = String(row.values[idxAdm] || '').trim();
-        const surname = String(row.values[idxSurname] || '').trim();
-        const firstName = String(row.values[idxFirst] || '').trim();
-        const otherName = idxOther !== -1 ? String(row.values[idxOther] || '').trim() : '';
-        const className = idxClass !== -1 ? String(row.values[idxClass] || '').trim() : '';
+        const admissionNumber = cellText(row.getCell(idxAdm)).trim();
+        const surname = cellText(row.getCell(idxSurname)).trim();
+        const firstName = cellText(row.getCell(idxFirst)).trim();
+        const otherName = idxOther !== -1 ? cellText(row.getCell(idxOther)).trim() : '';
+        const className = idxClass !== -1 ? cellText(row.getCell(idxClass)).trim() : '';
 
         if (!admissionNumber || !surname || !firstName) {
           errors.push(`Row ${rowNumber}: missing required fields, skipped.`);
@@ -289,10 +277,11 @@ router.post('/import', upload.single('file'), async (req, res) => {
     // Log only after the import transaction commits, so the audit event
     // reflects a durable change and not a transaction that later rolled back.
     logActivity('admin', 'STUDENTS_IMPORTED', `created=${created}, updated=${updated}, errors=${errors.length}`, req.ip);
-    res.json({ message: 'Import complete.', created, updated, errors });
+    res.json({ message: `Imported from sheet "${worksheet.name}": ${created} created, ${updated} updated.`, created, updated, sheet: worksheet.name, errors });
   } catch (err) {
+    if (err instanceof SpreadsheetError) return res.status(400).json({ error: err.message });
     console.error(err);
-    res.status(500).json({ error: 'Failed to process file. Ensure it is a valid Excel or CSV file.' });
+    res.status(500).json({ error: 'Import failed unexpectedly. Check the file format and try again.' });
   }
 });
 

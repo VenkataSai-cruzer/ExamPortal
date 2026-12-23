@@ -18,7 +18,7 @@ function buildSnapshotPayload(examId) {
   if (!exam) return null;
   const rows = db.prepare(
     `SELECT eq.question_id, eq.marks, q.question_text, q.option_a, q.option_b, q.option_c, q.option_d,
-            q.correct_option, q.difficulty
+            q.correct_option, q.difficulty, q.question_type, q.model_answer
      FROM exam_questions eq JOIN questions q ON q.id = eq.question_id
      WHERE eq.exam_id = ?
      ORDER BY eq.question_id`
@@ -28,6 +28,8 @@ function buildSnapshotPayload(examId) {
     question_text: r.question_text,
     options: { A: r.option_a, B: r.option_b, C: r.option_c, D: r.option_d },
     correct_option: r.correct_option,
+    question_type: r.question_type || 'mcq',
+    model_answer: r.model_answer || null,
     difficulty: r.difficulty || 'medium',
     marks: r.marks && r.marks > 0 ? r.marks : 1,
   }));
@@ -88,6 +90,8 @@ function questionSource(snapshotPayload) {
         option_c: q.options.C,
         option_d: q.options.D,
         correct_option: q.correct_option,
+        question_type: q.question_type || 'mcq',
+        model_answer: q.model_answer || null,
         difficulty: q.difficulty,
         marks: q.marks,
       });

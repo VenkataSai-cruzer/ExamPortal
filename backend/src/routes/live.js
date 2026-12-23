@@ -14,7 +14,7 @@ router.use(requireAdmin);
 router.get('/exams', (req, res) => {
   const rows = db.prepare(
     `SELECT e.id, e.title, e.subject_id, e.scheduled_date, e.scheduled_time, e.duration_minutes,
-            e.is_published, e.is_released, e.flow_state,
+            e.is_published, e.is_released, e.flow_state, e.paused_at,
             (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id) AS attempt_count,
             (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id AND a.status = 'in_progress') AS in_progress_count
      FROM exams e
@@ -23,7 +23,8 @@ router.get('/exams', (req, res) => {
      LIMIT 50`
   ).all();
   const scope = assignedSubjectIds(req.admin);
-  res.json({ exams: scope === null ? rows : rows.filter((e) => scope.includes(e.subject_id)) });
+  const visible = scope === null ? rows : rows.filter((e) => scope.includes(e.subject_id));
+  res.json({ exams: visible.map((e) => ({ ...e, is_paused: !!e.paused_at })) });
 });
 
 // Full live snapshot for one exam. Includes every seated student (even
@@ -32,12 +33,13 @@ router.get('/exams', (req, res) => {
 router.get('/exams/:examId', (req, res) => {
   const exam = db.prepare(
     `SELECT id, title, subject_id, class_id, scheduled_date, scheduled_time, duration_minutes,
-            is_published, is_released, flow_state, num_questions, adaptive
+            is_published, is_released, flow_state, num_questions, adaptive, paused_at, pause_reason
      FROM exams WHERE id = ?`
   ).get(req.params.examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!requireExamAccess(req, res, exam)) return;
   exam.flow_state = exam.flow_state || (exam.is_released ? 'live' : exam.is_published ? 'seating_published' : 'draft');
+  exam.is_paused = !!exam.paused_at;
 
   const plan = db.prepare(
     `SELECT * FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`
@@ -58,7 +60,8 @@ router.get('/exams/:examId', (req, res) => {
             a.tab_switch_count, a.device_id, a.last_seen_at, a.total_questions,
             a.current_difficulty, a.difficulty_reached, s.admission_number, s.surname, s.first_name,
             (SELECT COUNT(*) FROM attempt_answers aa
-              WHERE aa.attempt_id = a.id AND aa.selected_option IS NOT NULL) AS answered_count,
+              WHERE aa.attempt_id = a.id AND (aa.selected_option IS NOT NULL
+                OR (aa.text_answer IS NOT NULL AND TRIM(aa.text_answer) <> ''))) AS answered_count,
             (SELECT COUNT(*) FROM attempt_answers aa
               WHERE aa.attempt_id = a.id AND aa.is_flagged = 1) AS flagged_count
      FROM exam_attempts a JOIN students s ON s.id = a.student_id
@@ -80,7 +83,7 @@ router.get('/exams/:examId', (req, res) => {
       `SELECT command, status, created_at FROM device_commands
        WHERE device_id = ? ORDER BY id DESC LIMIT 1`).get(row.assigned_device_id) : null;
     const deviceOnline = isOnline(device);
-    const stale = !!(a && a.status === 'in_progress' && a.last_seen_at
+    const stale = !!(a && a.status === 'in_progress' && !exam.is_paused && a.last_seen_at
       && now - new Date(a.last_seen_at.replace(' ', 'T') + 'Z').getTime() > 60000);
     const submitted = !!(a && a.status !== 'in_progress');
     const flagReasons = [];
@@ -93,6 +96,7 @@ router.get('/exams/:examId', (req, res) => {
       if (stale) flagReasons.push('Student screen has no signal');
     }
     const presenceStatus = submitted ? 'submitted'
+      : exam.is_paused && a?.status === 'in_progress' ? 'paused'
       : flagReasons.length ? 'system_flagged'
       : a?.status === 'in_progress' ? 'writing'
       : exam.flow_state === 'kiosk_lobby' ? 'waiting_lobby'
@@ -111,7 +115,8 @@ router.get('/exams/:examId', (req, res) => {
       total_questions: a?.total_questions || exam.num_questions,
       tab_switch_count: a?.tab_switch_count || 0,
       remaining_seconds: a?.status === 'in_progress'
-        ? Math.max(0, Math.floor((new Date(a.expires_at).getTime() - now) / 1000)) : 0,
+        ? Math.max(0, Math.floor((new Date(a.expires_at).getTime()
+            - (exam.is_paused ? new Date(exam.paused_at).getTime() : now)) / 1000)) : 0,
       stale,
       device_id: row.assigned_device_id,
       system_number: row.system_number,
@@ -145,6 +150,7 @@ router.get('/exams/:examId', (req, res) => {
     waiting: students.filter((s) => ['waiting_lobby', 'not_started', 'assigned'].includes(s.presence_status)).length,
     system_flagged: students.filter((s) => s.system_flagged).length,
     spare_systems: spareDevices.length,
+    paused: !!exam.is_paused,
   };
   const events = db.prepare(
     `SELECT ev.id, ev.type, ev.detail, ev.created_at, ev.attempt_id,

@@ -51,6 +51,8 @@ export interface Question {
   option_c: string;
   option_d: string;
   correct_option: 'A' | 'B' | 'C' | 'D';
+  question_type?: 'mcq' | 'descriptive';
+  model_answer?: string | null;
   difficulty: 'easy' | 'medium' | 'hard';
   created_at?: string;
 }
@@ -84,6 +86,9 @@ export interface Exam {
   attempt_count?: number;
   flow_state?: 'draft' | 'seating_published' | 'kiosk_lobby' | 'live' | 'ended';
   question_delivery?: 'same' | 'random';
+  is_paused?: boolean;
+  paused_at?: string | null;
+  pause_reason?: string | null;
 }
 
 export interface StudentExamListItem {
@@ -106,14 +111,18 @@ export interface StudentExamListItem {
   attempt_status: 'not_started' | 'in_progress' | 'submitted' | 'auto_submitted';
   attempt_id: number | null;
   can_resume: boolean;
-  result: { score: number; percentage: number; passed: boolean } | null;
+  is_paused?: boolean;
+  marking_status?: 'not_required' | 'pending' | 'complete';
+  result: { score?: number; percentage?: number; passed?: boolean; markingPending?: boolean } | null;
 }
 
 export interface AttemptQuestion {
   id: number;
   question_text: string;
+  question_type?: 'mcq' | 'descriptive';
   options: { key: 'A' | 'B' | 'C' | 'D'; text: string }[];
   selected_option: string | null;
+  text_answer?: string;
   is_flagged: boolean;
   difficulty?: 'easy' | 'medium' | 'hard';
   locked?: boolean;
@@ -124,6 +133,9 @@ export interface AttemptSession {
   examTitle: string;
   durationMinutes: number;
   expiresAt: string;
+  paused?: boolean;
+  pauseReason?: string | null;
+  remainingSeconds?: number;
   startedAt: string;
   instructions: string | null;
   adaptive?: boolean;

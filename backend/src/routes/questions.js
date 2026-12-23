@@ -46,44 +46,76 @@ router.get('/:id', (req, res) => {
   res.json({ question: q });
 });
 
+function questionTypeOf(body) {
+  return body && body.question_type === 'descriptive' ? 'descriptive' : 'mcq';
+}
+
 function validateQuestionBody(body) {
-  const required = ['subject_id', 'question_text', 'option_a', 'option_b', 'option_c', 'option_d', 'correct_option'];
+  if (body.question_type !== undefined && !['mcq', 'descriptive'].includes(body.question_type)) {
+    return "question_type must be 'mcq' or 'descriptive'.";
+  }
+  // Descriptive questions have no options/key: students write a text
+  // answer and a teacher marks it manually. model_answer is an optional
+  // marking guide for the teacher, never shown to students.
+  const required = questionTypeOf(body) === 'descriptive'
+    ? ['subject_id', 'question_text']
+    : ['subject_id', 'question_text', 'option_a', 'option_b', 'option_c', 'option_d', 'correct_option'];
   for (const field of required) {
     if (!body[field] && body[field] !== 0) return `${field} is required.`;
   }
-  if (!['A', 'B', 'C', 'D'].includes(String(body.correct_option).toUpperCase())) {
+  if (questionTypeOf(body) === 'mcq'
+      && !['A', 'B', 'C', 'D'].includes(String(body.correct_option).toUpperCase())) {
     return 'correct_option must be A, B, C, or D.';
   }
   return null;
+}
+
+// Normalised column values for insert/update. Descriptive rows store
+// empty options + dummy key 'A' (schema NOT NULL/CHECK); question_type
+// is what every reader checks.
+function questionColumns(body) {
+  const type = questionTypeOf(body);
+  if (type === 'descriptive') {
+    return {
+      question_type: type, option_a: '', option_b: '', option_c: '', option_d: '',
+      correct_option: 'A',
+      model_answer: body.model_answer ? sanitizeText(body.model_answer) : null,
+    };
+  }
+  return {
+    question_type: type,
+    option_a: sanitizeText(body.option_a).trim(),
+    option_b: sanitizeText(body.option_b).trim(),
+    option_c: sanitizeText(body.option_c).trim(),
+    option_d: sanitizeText(body.option_d).trim(),
+    correct_option: String(body.correct_option).toUpperCase(),
+    model_answer: null,
+  };
 }
 
 router.post('/', (req, res) => {
   const err = validateQuestionBody(req.body);
   if (err) return res.status(400).json({ error: err });
 
-  const { subject_id, class_id, correct_option, difficulty } = req.body;
+  const { subject_id, class_id, difficulty } = req.body;
   if (!requireSubjectAccess(req, res, subject_id)) return;
   const question_text = sanitizeText(req.body.question_text);
-  const option_a = sanitizeText(req.body.option_a);
-  const option_b = sanitizeText(req.body.option_b);
-  const option_c = sanitizeText(req.body.option_c);
-  const option_d = sanitizeText(req.body.option_d);
+  const cols = questionColumns(req.body);
 
   const result = db
     .prepare(
-      `INSERT INTO questions (subject_id, class_id, question_text, option_a, option_b, option_c, option_d, correct_option, difficulty)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO questions (subject_id, class_id, question_text, option_a, option_b, option_c, option_d, correct_option, difficulty, question_type, model_answer)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       subject_id,
       class_id || null,
       question_text.trim(),
-      option_a.trim(),
-      option_b.trim(),
-      option_c.trim(),
-      option_d.trim(),
-      correct_option.toUpperCase(),
-      difficulty || 'medium'
+      cols.option_a, cols.option_b, cols.option_c, cols.option_d,
+      cols.correct_option,
+      difficulty || 'medium',
+      cols.question_type,
+      cols.model_answer
     );
 
   logActivity('admin', 'QUESTION_CREATED', `ID ${result.lastInsertRowid}`, req.ip);
@@ -109,19 +141,19 @@ router.put('/:id', (req, res) => {
   const err = validateQuestionBody(merged);
   if (err) return res.status(400).json({ error: err });
 
+  const cols = questionColumns(merged);
   db.prepare(
     `UPDATE questions SET subject_id=?, class_id=?, question_text=?, option_a=?, option_b=?, option_c=?, option_d=?,
-     correct_option=?, difficulty=?, updated_at=datetime('now') WHERE id=?`
+     correct_option=?, difficulty=?, question_type=?, model_answer=?, updated_at=datetime('now') WHERE id=?`
   ).run(
     merged.subject_id,
     merged.class_id || null,
     sanitizeText(merged.question_text),
-    sanitizeText(merged.option_a),
-    sanitizeText(merged.option_b),
-    sanitizeText(merged.option_c),
-    sanitizeText(merged.option_d),
-    merged.correct_option.toUpperCase(),
+    cols.option_a, cols.option_b, cols.option_c, cols.option_d,
+    cols.correct_option,
     merged.difficulty || 'medium',
+    cols.question_type,
+    cols.model_answer,
     req.params.id
   );
 

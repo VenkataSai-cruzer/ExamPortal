@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS questions (
   option_c        TEXT NOT NULL,
   option_d        TEXT NOT NULL,
   correct_option  TEXT NOT NULL CHECK (correct_option IN ('A','B','C','D')),
+  question_type   TEXT NOT NULL DEFAULT 'mcq' CHECK (question_type IN ('mcq','descriptive')),
+  model_answer    TEXT,                       -- descriptive only; teacher marking guide, never sent to students
   difficulty      TEXT DEFAULT 'medium' CHECK (difficulty IN ('easy','medium','hard')),
   image_path      TEXT,
   created_at      TEXT NOT NULL DEFAULT (datetime('now')),
@@ -131,6 +133,8 @@ CREATE TABLE IF NOT EXISTS exams (
   results_published_at TEXT,
   flow_state          TEXT NOT NULL DEFAULT 'draft'
                       CHECK (flow_state IN ('draft','seating_published','kiosk_lobby','live','ended')),
+  paused_at           TEXT,                   -- non-NULL while a live exam is teacher-paused (timer frozen)
+  pause_reason        TEXT,
   created_at          TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -184,6 +188,9 @@ CREATE TABLE IF NOT EXISTS exam_attempts (
   device_id         TEXT,
   device_session_id INTEGER,
   snapshot_id       INTEGER REFERENCES exam_snapshots(id) ON DELETE SET NULL,
+  marking_status    TEXT NOT NULL DEFAULT 'not_required'
+                      CHECK (marking_status IN ('not_required','pending','complete')),
+  total_marks       REAL,
   last_seen_at      TEXT,
   UNIQUE(exam_id, student_id)
 );
@@ -217,6 +224,11 @@ CREATE TABLE IF NOT EXISTS attempt_answers (
   is_flagged      INTEGER NOT NULL DEFAULT 0,
   answered_at     TEXT,
   client_updated_at TEXT,
+  text_answer       TEXT,                     -- descriptive answer (student-written)
+  manual_marks      REAL,                     -- teacher-awarded marks for descriptive; NULL = not yet marked
+  manual_feedback   TEXT,
+  marked_by         INTEGER REFERENCES admin(id) ON DELETE SET NULL,
+  marked_at         TEXT,
   locked            INTEGER NOT NULL DEFAULT 0,  -- adaptive mode: answer finalised
   UNIQUE(attempt_id, question_id)
 );

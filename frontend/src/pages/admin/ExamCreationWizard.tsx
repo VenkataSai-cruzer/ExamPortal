@@ -183,6 +183,9 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     }
     if (step === 2) {
       if (selected.length < 1) return 'Select at least one question.';
+      if (adaptive && selected.some((s) => (allQuestions.find((q) => q.id === s.id) as any)?.question_type === 'descriptive')) {
+        return 'Adaptive difficulty works with MCQ questions only. Remove descriptive questions or turn Adaptive off.';
+      }
       if (question_delivery === 'random') {
         if (questions_per_student < 1) return 'Questions per student must be at least 1.';
         if (questions_per_student > selected.length) return `Questions per student (${questions_per_student}) cannot exceed selected pool (${selected.length}).`;
@@ -412,6 +415,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                 <label key={q.id} className="flex items-center gap-3 px-3 py-2 border-b border-gray-100 last:border-0 hover:bg-gray-50">
                   <input type="checkbox" checked={selected.some((s) => s.id === q.id)} onChange={() => toggleQuestion(q)} className="rounded border-gray-300" />
                   <span className="text-sm text-gray-800">{q.question_text}</span>
+                  {(q as any).question_type === 'descriptive' && <span className="badge badge-warning">Descriptive</span>}
                   <span className="text-xs text-gray-400">({q.subject_name || ''}{q.class_name ? ` - ${q.class_name}` : ''})</span>
                 </label>
               ))}
@@ -491,7 +495,10 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                 const q = allQuestions.find((x) => x.id === s.id);
                 return (
                   <div key={s.id} className="flex items-center gap-3 border-b border-gray-100 px-2 py-2.5 last:border-0">
-                    <span className="text-sm text-gray-800 flex-1">{q ? q.question_text : `#${s.id}`}</span>
+                    <span className="text-sm text-gray-800 flex-1">
+                      {q ? q.question_text : `#${s.id}`}
+                      {(q as any)?.question_type === 'descriptive' && <span className="badge badge-warning ml-2">Descriptive · manual marking</span>}
+                    </span>
                     <label className="flex items-center gap-1 text-sm text-gray-600">
                       Mark
                       <input type="number" min={0} className="input w-20" value={s.marks} onChange={(e) => setMark(s.id, Number(e.target.value))} />

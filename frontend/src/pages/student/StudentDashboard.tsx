@@ -204,12 +204,14 @@ export default function StudentDashboard() {
                       <div className="text-xs text-gray-600 mt-0.5">{exam.subject_name}</div>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
-                      {exam.result && (
+                      {exam.result?.markingPending ? (
+                        <span className="badge badge-warning">Marking pending</span>
+                      ) : exam.result && (
                         <span className={`text-sm font-semibold ${exam.result.passed ? 'text-emerald-700' : 'text-red-700'}`}>
                           {exam.result.percentage}% · {exam.result.passed ? 'Pass' : 'Fail'}
                         </span>
                       )}
-                      {exam.attempt_id && exam.result && (
+                      {exam.attempt_id && exam.result && !exam.result.markingPending && (
                         <button
                           className="btn-secondary text-sm min-h-[44px]"
                           aria-label={`Review ${exam.title}`}

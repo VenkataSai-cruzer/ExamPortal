@@ -80,6 +80,20 @@ function validateDelivery({ question_delivery, adaptive, numQuestions, questionI
   return null;
 }
 
+// Adaptive delivery steps MCQ difficulty per answer; a descriptive
+// question has no key to step on and needs manual marking, so the two
+// cannot combine. Random delivery is fine (equal-marks rule applies).
+function validateAdaptivePool(adaptive, questionIds) {
+  if (!adaptive || !Array.isArray(questionIds) || !questionIds.length) return null;
+  const placeholders = questionIds.map(() => '?').join(',');
+  const row = db.prepare(
+    `SELECT COUNT(*) AS c FROM questions WHERE id IN (${placeholders}) AND question_type = 'descriptive'`
+  ).get(...questionIds.map(Number));
+  return row.c > 0
+    ? 'Adaptive difficulty works with MCQ questions only. Remove descriptive questions or turn Adaptive off.'
+    : null;
+}
+
 function examRow(e) {
   return {
     ...e,
@@ -92,6 +106,9 @@ function examRow(e) {
     adaptive: !!e.adaptive,
     is_practice: !!e.is_practice,
     flow_state: e.flow_state || (e.is_released ? 'live' : e.is_published ? 'seating_published' : 'draft'),
+    is_paused: !!e.paused_at,
+    paused_at: e.paused_at || null,
+    pause_reason: e.pause_reason || null,
   };
 }
 
@@ -198,7 +215,8 @@ router.post('/', (req, res) => {
     }
   }
 
-  const deliveryErr = validateDelivery({ question_delivery, adaptive, numQuestions: Number(numQuestions), questionIds: question_ids, marksById });
+  const deliveryErr = validateDelivery({ question_delivery, adaptive, numQuestions: Number(numQuestions), questionIds: question_ids, marksById })
+    || validateAdaptivePool(adaptive, question_ids);
   if (deliveryErr) return res.status(400).json({ error: deliveryErr });
   if (Array.isArray(question_ids) && question_ids.length > 0) {
     const qErr = validateQuestionPool(question_ids, resolvedSubjectId, class_id);
@@ -241,6 +259,7 @@ router.post('/', (req, res) => {
       // Auto-pick questions matching subject (and class if given)
       let query = 'SELECT id FROM questions WHERE subject_id = ?';
       const params = [resolvedSubjectId];
+      if (adaptive) query += " AND COALESCE(question_type,'mcq') = 'mcq'";
       if (class_id) {
         query += ' AND (class_id = ? OR class_id IS NULL)';
         params.push(class_id);
@@ -284,7 +303,7 @@ router.put('/:id', (req, res) => {
     question_delivery: merged.question_delivery, adaptive: merged.adaptive,
     numQuestions: Number(merged.num_questions), questionIds: req.body.question_ids,
     marksById: req.body.question_marks || {},
-  });
+  }) || validateAdaptivePool(merged.adaptive, req.body.question_ids);
   if (deliveryErr) return res.status(400).json({ error: deliveryErr });
   const resultsVisibility = ['manual','immediate'].includes(req.body.results_visibility) ? req.body.results_visibility : (merged.results_visibility || 'manual');
   db.prepare(
@@ -500,7 +519,7 @@ router.post('/:id/unpublish', (req, res) => {
     });
   }
   db.transaction(() => {
-    db.prepare("UPDATE exams SET is_published = 0, is_released = 0, released_at = NULL, flow_state = 'draft' WHERE id = ?").run(req.params.id);
+    db.prepare("UPDATE exams SET is_published = 0, is_released = 0, released_at = NULL, flow_state = 'draft', paused_at = NULL, pause_reason = NULL WHERE id = ?").run(req.params.id);
     db.prepare(
       `UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now')
        WHERE exam_id = ? AND status IN ('pending','active')`
@@ -636,7 +655,7 @@ router.post('/:id/start-exam', (req, res) => {
   if (exam.flow_state === 'live') return res.json({ message: 'Exam already started.', flow_state: 'live' });
   if (exam.flow_state !== 'kiosk_lobby') return res.status(409).json({ error: 'Start Kiosk first so students are in the lobby, then Start Exam.' });
   db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now'), scheduled_date = date('now','localtime'), scheduled_time = strftime('%H:%M','now','localtime'), flow_state = 'live' WHERE id = ?`).run(exam.id);
+    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now'), scheduled_date = date('now','localtime'), scheduled_time = strftime('%H:%M','now','localtime'), flow_state = 'live', paused_at = NULL, pause_reason = NULL WHERE id = ?`).run(exam.id);
     ensureSnapshot(exam.id);
   })();
   try { const io = req.app.get('io'); if (io) io.to('students').emit('exam:released', { examId: exam.id, title: exam.title }); } catch (e) {}
@@ -660,7 +679,7 @@ router.post('/:id/end-exam', async (req, res) => {
   for (const a of attempts) { try { finalizeAttempt(a.id, false); finalized++; } catch (e) {} }
   const sessions = db.prepare('SELECT DISTINCT device_id FROM device_sessions WHERE exam_id = ?').all(exam.id);
   db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_released = 0, flow_state = 'ended' WHERE id = ?`).run(exam.id);
+    db.prepare(`UPDATE exams SET is_released = 0, flow_state = 'ended', paused_at = NULL, pause_reason = NULL WHERE id = ?`).run(exam.id);
     db.prepare(`UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now') WHERE exam_id = ? AND status IN ('pending','active')`).run(exam.id);
   })();
   // Auto-certificates: never block ending the exam if issuance fails;
@@ -681,9 +700,12 @@ router.post('/:id/end-exam', async (req, res) => {
     }
   } catch (e) { console.error('Kiosk close on end-exam failed:', e); }
   logActivity('admin', 'EXAM_ENDED', `${exam.title} (ID ${exam.id}) finalized=${finalized} certificates=${certificates.generated.length}`, req.ip);
+  const pendingMarking = certificates.pendingMarking || 0;
   const certNote = exam.is_practice
     ? 'Practice exam — no certificates.'
-    : `Certificates: ${certificates.generated.length} generated, ${certificates.skipped.length} already issued.`;
+    : pendingMarking > 0
+      ? `${pendingMarking} attempt(s) are waiting for manual marking (Results → Review → Mark). Certificates for those students are issued after marking is complete.`
+      : `Certificates: ${certificates.generated.length} generated, ${certificates.skipped.length} already issued.`;
   res.json({
     message: `${alreadyEnded ? 'Exam already ended.' : 'Exam ended. Kiosks closed;'} Results are ready. ${certNote}`,
     flow_state: 'ended', finalizedCount: finalized,
@@ -691,7 +713,98 @@ router.post('/:id/end-exam', async (req, res) => {
       generated: certificates.generated.length,
       skipped: certificates.skipped.length,
       failed: certificates.failed,
+      pendingMarking,
     },
+  });
+});
+
+// ---- Pause / Resume a live exam ----
+// Teacher pause (power cut, disturbance, PC issue): every student's
+// timer freezes and answers lock. Resume extends each in-progress
+// attempt's expiry by exactly the paused duration, so nobody gains or
+// loses writing time. Both actions are audit-logged and broadcast so
+// student screens switch immediately (heartbeat is the fallback).
+router.post('/:id/pause', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  const live = exam.flow_state === 'live' || !!exam.is_released;
+  if (!live || exam.flow_state === 'ended') {
+    return res.status(409).json({ error: 'Only a live exam can be paused. Start the exam first.' });
+  }
+  if (exam.paused_at) {
+    return res.json({ message: 'Exam is already paused. Timers are frozen.', is_paused: true, paused_at: exam.paused_at });
+  }
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, 300) || null;
+  // Attempts whose time already ran out before the pause are finished,
+  // not frozen — finalize them first so resume cannot resurrect them.
+  try { require('../utils/finalizeAttempt').finalizeExpiredAttempts(); } catch (e) {}
+  const pausedAt = new Date().toISOString();
+  db.prepare('UPDATE exams SET paused_at = ?, pause_reason = ? WHERE id = ?').run(pausedAt, reason, exam.id);
+  const writing = db.prepare(
+    `SELECT COUNT(*) AS c FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`
+  ).get(exam.id).c;
+  const { recordExamEvent } = require('../utils/examEvents');
+  recordExamEvent(req, { examId: exam.id, type: 'exam_paused', detail: reason ? `reason: ${reason}` : 'Paused by teacher' });
+  logActivity(req.admin.username || 'admin', 'EXAM_PAUSED',
+    `${exam.title} (ID ${exam.id}) writing=${writing}${reason ? ` reason=${reason}` : ''}`, req.ip);
+  try {
+    const io = req.app.get('io');
+    if (io) {
+      io.to('students').emit('exam:paused', { examId: exam.id, title: exam.title, reason });
+      io.to('admins').emit('live:event', { exam_id: exam.id, type: 'exam_paused' });
+    }
+  } catch (e) {}
+  res.json({
+    message: `Exam paused. ${writing} student timer(s) frozen — answers are locked until you resume.`,
+    is_paused: true, paused_at: pausedAt, writing,
+  });
+});
+
+router.post('/:id/resume', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!exam.paused_at) {
+    return res.json({ message: 'Exam is not paused.', is_paused: false });
+  }
+  const pausedMs = Math.max(0, Date.now() - new Date(exam.paused_at).getTime());
+  let extended = 0;
+  db.transaction(() => {
+    const attempts = db.prepare(
+      `SELECT id, expires_at FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`
+    ).all(exam.id);
+    const upd = db.prepare('UPDATE exam_attempts SET expires_at = ? WHERE id = ?');
+    for (const a of attempts) {
+      upd.run(new Date(new Date(a.expires_at).getTime() + pausedMs).toISOString(), a.id);
+      extended++;
+    }
+    // Device bindings must survive a long pause too, or students could
+    // not save answers after resume.
+    const sessions = db.prepare(
+      `SELECT id, expires_at FROM device_sessions WHERE exam_id = ? AND status IN ('pending','active')`
+    ).all(exam.id);
+    const updSession = db.prepare('UPDATE device_sessions SET expires_at = ? WHERE id = ?');
+    for (const s of sessions) {
+      updSession.run(new Date(new Date(s.expires_at).getTime() + pausedMs).toISOString(), s.id);
+    }
+    db.prepare('UPDATE exams SET paused_at = NULL, pause_reason = NULL WHERE id = ?').run(exam.id);
+  })();
+  const { recordExamEvent } = require('../utils/examEvents');
+  recordExamEvent(req, {
+    examId: exam.id, type: 'exam_resumed',
+    detail: `Paused for ${Math.round(pausedMs / 1000)}s; expiry extended for ${extended} student(s)`,
+  });
+  logActivity(req.admin.username || 'admin', 'EXAM_RESUMED',
+    `${exam.title} (ID ${exam.id}) paused_seconds=${Math.round(pausedMs / 1000)} extended=${extended}`, req.ip);
+  try {
+    const io = req.app.get('io');
+    if (io) {
+      io.to('students').emit('exam:resumed', { examId: exam.id, title: exam.title, pausedSeconds: Math.round(pausedMs / 1000) });
+      io.to('admins').emit('live:event', { exam_id: exam.id, type: 'exam_resumed' });
+    }
+  } catch (e) {}
+  res.json({
+    message: `Exam resumed. Every writing student got the paused time back (${Math.round(pausedMs / 1000)}s added).`,
+    is_paused: false, pausedSeconds: Math.round(pausedMs / 1000), extended,
   });
 });
 
@@ -699,6 +812,17 @@ router.post('/:id/end-exam', async (req, res) => {
 router.post('/:id/publish-results', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  // Descriptive answers must be marked first: publishing now would show
+  // provisional scores as if they were final.
+  const pending = db.prepare(
+    `SELECT COUNT(*) AS c FROM exam_attempts WHERE exam_id = ? AND marking_status = 'pending'`
+  ).get(exam.id).c;
+  if (pending > 0) {
+    return res.status(409).json({
+      error: `${pending} attempt(s) still need manual marking. Mark descriptive answers in Results first, then publish results.`,
+      pendingMarking: pending,
+    });
+  }
   db.transaction(() => {
     db.prepare(`UPDATE exams SET results_published = 1, results_published_at = datetime('now') WHERE id = ?`).run(req.params.id);
   })();

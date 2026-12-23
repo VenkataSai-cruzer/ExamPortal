@@ -8,6 +8,8 @@ import { useToast } from '../../context/ToastContext';
 const emptyForm = {
   subject_id: '', class_id: '', question_text: '', option_a: '', option_b: '', option_c: '', option_d: '',
   correct_option: 'A' as 'A' | 'B' | 'C' | 'D',
+  question_type: 'mcq' as 'mcq' | 'descriptive',
+  model_answer: '',
   difficulty: 'medium' as 'easy' | 'medium' | 'hard',
 };
 
@@ -104,7 +106,7 @@ export default function Questions() {
   };
   const openEdit = (q: Question) => {
     setEditingId(q.id);
-    setForm({ subject_id: String(q.subject_id), class_id: q.class_id ? String(q.class_id) : '', question_text: q.question_text, option_a: q.option_a, option_b: q.option_b, option_c: q.option_c, option_d: q.option_d, correct_option: q.correct_option, difficulty: q.difficulty || 'medium' });
+    setForm({ subject_id: String(q.subject_id), class_id: q.class_id ? String(q.class_id) : '', question_text: q.question_text, option_a: q.option_a, option_b: q.option_b, option_c: q.option_c, option_d: q.option_d, correct_option: q.correct_option, question_type: q.question_type || 'mcq', model_answer: q.model_answer || '', difficulty: q.difficulty || 'medium' });
     setFormError(''); setModalOpen(true);
   };
 
@@ -264,7 +266,10 @@ export default function Questions() {
             ) : questions.map((q) => (
               <tr key={q.id} className={selected.has(q.id) ? 'bg-indigo-50/40' : undefined}>
                 <td><input type="checkbox" checked={selected.has(q.id)} onChange={() => toggleSelect(q.id)} aria-label={`Select question ${q.id}`} className="rounded border-gray-300" /></td>
-                <td className="max-w-sm truncate text-gray-800">{q.question_text}</td>
+                <td className="max-w-sm truncate text-gray-800">
+                  {q.question_text}
+                  {q.question_type === 'descriptive' && <span className="badge badge-warning ml-2">Descriptive · manual marking</span>}
+                </td>
                 <td className="text-gray-500">{q.subject_name}</td>
                 <td className="text-gray-500">{q.class_name || <span className="text-gray-300">Any</span>}</td>
                 <td>
@@ -314,9 +319,34 @@ export default function Questions() {
             </div>
           </div>
           <div className="field">
+            <label className="label">Question type</label>
+            <div className="flex gap-4 text-sm text-gray-700">
+              <label className="flex items-center gap-2">
+                <input type="radio" name="question_type" checked={form.question_type === 'mcq'}
+                  onChange={() => setForm({ ...form, question_type: 'mcq' })} />
+                MCQ (auto-marked)
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="question_type" checked={form.question_type === 'descriptive'}
+                  onChange={() => setForm({ ...form, question_type: 'descriptive' })} />
+                Descriptive (student writes, teacher marks)
+              </label>
+            </div>
+          </div>
+          <div className="field">
             <label className="label">Question text</label>
             <textarea className="input" rows={2} value={form.question_text} onChange={(e) => setForm({ ...form, question_text: e.target.value })} required />
           </div>
+          {form.question_type === 'descriptive' ? (
+            <div className="field">
+              <label className="label">Model answer / marking guide <span className="text-gray-400 font-normal">(optional, teacher only — never shown to students)</span></label>
+              <textarea className="input" rows={3} value={form.model_answer}
+                onChange={(e) => setForm({ ...form, model_answer: e.target.value })}
+                placeholder="Key points expected, e.g. definition (2 marks), diagram explanation (2), example (1)" />
+              <p className="text-xs text-gray-400 mt-1">Set this question's marks when adding it to an exam. Results and certificates wait until you mark every descriptive answer.</p>
+            </div>
+          ) : (
+          <>
           <div className="form-row">
             {(['a','b','c','d'] as const).map((opt) => (
               <div key={opt} className="field">
@@ -333,6 +363,10 @@ export default function Questions() {
                 <option>A</option><option>B</option><option>C</option><option>D</option>
               </select>
             </div>
+          </div>
+          </>)}
+          <div className="form-row">
+            {form.question_type === 'descriptive' && <div className="field" />}
             <div className="field">
               <label className="label">Difficulty</label>
               <select className="input" value={form.difficulty} onChange={(e) => setForm({ ...form, difficulty: e.target.value as any })}>

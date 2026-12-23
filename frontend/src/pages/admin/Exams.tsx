@@ -151,7 +151,8 @@ export default function Exams() {
     live: { label: 'End Exam', endpoint: 'end-exam', confirm: 'End exam for everyone? Answers are finalized, kiosks close, results/certificates stay saved.' },
   };
   const flowOf = (exam: Exam) => exam.flow_state || (exam.is_released ? 'live' : exam.is_published ? 'seating_published' : 'draft');
-  const flowLabel = (exam: Exam) => ({ draft: 'Draft', seating_published: 'Seating Published', kiosk_lobby: 'Kiosk Lobby — Waiting', live: 'Live', ended: 'Ended' } as Record<string, string>)[flowOf(exam)];
+  const flowLabel = (exam: Exam) => exam.is_paused ? 'Live — Paused'
+    : ({ draft: 'Draft', seating_published: 'Seating Published', kiosk_lobby: 'Kiosk Lobby — Waiting', live: 'Live', ended: 'Ended' } as Record<string, string>)[flowOf(exam)];
   // Necessary secondary (back) action per state — exact flow, no duplicates.
   const SECONDARY: Record<string, { label: string; endpoint: string; confirm: string }> = {
     seating_published: { label: 'Unpublish Seating', endpoint: 'unpublish-seating', confirm: 'Unpublish seating and return to Draft? You can edit the exam/seating, then Publish Seating again.' },
@@ -218,7 +219,7 @@ export default function Exams() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="font-semibold text-gray-900">{exam.title}</h3>
-                  <span className={flowOf(exam) === 'live' ? 'badge-success' : flowOf(exam) === 'ended' ? 'badge-neutral' : 'badge-warning'}>
+                  <span className={exam.is_paused ? 'badge-warning' : flowOf(exam) === 'live' ? 'badge-success' : flowOf(exam) === 'ended' ? 'badge-neutral' : 'badge-warning'}>
                     {flowLabel(exam)}
                   </span>
                   <span className={exam.results_published || exam.results_visibility === 'immediate' ? 'badge-primary' : 'badge-neutral'}>
@@ -245,6 +246,15 @@ export default function Exams() {
                     {SECONDARY[flowOf(exam)].label}
                   </button>
                 )}
+                {flowOf(exam) === 'live' && (exam.is_paused ? (
+                  <button className="btn-primary btn-sm" onClick={() => setFlowTarget({ exam, label: 'Resume Exam', endpoint: 'resume', confirm: 'Resume the exam? Every writing student gets the paused time back and answers unlock.' })}>
+                    Resume Exam
+                  </button>
+                ) : (
+                  <button className="btn-secondary btn-sm" onClick={() => setFlowTarget({ exam, label: 'Pause Exam', endpoint: 'pause', confirm: 'Pause the exam for everyone? All timers freeze and answers lock until you resume. Students lose no time.' })}>
+                    Pause Exam
+                  </button>
+                ))}
                 {FLOW[flowOf(exam)] && (
                   <button className={flowOf(exam) === 'live' ? 'btn-warning btn-sm' : 'btn-primary btn-sm'} onClick={() => setFlowTarget({ exam, ...FLOW[flowOf(exam)], danger: flowOf(exam) === 'live' })}>
                     {FLOW[flowOf(exam)].label}

@@ -134,6 +134,7 @@ router.get('/exam/:examId/export/excel', async (req, res) => {
     { header: 'Skipped', key: 'skipped_count', width: 10 },
     { header: 'Percentage', key: 'percentage', width: 12 },
     { header: 'Result', key: 'result', width: 10 },
+    { header: 'Marking', key: 'marking_status', width: 14 },
     { header: 'Submitted At', key: 'submitted_at', width: 20 },
   ];
   sheet.getRow(1).font = { bold: true };
@@ -151,7 +152,8 @@ router.get('/exam/:examId/export/excel', async (req, res) => {
       wrong_count: r.wrong_count,
       skipped_count: r.skipped_count,
       percentage: r.percentage,
-      result: r.passed ? 'PASS' : 'FAIL',
+      result: r.marking_status === 'pending' ? 'MARKING PENDING' : r.passed ? 'PASS' : 'FAIL',
+      marking_status: r.marking_status || 'not_required',
       submitted_at: r.submitted_at,
     });
   });
@@ -214,7 +216,7 @@ router.get('/exam/:examId/export/pdf', (req, res) => {
       `${r.correct_count}/${r.total_questions}`,
       `${r.wrong_count}/${r.skipped_count ?? 0}`,
       `${r.percentage}%`,
-      r.passed ? 'PASS' : 'FAIL',
+      r.marking_status === 'pending' ? 'PENDING' : r.passed ? 'PASS' : 'FAIL',
     ];
     row.forEach((val, i) => {
       doc.text(String(val), startX + colWidths.slice(0, i).reduce((a, b) => a + b, 0), y, { width: colWidths[i] });
@@ -257,23 +259,34 @@ router.get('/attempt/:attemptId/review', (req, res) => {
     if (!q) return null;
     const ans = ansMap[qid];
     const maxMarks = marksByQ[qid] || 1;
+    const descriptive = (q.question_type || 'mcq') === 'descriptive';
     let awarded = 0;
     let status = 'unanswered';
-    if (ans && ans.selected_option) {
+    if (descriptive) {
+      if (ans && ans.manual_marks !== null && ans.manual_marks !== undefined) {
+        awarded = ans.manual_marks; status = 'marked';
+      } else status = ans && ans.text_answer && ans.text_answer.trim() ? 'marking_pending' : 'unanswered';
+    } else if (ans && ans.selected_option) {
       if (q.correct_option === ans.selected_option) { awarded = maxMarks; status = 'correct'; }
       else { status = 'incorrect'; if (attempt.negative_marking) awarded = -maxMarks; }
     }
     const item = {
       question_id: q.id,
       question_text: q.question_text,
-      options: { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d },
+      question_type: descriptive ? 'descriptive' : 'mcq',
+      options: descriptive ? {} : { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d },
       student_answer: ans ? ans.selected_option : null,
+      text_answer: ans ? ans.text_answer || '' : '',
+      manual_marks: ans ? ans.manual_marks : null,
+      manual_feedback: ans ? ans.manual_feedback || null : null,
+      marked_at: ans ? ans.marked_at || null : null,
       is_flagged: ans ? !!ans.is_flagged : false,
       awarded_marks: awarded,
       max_marks: maxMarks,
       status,
     };
-    if (canSeeCorrect) item.correct_option = q.correct_option;
+    if (descriptive) item.model_answer = q.model_answer || null;
+    else if (canSeeCorrect) item.correct_option = q.correct_option;
     return item;
   }).filter(Boolean);
 
@@ -296,12 +309,110 @@ router.get('/attempt/:attemptId/review', (req, res) => {
       passed: !!attempt.passed,
       tab_switch_count: attempt.tab_switch_count,
       negative_marking: !!attempt.negative_marking,
+      marking_status: attempt.marking_status || 'not_required',
+      total_marks: attempt.total_marks,
     },
     questions,
     can_see_correct: canSeeCorrect,
   });
 });
 
+
+// ---------------- Manual marking (descriptive) ----------------
+// Teacher awards marks per descriptive answer; totals, percentage and
+// pass/fail are recomputed with the same scoreAttempt used at submit,
+// so MCQ marks are never disturbed. Faculty scope: a teacher marks only
+// their assigned subjects' exams (examOr403). Re-marking is allowed and
+// audit-logged; if a certificate was already issued it keeps its signed
+// values and must be reissued (same rule as answer-key regrade).
+router.post('/attempt/:attemptId/mark', (req, res) => {
+  const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
+  if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
+  const exam = examOr403(req, res, attempt.exam_id);
+  if (!exam) return;
+  if (!['submitted', 'auto_submitted'].includes(attempt.status)) {
+    return res.status(409).json({ error: 'This attempt has not been submitted yet.' });
+  }
+  const marks = req.body && req.body.marks;
+  if (!Array.isArray(marks) || marks.length === 0) {
+    return res.status(400).json({ error: 'marks array is required: [{ questionId, marks, feedback }].' });
+  }
+  const snap = snapshotForAttempt(attempt);
+  const payload = snap ? snap.payload : null;
+  const qAt = questionSource(payload);
+  const marksByQ = marksSource(payload, attempt.exam_id);
+  const answers = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ?').all(attempt.id);
+  const ansByQ = new Map(answers.map((a) => [a.question_id, a]));
+
+  // Validate everything before writing anything.
+  const seen = new Set();
+  for (const entry of marks) {
+    const qid = Number(entry && entry.questionId);
+    const value = Number(entry && entry.marks);
+    if (!Number.isInteger(qid) || seen.has(qid)) {
+      return res.status(400).json({ error: `Invalid or duplicate questionId: ${entry && entry.questionId}` });
+    }
+    seen.add(qid);
+    const q = qAt(qid);
+    if (!q || !ansByQ.has(qid)) return res.status(400).json({ error: `Question ${qid} is not part of this attempt.` });
+    if ((q.question_type || 'mcq') !== 'descriptive') {
+      return res.status(400).json({ error: `Question ${qid} is MCQ and is auto-marked; only descriptive answers are marked manually.` });
+    }
+    const max = marksByQ[qid] || 1;
+    if (!Number.isFinite(value) || value < 0 || value > max) {
+      return res.status(400).json({ error: `Marks for question ${qid} must be between 0 and ${max}.` });
+    }
+    if (entry.feedback !== undefined && entry.feedback !== null && String(entry.feedback).length > 1000) {
+      return res.status(400).json({ error: 'Feedback is too long (1,000 characters maximum).' });
+    }
+  }
+
+  const updated = db.transaction(() => {
+    const upd = db.prepare(
+      `UPDATE attempt_answers SET manual_marks = ?, manual_feedback = ?, marked_by = ?, marked_at = datetime('now')
+       WHERE attempt_id = ? AND question_id = ?`
+    );
+    for (const entry of marks) {
+      upd.run(Number(entry.marks),
+        entry.feedback ? String(entry.feedback).trim().slice(0, 1000) : null,
+        req.admin.id, attempt.id, Number(entry.questionId));
+    }
+    const freshAnswers = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id = ?').all(attempt.id);
+    const m = scoreAttempt({
+      answers: freshAnswers,
+      questionAt: qAt,
+      marksByQuestion: marksByQ,
+      examCfg: payload ? payload.exam
+        : { adaptive: !!exam.adaptive, negative_marking: !!exam.negative_marking, pass_mark_percent: exam.pass_mark_percent },
+    });
+    db.prepare(
+      `UPDATE exam_attempts SET score = ?, total_questions = ?, correct_count = ?, wrong_count = ?,
+       skipped_count = ?, percentage = ?, passed = ?, total_marks = ?, marking_status = ? WHERE id = ?`
+    ).run(m.score, m.total, m.correct, m.wrong, m.skipped, m.percentage, m.passed,
+      m.totalMarks, m.markingStatus, attempt.id);
+    return m;
+  })();
+
+  const issuedCert = db.prepare(
+    `SELECT id FROM certificates WHERE attempt_id = ? AND status = 'issued'`
+  ).get(attempt.id);
+  logActivity(req.admin.username || 'admin', 'MANUAL_MARKING',
+    `attempt=${attempt.id} exam=${attempt.exam_id} marked=${marks.map((e) => `${e.questionId}:${e.marks}`).join(',')} `
+    + `score=${updated.score}/${updated.totalMarks} marking=${updated.markingStatus}`
+    + (issuedCert ? ' certificate_already_issued=reissue_required' : ''), req.ip);
+  res.json({
+    ok: true,
+    score: updated.score, totalMarks: updated.totalMarks,
+    percentage: updated.percentage, passed: !!updated.passed,
+    markingStatus: updated.markingStatus, pendingMarking: updated.pendingMarking,
+    certificateAlreadyIssued: !!issuedCert,
+    message: updated.markingStatus === 'pending'
+      ? `Marks saved. ${updated.pendingMarking} descriptive answer(s) still to mark for this student.`
+      : issuedCert
+        ? 'Marking complete. A certificate was already issued with the old score — reissue it from Certificates.'
+        : 'Marking complete. Final score updated.',
+  });
+});
 
 // ---------------- Item analysis + regrade ----------------
 // How each question performed: facility (% correct) and option spread.
@@ -314,7 +425,7 @@ router.get('/exam/:examId/item-analysis', (req, res) => {
     "SELECT * FROM exam_attempts WHERE exam_id = ? AND status IN ('submitted','auto_submitted')"
   ).all(req.params.examId);
   const answerRows = db.prepare(
-    `SELECT aa.attempt_id, aa.question_id, aa.selected_option FROM attempt_answers aa
+    `SELECT aa.attempt_id, aa.question_id, aa.selected_option, aa.text_answer, aa.manual_marks FROM attempt_answers aa
      JOIN exam_attempts a ON a.id = aa.attempt_id
      WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted')`
   ).all(req.params.examId);
@@ -322,29 +433,36 @@ router.get('/exam/:examId/item-analysis', (req, res) => {
   // Question facts prefer each attempt's release snapshot (immutable key,
   // difficulty, text); legacy attempts fall back to the live rows.
   const facts = new Map();
-  const liveRows = db.prepare('SELECT id, question_text, difficulty, correct_option FROM questions').all();
+  const liveRows = db.prepare('SELECT id, question_text, difficulty, correct_option, question_type FROM questions').all();
   const liveById = new Map(liveRows.map((q) => [q.id, q]));
   for (const att of attempts) {
     const snap = snapshotForAttempt(att);
     if (!snap) continue;
     for (const q of snap.payload.questions) {
-      if (!facts.has(q.id)) facts.set(q.id, { question_id: q.id, question_text: q.question_text, difficulty: q.difficulty, correct_option: q.correct_option });
+      if (!facts.has(q.id)) facts.set(q.id, { question_id: q.id, question_text: q.question_text, difficulty: q.difficulty, correct_option: q.correct_option, question_type: q.question_type || 'mcq', max_marks: q.marks || 1 });
     }
   }
   for (const [qid, q] of liveById) {
-    if (!facts.has(qid)) facts.set(qid, { question_id: qid, question_text: q.question_text, difficulty: q.difficulty, correct_option: q.correct_option });
+    if (!facts.has(qid)) facts.set(qid, { question_id: qid, question_text: q.question_text, difficulty: q.difficulty, correct_option: q.correct_option, question_type: q.question_type || 'mcq', max_marks: 1 });
   }
   const agg = new Map();
   const bucket = (qid) => {
     if (!agg.has(qid)) {
       const f = facts.get(qid) || { question_id: qid, question_text: '(missing)', difficulty: null, correct_option: null };
-      agg.set(qid, { ...f, served: 0, correct: 0, skipped: 0, opt_a: 0, opt_b: 0, opt_c: 0, opt_d: 0, pairs: [] });
+      agg.set(qid, { ...f, served: 0, correct: 0, skipped: 0, opt_a: 0, opt_b: 0, opt_c: 0, opt_d: 0, pairs: [], marked: 0, manual_total: 0 });
     }
     return agg.get(qid);
   };
   for (const r of answerRows) {
     const b = bucket(r.question_id);
     b.served++;
+    if (b.question_type === 'descriptive') {
+      if (!r.text_answer || !String(r.text_answer).trim()) b.skipped++;
+      if (r.manual_marks !== null && r.manual_marks !== undefined) {
+        b.marked++; b.manual_total += Number(r.manual_marks) || 0;
+      }
+      continue;
+    }
     const isCorrect = r.selected_option === b.correct_option;
     if (isCorrect) b.correct++;
     if (!r.selected_option) b.skipped++;
@@ -378,15 +496,21 @@ router.get('/exam/:examId/item-analysis', (req, res) => {
     if (idx >= 0.2) return 'fair';
     return 'poor';
   };
-  const items = [...agg.values()].map(({ pairs, ...r }) => {
-    const facility = r.served ? Math.round((r.correct / r.served) * 1000) / 10 : 0;
-    const discrimination = discriminationIndex(pairs);
+  const items = [...agg.values()].map(({ pairs, manual_total, ...r }) => {
+    const descriptive = r.question_type === 'descriptive';
+    // Descriptive facility = average awarded marks as % of max, over
+    // marked answers only; discrimination/key flags are MCQ concepts.
+    const facility = descriptive
+      ? (r.marked ? Math.round((manual_total / (r.marked * (r.max_marks || 1))) * 1000) / 10 : 0)
+      : (r.served ? Math.round((r.correct / r.served) * 1000) / 10 : 0);
+    const discrimination = descriptive ? null : discriminationIndex(pairs);
     return {
       ...r,
       facility_percent: facility,
       discrimination,
       discrimination_label: discriminationLabel(discrimination),
-      flag: r.served >= 5 && facility < 20 ? 'very_hard_or_wrong_key'
+      flag: descriptive ? null
+        : r.served >= 5 && facility < 20 ? 'very_hard_or_wrong_key'
         : r.served >= 5 && facility > 95 ? 'very_easy' : null,
     };
   }).sort((a, b) => a.question_id - b.question_id);
@@ -407,6 +531,9 @@ router.post('/exam/:examId/regrade', requireFacultyScope, (req, res) => {
   if (!requireExamAccess(req, res, exam)) return;
   const question = db.prepare('SELECT * FROM questions WHERE id = ?').get(questionId);
   if (!question) return res.status(404).json({ error: 'Question not found.' });
+  if ((question.question_type || 'mcq') === 'descriptive') {
+    return res.status(400).json({ error: 'Descriptive questions have no answer key. Adjust marks in Results → Review → Mark instead.' });
+  }
 
   const { pointsFor } = require('../utils/adaptive');
   const regrade = db.transaction(() => {
@@ -432,8 +559,9 @@ router.post('/exam/:examId/regrade', requireFacultyScope, (req, res) => {
       if (m.score !== attempt.score || m.passed !== attempt.passed) changed++;
       db.prepare(
         `UPDATE exam_attempts SET score = ?, total_questions = ?, correct_count = ?, wrong_count = ?, skipped_count = ?,
-         percentage = ?, passed = ? WHERE id = ?`
-      ).run(m.score, m.total, m.correct, m.wrong, m.skipped, m.percentage, m.passed, attempt.id);
+         percentage = ?, passed = ?, total_marks = ?, marking_status = ? WHERE id = ?`
+      ).run(m.score, m.total, m.correct, m.wrong, m.skipped, m.percentage, m.passed,
+        m.totalMarks, m.markingStatus, attempt.id);
     }
     return { attempts: attempts.length, changed };
   });

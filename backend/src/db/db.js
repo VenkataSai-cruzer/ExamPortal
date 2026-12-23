@@ -223,6 +223,22 @@ try {
 } catch (e) {}
 addColumnIfMissing('exam_attempts', 'snapshot_id', 'INTEGER');
 
+// Pause/resume + descriptive manual marking. Descriptive questions keep
+// empty options and a dummy correct_option ('A') so existing NOT NULL /
+// CHECK constraints and MCQ code paths stay untouched; question_type is
+// the source of truth everywhere it matters.
+addColumnIfMissing('questions', 'question_type', "TEXT NOT NULL DEFAULT 'mcq'");
+addColumnIfMissing('questions', 'model_answer', 'TEXT');
+addColumnIfMissing('exams', 'paused_at', 'TEXT');
+addColumnIfMissing('exams', 'pause_reason', 'TEXT');
+addColumnIfMissing('exam_attempts', 'marking_status', "TEXT NOT NULL DEFAULT 'not_required'");
+addColumnIfMissing('exam_attempts', 'total_marks', 'REAL');
+addColumnIfMissing('attempt_answers', 'text_answer', 'TEXT');
+addColumnIfMissing('attempt_answers', 'manual_marks', 'REAL');
+addColumnIfMissing('attempt_answers', 'manual_feedback', 'TEXT');
+addColumnIfMissing('attempt_answers', 'marked_by', 'INTEGER');
+addColumnIfMissing('attempt_answers', 'marked_at', 'TEXT');
+
 // Seed admin account on first run only. Password must be provided securely via env.
 if (isNewDb) {
   const adminUsername = (process.env.CBT_ADMIN_USERNAME || 'admin').trim();

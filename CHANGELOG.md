@@ -15,6 +15,21 @@ follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- **Pause/Resume exam** (PDF spec): Pause/Resume buttons on Exams and
+  Live Monitor for a live exam. Pausing freezes every student's timer
+  and locks answers/submit server-side; students see a paused screen.
+  Resume extends each in-progress attempt's expiry (and device-session
+  expiry) by exactly the paused duration. Idempotent, audit-logged,
+  broadcast over Socket.IO with heartbeat fallback.
+- **Descriptive questions + manual marking** (PDF spec):
+  `question_type` (`mcq`/`descriptive`) with an optional teacher-only
+  model answer. Students write a text answer (autosaved, 20k chars).
+  Attempts with unmarked descriptive answers are `marking_status =
+  'pending'` — provisional score, Publish Results and certificate
+  generation blocked until marked. Teachers mark in Results → Mark
+  (marks + feedback, faculty-scoped, audit-logged); final
+  score/percentage/pass recompute through the shared scoring routine.
+  Adaptive exams remain MCQ-only.
 - Results: **Item Analysis** tab with per-question facility, option spread,
   difficulty flags and a point-biserial **discrimination index**
   (`GET /api/results/exam/:id/item-analysis` now returns

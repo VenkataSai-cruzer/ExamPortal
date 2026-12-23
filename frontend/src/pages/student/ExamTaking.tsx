@@ -8,7 +8,7 @@ import Modal from '../../components/Modal';
 import { useStudentAuth } from '../../context/StudentAuthContext';
 import { useToast } from '../../context/ToastContext';
 
-type AnswerState = Record<number, { selected: string | null; flagged: boolean }>;
+type AnswerState = Record<number, { selected: string | null; flagged: boolean; text: string }>;
 
 export default function ExamTaking() {
   const { examId } = useParams();
@@ -39,6 +39,11 @@ export default function ExamTaking() {
   const [adaptiveBusy, setAdaptiveBusy] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [timeAnnouncement, setTimeAnnouncement] = useState('');
+  const [paused, setPaused] = useState(false);
+  const [pauseReason, setPauseReason] = useState<string | null>(null);
+  const [markingPending, setMarkingPending] = useState(false);
+  const pausedRef = useRef(false);
+  const textSaveTimer = useRef<number | null>(null);
   const wasOfflineRef = useRef(false);
   const announcedThresholdsRef = useRef<Set<number>>(new Set());
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -51,7 +56,7 @@ export default function ExamTaking() {
   const pendingStorageKey = session ? `cbt_pending_answers_${session.attemptId}` : '';
 
   const readPending = useCallback(() => {
-    if (!pendingStorageKey) return {} as Record<string, { selected: string | null; flagged: boolean; clientUpdatedAt: number }>;
+    if (!pendingStorageKey) return {} as Record<string, { selected: string | null; flagged: boolean; text?: string; clientUpdatedAt: number }>;
     try {
       return JSON.parse(localStorage.getItem(pendingStorageKey) || '{}');
     } catch {
@@ -66,15 +71,16 @@ export default function ExamTaking() {
   }, [pendingStorageKey]);
 
   const attemptSave = useCallback(
-    async (questionId: number, selected: string | null, flagged: boolean, clientUpdatedAt: number) => {
-      if (!session) return;
+    async (questionId: number, selected: string | null, flagged: boolean, clientUpdatedAt: number, text?: string) => {
+      if (!session || pausedRef.current) return;
       setSaveStatus('saving');
       try {
         await api.post(`/exam-session/attempt/${session.attemptId}/answer`, {
           questionId,
           selectedOption: selected,
+          ...(text !== undefined ? { textAnswer: text } : {}),
           isFlagged: flagged,
-          isSkipped: selected === null,
+          isSkipped: selected === null && !(text && text.trim()),
           clientUpdatedAt,
         });
         setIsOnline(true);
@@ -90,10 +96,21 @@ export default function ExamTaking() {
           if (!submittedRef.current) handleSubmitRef.current(true);
           return;
         }
+        if (err?.response?.data?.code === 'EXAM_PAUSED') {
+          // Teacher paused mid-save: keep the answer pending locally;
+          // it syncs after resume. This is not a connection failure.
+          pausedRef.current = true;
+          setPaused(true);
+          setPauseReason(err.response.data.pauseReason || null);
+          const pending = readPending();
+          pending[questionId] = { selected, flagged, text, clientUpdatedAt };
+          writePending(pending);
+          return;
+        }
         setIsOnline(false);
         setSaveStatus('failed');
         const pending = readPending();
-        pending[questionId] = { selected, flagged, clientUpdatedAt };
+        pending[questionId] = { selected, flagged, text, clientUpdatedAt };
         writePending(pending);
       }
     },
@@ -101,13 +118,13 @@ export default function ExamTaking() {
   );
 
   const queueSave = useCallback(
-    (questionId: number, selected: string | null, flagged: boolean) => {
+    (questionId: number, selected: string | null, flagged: boolean, text?: string) => {
       if (!session) return;
       const clientUpdatedAt = Date.now();
       const pending = readPending();
-      pending[questionId] = { selected, flagged, clientUpdatedAt };
+      pending[questionId] = { selected, flagged, text, clientUpdatedAt };
       writePending(pending);
-      attemptSave(questionId, selected, flagged, clientUpdatedAt);
+      attemptSave(questionId, selected, flagged, clientUpdatedAt, text);
     },
     [session, readPending, writePending, attemptSave]
   );
@@ -122,13 +139,13 @@ export default function ExamTaking() {
         setSession(res.data);
         const initial: AnswerState = {};
         res.data.questions.forEach((q: any) => {
-          initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged };
+          initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged, text: q.text_answer || '' };
         });
         try {
           const pending = JSON.parse(localStorage.getItem(`cbt_pending_answers_${res.data.attemptId}`) || '{}');
           setPendingCount(Object.keys(pending).length);
           Object.entries(pending).forEach(([qid, p]: any) => {
-            initial[Number(qid)] = { selected: p.selected, flagged: p.flagged };
+            initial[Number(qid)] = { selected: p.selected, flagged: p.flagged, text: p.text || '' };
           });
         } catch {}
         setAnswers(initial);
@@ -136,8 +153,13 @@ export default function ExamTaking() {
           const firstUnlocked = res.data.questions.findIndex((q: any) => !q.locked);
           setCurrent(firstUnlocked === -1 ? res.data.questions.length - 1 : firstUnlocked);
         }
-        const secondsLeft = Math.max(0, Math.floor((new Date(res.data.expiresAt).getTime() - Date.now()) / 1000));
+        const secondsLeft = typeof res.data.remainingSeconds === 'number'
+          ? res.data.remainingSeconds
+          : Math.max(0, Math.floor((new Date(res.data.expiresAt).getTime() - Date.now()) / 1000));
         setRemainingSeconds(secondsLeft);
+        pausedRef.current = !!res.data.paused;
+        setPaused(!!res.data.paused);
+        setPauseReason(res.data.pauseReason || null);
       })
       .catch((err) => {
         const msg = apiErrorMessage(err);
@@ -166,7 +188,7 @@ export default function ExamTaking() {
           setSession(res.data);
           const initial: AnswerState = {};
           res.data.questions.forEach((q: any) => {
-            initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged };
+            initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged, text: q.text_answer || '' };
           });
           setAnswers(initial);
           const secondsLeft = Math.max(0, Math.floor((new Date(res.data.expiresAt).getTime() - Date.now()) / 1000));
@@ -202,6 +224,25 @@ export default function ExamTaking() {
       }
       showToast(`Your teacher added ${data?.minutes || ''} minute(s) to your exam time.`);
     });
+    socket.on('exam:paused', (data: any) => {
+      if (data && data.examId !== undefined && Number(data.examId) !== Number(examId)) return;
+      pausedRef.current = true;
+      setPaused(true);
+      setPauseReason(data?.reason || null);
+      setSubmitConfirmOpen(false);
+    });
+    socket.on('exam:resumed', (data: any) => {
+      if (data && data.examId !== undefined && Number(data.examId) !== Number(examId)) return;
+      pausedRef.current = false;
+      setPaused(false);
+      setPauseReason(null);
+      showToast('Exam resumed. Your remaining time was restored.');
+      // Refresh expiry (extended by the paused duration) + flush pending.
+      api.post(`/exam-session/${examId}/start`).then((res) => {
+        setSession(res.data);
+        if (typeof res.data.remainingSeconds === 'number') setRemainingSeconds(res.data.remainingSeconds);
+      }).catch(() => {});
+    });
     socket.on('exam:forceSubmitted', () => {
       showToast('Your exam was submitted by your teacher.');
       handleSubmitRef.current(true);
@@ -234,15 +275,15 @@ export default function ExamTaking() {
 
   // ---------------- Retry pending saves ----------------
   useEffect(() => {
-    if (!session || !isOnline) return;
+    if (!session || !isOnline || paused) return;
     const interval = setInterval(() => {
       const pending = readPending();
       Object.entries(pending).forEach(([qid, p]: any) => {
-        attemptSave(Number(qid), p.selected, p.flagged, p.clientUpdatedAt);
+        attemptSave(Number(qid), p.selected, p.flagged, p.clientUpdatedAt, p.text);
       });
     }, 5000);
     return () => clearInterval(interval);
-  }, [session, isOnline, readPending, attemptSave]);
+  }, [session, isOnline, paused, readPending, attemptSave]);
 
   // ---------------- Reconnect synchronization ----------------
   useEffect(() => {
@@ -254,15 +295,15 @@ export default function ExamTaking() {
         const pending = readPending();
         await Promise.all(
           Object.entries(pending).map(([qid, p]: any) =>
-            attemptSave(Number(qid), p.selected, p.flagged, p.clientUpdatedAt)
+            attemptSave(Number(qid), p.selected, p.flagged, p.clientUpdatedAt, p.text)
           )
         );
         try {
           const res = await api.post(`/exam-session/${examId}/start`);
           setSession(res.data);
-          const initial: Record<number, { selected: string | null; flagged: boolean }> = {};
+          const initial: AnswerState = {};
           res.data.questions.forEach((q: any) => {
-            initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged };
+            initial[q.id] = { selected: q.selected_option, flagged: q.is_flagged, text: q.text_answer || '' };
           });
           setAnswers((prev) => ({ ...initial, ...prev }));
           const secondsLeft = Math.max(0, Math.floor((new Date(res.data.expiresAt).getTime() - Date.now()) / 1000));
@@ -278,7 +319,7 @@ export default function ExamTaking() {
 
   // ---------------- Timer ----------------
   useEffect(() => {
-    if (!session || result) return;
+    if (!session || result || paused) return;
     const interval = setInterval(() => {
       setRemainingSeconds((prev) => {
         if (prev <= 1) {
@@ -291,7 +332,7 @@ export default function ExamTaking() {
     }, 1000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, result]);
+  }, [session, result, paused]);
 
   // Calm, one-time time warnings (instead of announcing every second).
   useEffect(() => {
@@ -386,6 +427,17 @@ export default function ExamTaking() {
           if (typeof res.data.remainingSeconds === 'number') {
             setRemainingSeconds(res.data.remainingSeconds);
           }
+          if (res.data.paused && !pausedRef.current) {
+            pausedRef.current = true;
+            setPaused(true);
+            setPauseReason(res.data.pauseReason || null);
+            setSubmitConfirmOpen(false);
+          } else if (!res.data.paused && pausedRef.current) {
+            pausedRef.current = false;
+            setPaused(false);
+            setPauseReason(null);
+            showToast('Exam resumed. Your remaining time was restored.');
+          }
           if (res.data.timeExpired && !submittedRef.current) {
             handleSubmit(true);
           }
@@ -393,20 +445,31 @@ export default function ExamTaking() {
         .catch(() => {
           setIsOnline(false);
         });
-    }, 20000);
+    }, paused ? 5000 : 20000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, result]);
+  }, [session, result, paused]);
 
   const selectOption = (questionId: number, optionKey: string | null) => {
+    if (pausedRef.current) return;
     setAnswers((prev) => ({ ...prev, [questionId]: { ...prev[questionId], selected: optionKey } }));
     queueSave(questionId, optionKey, answers[questionId]?.flagged || false);
   };
 
+  // Descriptive answer: update locally at once, autosave debounced.
+  const changeText = (questionId: number, text: string) => {
+    if (pausedRef.current) return;
+    setAnswers((prev) => ({ ...prev, [questionId]: { ...prev[questionId], selected: null, text } }));
+    if (textSaveTimer.current) window.clearTimeout(textSaveTimer.current);
+    const flagged = answers[questionId]?.flagged || false;
+    textSaveTimer.current = window.setTimeout(() => queueSave(questionId, null, flagged, text), 800);
+  };
+
   const toggleFlag = (questionId: number) => {
+    if (pausedRef.current) return;
     setAnswers((prev) => {
       const next = { ...prev, [questionId]: { ...prev[questionId], flagged: !prev[questionId]?.flagged } };
-      queueSave(questionId, next[questionId].selected, next[questionId].flagged);
+      queueSave(questionId, next[questionId].selected, next[questionId].flagged, next[questionId].text);
       return next;
     });
   };
@@ -438,7 +501,7 @@ export default function ExamTaking() {
       if (data.complete) {
         setSubmitConfirmOpen(true);
       } else if (data.nextQuestion) {
-        setAnswers((prev) => ({ ...prev, [data.nextQuestion.id]: { selected: null, flagged: false } }));
+        setAnswers((prev) => ({ ...prev, [data.nextQuestion.id]: { selected: null, flagged: false, text: '' } }));
         setCurrent(session.questions.length);
       }
     } catch (err: any) {
@@ -449,13 +512,14 @@ export default function ExamTaking() {
   };
 
   const handleSubmit = async (auto = false) => {
-    if (!session || submittedRef.current) return;
+    if (!session || submittedRef.current || pausedRef.current) return;
     submittedRef.current = true;
     setSubmitting(true);
     try {
       const res = await api.post(`/exam-session/attempt/${session.attemptId}/submit`, { auto });
       try { localStorage.removeItem(`cbt_pending_answers_${session.attemptId}`); } catch {}
       if (res.data.resultAvailable === false) {
+        setMarkingPending(!!res.data.markingPending);
         setResultHidden(true);
       } else {
         setResult(res.data);
@@ -525,7 +589,7 @@ export default function ExamTaking() {
           <h1 ref={successHeadingRef} tabIndex={-1} className="text-xl font-bold text-gray-900 outline-none">Exam submitted</h1>
           <p className="text-gray-600 text-sm mt-1">{session?.examTitle}</p>
           {identityLine && <p className="text-gray-500 text-xs mt-1">{identityLine}</p>}
-          <p className="text-gray-600 text-sm mt-4">Your answers have been recorded. Your result will appear here after your teacher publishes it — you do not need to do anything else.</p>
+          <p className="text-gray-600 text-sm mt-4">{markingPending ? 'Your answers have been recorded. Descriptive answers are waiting for teacher marking — your final result will be available after marking is complete.' : 'Your answers have been recorded. Your result will appear here after your teacher publishes it — you do not need to do anything else.'}</p>
           <button className="btn-primary w-full mt-6 min-h-[44px]" onClick={() => navigate('/student/dashboard')}>Back to my exams</button>
         </div>
       </div>
@@ -593,9 +657,9 @@ export default function ExamTaking() {
 
   const questions = session.questions;
   const q = questions[current];
-  const ans = answers[q.id] || { selected: null, flagged: false };
+  const ans = answers[q.id] || { selected: null, flagged: false, text: '' };
 
-  const answeredCount = Object.values(answers).filter((a) => a.selected).length;
+  const answeredCount = Object.values(answers).filter((a) => a.selected || (a.text && a.text.trim())).length;
   const flaggedCount = Object.values(answers).filter((a) => a.flagged).length;
 
   const hours = Math.floor(remainingSeconds / 3600);
@@ -608,7 +672,7 @@ export default function ExamTaking() {
   const lowTime = remainingSeconds < 120;
   const warningTime = !lowTime && remainingSeconds <= 600;
   const unansweredIdx = questions
-    .map((qq, idx) => (answers[qq.id]?.selected ? -1 : idx))
+    .map((qq, idx) => ((answers[qq.id]?.selected || (answers[qq.id]?.text && answers[qq.id].text!.trim())) ? -1 : idx))
     .filter((idx) => idx >= 0);
   const unansweredCount = unansweredIdx.length;
 
@@ -616,19 +680,19 @@ export default function ExamTaking() {
   // three visible instead of letting one state hide the others.
   const paletteLabel = (idx: number) => {
     const a = answers[questions[idx].id];
-    const parts = [a?.selected ? 'answered' : 'unanswered'];
+    const parts = [(a?.selected || (a?.text && a.text.trim())) ? 'answered' : 'unanswered'];
     if (a?.flagged) parts.push('flagged for review');
     if (idx === current) parts.push('current question');
     return `Question ${idx + 1}, ${parts.join(', ')}`;
   };
   const paletteClass = (idx: number) => {
     const a = answers[questions[idx].id];
-    const base = a?.selected
+    const base = (a?.selected || (a?.text && a.text.trim()))
       ? 'bg-emerald-100 text-emerald-900'
       : a?.flagged
         ? 'bg-amber-100 text-amber-900'
         : 'bg-gray-100 text-gray-700';
-    const flaggedRing = a?.flagged && a?.selected ? ' ring-2 ring-inset ring-amber-500' : '';
+    const flaggedRing = a?.flagged && (a?.selected || (a?.text && a.text.trim())) ? ' ring-2 ring-inset ring-amber-500' : '';
     const currentRing = idx === current ? ' ring-2 ring-indigo-600 ring-offset-1 font-extrabold underline underline-offset-2' : '';
     return base + flaggedRing + currentRing;
   };
@@ -705,10 +769,27 @@ export default function ExamTaking() {
             </button>
           </div>
 
-          {/* Native radios: arrow keys move between options, the group is
-              announced as one choice, and labels give a large tap target. */}
-          <fieldset>
-            <legend className="sr-only">Choose one answer for question {current + 1}</legend>
+          {q.question_type === 'descriptive' ? (
+            <div>
+              <label className="sr-only" htmlFor={`text-answer-${q.id}`}>Write your answer</label>
+              <textarea
+                id={`text-answer-${q.id}`}
+                className="input w-full"
+                rows={10}
+                value={ans.text || ''}
+                disabled={paused}
+                maxLength={20000}
+                placeholder="Write your answer here. It saves automatically."
+                onChange={(e) => changeText(q.id, e.target.value)}
+              />
+              <div className="flex justify-between text-xs text-gray-600 mt-1.5">
+                <span>Descriptive question — marked by your teacher after the exam.</span>
+                <span>{(ans.text || '').trim() ? `${(ans.text || '').trim().split(/\s+/).length} words` : '0 words'} · {(ans.text || '').length}/20000</span>
+              </div>
+            </div>
+          ) : (
+          <fieldset aria-labelledby={`q-text-${q.id}`}>
+            <legend className="sr-only">Choose an answer</legend>
             <div className="space-y-2.5">
               {q.options.map((opt) => (
                 <label
@@ -734,6 +815,7 @@ export default function ExamTaking() {
               ))}
             </div>
           </fieldset>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 mt-6 pt-5 border-t border-gray-200">
             <button className="btn-secondary min-h-[44px]" disabled={current === 0 || !!session.adaptive} onClick={() => setCurrent((c) => c - 1)}>
@@ -848,6 +930,23 @@ export default function ExamTaking() {
         onConfirm={() => handleSubmit(false)}
         onCancel={() => setSubmitConfirmOpen(false)}
       />
+
+      {paused && !result && !resultHidden && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/80 px-4" role="alertdialog" aria-label="Exam paused">
+          <div className="card p-8 max-w-md w-full text-center">
+            <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4">
+              <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2.5"><path d="M9 5v14M15 5v14" /></svg>
+            </div>
+            <h2 className="text-xl font-bold text-gray-900">Exam Paused</h2>
+            <p className="text-sm text-gray-500 mt-2">
+              Your teacher has paused this exam{pauseReason ? `: ${pauseReason}` : ''}.
+              Your timer is frozen at <span className="font-mono font-semibold text-gray-800">{mins}:{secs}</span> and
+              your answers are saved. Please wait quietly — the exam will continue from here.
+            </p>
+            <p className="text-xs text-gray-400 mt-4">This screen updates automatically when your teacher resumes the exam.</p>
+          </div>
+        </div>
+      )}
 
       <Modal
         open={!!teacherWarning}

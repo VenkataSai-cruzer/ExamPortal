@@ -143,8 +143,8 @@ it clearly and falls back to the dev Electron kiosk instead of ENOENT.
 | Audit | Implemented | Hash-chained activity log + exam events for controls/reassignment. |
 | Faculty subject scoping | Implemented | Exams, seating, live snapshot/controls/reassignment, results scoped by assigned subjects. |
 | Duplicate buttons/labels | Cleaned in core flow | One primary button per exam state; seating manual options removed; student waiting instructions use Publish Seating → Start Kiosk. |
-| Pause/resume exam | Not implemented | PDF decision item; do not promise until designed (timer policy needed). |
-| Descriptive/manual marking | Not implemented | Objective/adaptive only in Phase 1. |
+| Pause/resume exam | Implemented | Teacher Pause (Exams / Live Monitor) freezes every timer and locks answers; student sees a paused screen. Resume extends each in-progress expiry (and device binding) by exactly the paused duration. Audit-logged (`EXAM_PAUSED`/`EXAM_RESUMED`). New attempts cannot start during a pause; teacher End/force-submit still work. |
+| Descriptive/manual marking | Implemented | `question_type='descriptive'` with optional teacher-only model answer; students write text (autosaved). Submitted attempts with unmarked descriptive answers are `marking_status='pending'`: scores provisional, Publish Results and certificates blocked with a clear message. Teacher marks in Results → Mark (0–max marks + feedback, faculty-scoped, audit-logged); totals/percentage/pass recompute via shared `scoreAttempt`. Adaptive exams are MCQ-only. |
 | Two installers + first Release | Phase 2 | Teacher auto-start server and shared Student Kiosk installer still to package/test on Windows. |
 | Lab cameras | Partial | Frigate/CCTV integration exists; real 2-camera RTSP validation pending. |
 | Load/accessibility/security audit | Remaining | Real lab seat-count load, assistive-tech pass, independent security review before high-stakes use. |

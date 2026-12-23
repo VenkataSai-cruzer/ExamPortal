@@ -67,7 +67,7 @@ interface LiveEvent {
 }
 
 interface Snapshot {
-  exam: { id: number; title: string; duration_minutes: number; adaptive?: number; flow_state?: string };
+  exam: { id: number; title: string; duration_minutes: number; adaptive?: number; flow_state?: string; is_paused?: boolean; paused_at?: string | null; pause_reason?: string | null };
   summary: { total: number; in_progress: number; submitted: number; flagged: number; stale: number; waiting: number; system_flagged: number; spare_systems: number };
   students: LiveStudent[];
   spareDevices: SpareDevice[];
@@ -89,6 +89,8 @@ const EVENT_LABELS: Record<string, string> = {
   teacher_warning: 'Teacher warning sent',
   time_extended: 'Extra time granted',
   teacher_force_submit: 'Force-submitted by teacher',
+  exam_paused: 'Exam paused by teacher',
+  exam_resumed: 'Exam resumed by teacher',
   system_reassigned: 'Moved to spare system',
 };
 
@@ -171,6 +173,22 @@ export default function LiveMonitoring() {
       setError(apiErrorMessage(err));
     } finally {
       setReassignBusy(false);
+    }
+  };
+  const [pauseBusy, setPauseBusy] = useState(false);
+  const togglePause = async () => {
+    if (!examId || !snapshot) return;
+    const paused = !!snapshot.exam.is_paused;
+    if (!paused && !window.confirm('Pause the exam for everyone? All timers freeze and answers lock until you resume. Students lose no time.')) return;
+    setPauseBusy(true);
+    try {
+      const res = await api.post(`/exams/${examId}/${paused ? 'resume' : 'pause'}`, {});
+      setNotice(res.data.message);
+      loadSnapshot(examId);
+    } catch (err) {
+      setError(apiErrorMessage(err));
+    } finally {
+      setPauseBusy(false);
     }
   };
   const projectorRef = useRef<HTMLDivElement>(null);
@@ -355,12 +373,29 @@ export default function LiveMonitoring() {
               </option>
             ))}
           </select>
+          {snapshot?.exam.flow_state === 'live' && (
+            <button className={snapshot.exam.is_paused ? 'btn-primary' : 'btn-secondary'}
+              onClick={togglePause} disabled={pauseBusy}>
+              {pauseBusy ? 'Working…' : snapshot.exam.is_paused ? 'Resume Exam' : 'Pause Exam'}
+            </button>
+          )}
           <button className="btn-secondary" onClick={toggleProjector} disabled={!snapshot} title={!snapshot ? 'Select a live exam first' : undefined}>
             Projector mode
           </button>
         </div>
       </div>
 
+      {snapshot?.exam.is_paused && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 bg-amber-50 border-amber-300">
+          <div className="text-amber-900 font-medium">
+            Exam paused{snapshot.exam.pause_reason ? ` — ${snapshot.exam.pause_reason}` : ''}.
+            All student timers are frozen and answers are locked. Resume when the lab is ready; students get the paused time back.
+          </div>
+          <button className="btn-primary" onClick={togglePause} disabled={pauseBusy}>
+            {pauseBusy ? 'Working…' : 'Resume Exam'}
+          </button>
+        </div>
+      )}
       {error && (
         <div className="card p-3 flex items-center justify-between gap-3 text-amber-700 bg-amber-50 border-amber-200/30" role="alert">
           <span>{error}</span>
@@ -484,6 +519,7 @@ export default function LiveMonitoring() {
             const dot = submitted ? 'status-dot-grey' : s.system_flagged || s.stale ? 'status-dot-amber' : s.tab_switch_count > 0 ? 'status-dot-amber' : 'status-dot-green';
             const statusText = submitted ? 'Submitted'
               : s.system_flagged ? 'System flagged — see faculty'
+              : s.presence_status === 'paused' ? 'Paused — timer frozen'
               : s.presence_status === 'waiting_lobby' ? 'Waiting in lobby'
               : s.presence_status === 'not_started' ? 'Not started / absent?'
               : s.presence_status === 'assigned' ? 'Assigned'

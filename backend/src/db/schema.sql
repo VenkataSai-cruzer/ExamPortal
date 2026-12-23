@@ -344,7 +344,10 @@ CREATE TABLE IF NOT EXISTS kiosk_devices (
 
 CREATE INDEX IF NOT EXISTS idx_kiosk_devices_device_id ON kiosk_devices(device_id);
 CREATE INDEX IF NOT EXISTS idx_kiosk_devices_active ON kiosk_devices(is_active);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_kiosk_devices_system_number ON kiosk_devices(system_number) WHERE system_number IS NOT NULL;
+-- NOTE: idx_kiosk_devices_system_number is created in db.js AFTER the
+-- addColumnIfMissing migration. Creating it here crashes startup on
+-- existing databases whose kiosk_devices table predates system_number
+-- (CREATE TABLE IF NOT EXISTS does not add columns to existing tables).
 
 -- ---------------------------------------------------------
 -- Kiosk Releases (approved Electron installers) (Milestone 15)

@@ -2,7 +2,7 @@ const express = require('express');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
-const { autoLaunchKiosks } = require('../utils/kioskLaunch');
+const { autoLaunchKiosks, startKiosksForPlan, physicalOrder } = require('../utils/kioskLaunch');
 const { ensureSnapshot } = require('../utils/examSnapshot');
 const { assignedSubjectIds, canAccessSubject, requireExamAccess, requireSubjectAccess } = require('../utils/facultyScope');
 const { sanitizeText } = require('../utils/sanitize');
@@ -56,6 +56,7 @@ function examRow(e) {
     results_published: !!e.results_published,
     adaptive: !!e.adaptive,
     is_practice: !!e.is_practice,
+    flow_state: e.flow_state || (e.is_released ? 'live' : e.is_published ? 'seating_published' : 'draft'),
   };
 }
 
@@ -330,7 +331,7 @@ router.post('/:id/publish', (req, res) => {
   db.transaction(() => {
     db.prepare(
       `UPDATE exams SET is_published = 1, published_at = datetime('now'),
-       is_released = 1, released_at = datetime('now') WHERE id = ?`
+       is_released = 1, released_at = datetime('now'), flow_state = 'live' WHERE id = ?`
     ).run(req.params.id);
     ensureSnapshot(req.params.id);
   })();
@@ -365,7 +366,7 @@ router.post('/:id/release', (req, res) => {
   if (exam.is_released) return res.json({ message: 'Exam already released. Students can begin.' });
 
   db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now') WHERE id = ?`).run(req.params.id);
+    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now'), flow_state = 'live' WHERE id = ?`).run(req.params.id);
     // Freeze the question set students will be scored against.
     ensureSnapshot(req.params.id);
   })();
@@ -394,7 +395,7 @@ router.post('/:id/unrelease', (req, res) => {
     return res.status(400).json({ error: 'Cannot un-release an exam that students have already started.' });
   }
   db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_released = 0, released_at = NULL WHERE id = ?`).run(req.params.id);
+    db.prepare(`UPDATE exams SET is_released = 0, released_at = NULL, flow_state = 'kiosk_lobby' WHERE id = ?`).run(req.params.id);
   })();
   logActivity('admin', 'EXAM_UNRELEASED', `${exam.title} (ID ${req.params.id})`, req.ip);
   res.json({ message: 'Exam release cancelled.' });
@@ -412,7 +413,7 @@ router.post('/:id/unpublish', (req, res) => {
     });
   }
   db.transaction(() => {
-    db.prepare('UPDATE exams SET is_published = 0, is_released = 0, released_at = NULL WHERE id = ?').run(req.params.id);
+    db.prepare("UPDATE exams SET is_published = 0, is_released = 0, released_at = NULL, flow_state = 'draft' WHERE id = ?").run(req.params.id);
     db.prepare(
       `UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now')
        WHERE exam_id = ? AND status IN ('pending','active')`
@@ -431,6 +432,108 @@ router.post('/:id/unpublish', (req, res) => {
   } catch (err) { console.error('Kiosk close on unpublish failed:', err); }
   logActivity('admin', 'EXAM_UNPUBLISHED', `${exam.title} (ID ${req.params.id})`, req.ip);
   res.json({ message: 'Exam unpublished. Kiosk mode closed on student systems.' });
+});
+
+
+// ---- PDF-spec lifecycle: Draft -> SeatingPublished -> KioskLobby -> Live -> Ended ----
+// One clear teacher button per state in the UI. Legacy /publish above stays
+// for backward compatibility (tests/integrations), UI uses these.
+
+function lockedPlanFor(examId) {
+  return db.prepare(`SELECT * FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`).get(examId);
+}
+
+// Publish seating: lock Normal seating automatically if teacher has not
+// made a plan (roll order -> physical PC order), then mark seating published.
+// Kiosks do NOT open yet.
+router.post('/:id/publish-seating', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if ((exam.flow_state || 'draft') !== 'draft') return res.status(409).json({ error: `Seating is already published (state: ${exam.flow_state}).` });
+  const poolSize = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(exam.id).c;
+  if (poolSize < exam.num_questions) return res.status(400).json({ error: `Not enough questions in the pool. Need ${exam.num_questions}, have ${poolSize}.` });
+  let plan = lockedPlanFor(exam.id);
+  if (!plan) {
+    const students = exam.class_id
+      ? db.prepare('SELECT id, admission_number FROM students WHERE class_id = ? AND active = 1 ORDER BY admission_number').all(exam.class_id)
+      : db.prepare('SELECT id, admission_number FROM students WHERE active = 1 ORDER BY admission_number').all();
+    const devices = db.prepare('SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1').all().sort(physicalOrder);
+    if (!students.length) return res.status(400).json({ error: 'No students for this exam yet. Add/import students first.' });
+    if (devices.length < students.length) return res.status(400).json({ error: `Only ${devices.length} approved lab PC(s) for ${students.length} students. Approve PCs in Laboratory, or make a seating plan for a subset in Seating.` });
+    plan = db.transaction(() => {
+      const r = db.prepare(`INSERT INTO seating_plans (exam_id, mode, status, generated_by, locked_by, locked_at) VALUES (?, 'normal', 'locked', ?, ?, datetime('now'))`).run(exam.id, req.admin.id, req.admin.id);
+      const ins = db.prepare('INSERT INTO seating_assignments (plan_id, student_id, device_id, seat_position) VALUES (?,?,?,?)');
+      students.forEach((st, i) => ins.run(r.lastInsertRowid, st.id, devices[i].device_id, i + 1));
+      return db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(r.lastInsertRowid);
+    })();
+  }
+  db.transaction(() => {
+    db.prepare(`UPDATE exams SET is_published = 1, published_at = COALESCE(published_at, datetime('now')), is_released = 0, flow_state = 'seating_published' WHERE id = ?`).run(exam.id);
+    ensureSnapshot(exam.id);
+  })();
+  logActivity('admin', 'SEATING_PUBLISHED', `${exam.title} (ID ${exam.id}) plan=${plan.id}`, req.ip);
+  res.json({ message: 'Seating published. Next: Start Kiosk to open the lobby on all systems.', flow_state: 'seating_published', planId: plan.id });
+});
+
+// Start Kiosk: open fullscreen lobby on every assigned system showing the
+// assigned student/exam. Exam itself is NOT started yet.
+router.post('/:id/start-kiosk', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!['seating_published', 'kiosk_lobby'].includes(exam.flow_state)) {
+    return res.status(409).json({ error: 'Publish seating first, then Start Kiosk.' });
+  }
+  const plan = lockedPlanFor(exam.id);
+  if (!plan) return res.status(400).json({ error: 'No locked seating plan. Publish seating first.' });
+  db.prepare(`UPDATE exams SET flow_state = 'kiosk_lobby', is_released = 0 WHERE id = ?`).run(exam.id);
+  const result = startKiosksForPlan({ examId: exam.id, planId: plan.id, io: req.app.get('io'), serverUrl: `${req.protocol}://${req.get('host')}`, actorId: req.admin.id, ip: req.ip });
+  if (result.error) return res.status(result.status || 400).json({ error: result.error });
+  const results = (result.results || []).map(({ assignmentToken, ...rest }) => rest);
+  logActivity('admin', 'KIOSK_LOBBY_STARTED', `${exam.title} (ID ${exam.id}) sent=${result.sent}`, req.ip);
+  res.json({ message: `Kiosk lobby opened on ${result.sent} system(s). Students verify identity and wait. Next: Start Exam.`, flow_state: 'kiosk_lobby', kioskLaunch: { launched: result.sent, failed: results.filter((r) => r.status !== 'sent').length, planId: plan.id, results } });
+});
+
+// Start Exam: release questions to the waiting lobby.
+router.post('/:id/start-exam', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (exam.flow_state === 'live') return res.json({ message: 'Exam already started.', flow_state: 'live' });
+  if (exam.flow_state !== 'kiosk_lobby') return res.status(409).json({ error: 'Start Kiosk first so students are in the lobby, then Start Exam.' });
+  db.transaction(() => {
+    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now'), flow_state = 'live' WHERE id = ?`).run(exam.id);
+    ensureSnapshot(exam.id);
+  })();
+  try { const io = req.app.get('io'); if (io) io.to('students').emit('exam:released', { examId: exam.id, title: exam.title }); } catch (e) {}
+  logActivity('admin', 'EXAM_STARTED', `${exam.title} (ID ${exam.id})`, req.ip);
+  res.json({ message: 'Exam started. Students can begin now.', flow_state: 'live' });
+});
+
+// End Exam: finalize answers, success state on kiosks, then close kiosks
+// back to waiting. Results/certificates remain available to faculty.
+router.post('/:id/end-exam', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (exam.flow_state === 'ended') return res.json({ message: 'Exam already ended.', flow_state: 'ended' });
+  if (!['live', 'kiosk_lobby'].includes(exam.flow_state)) return res.status(409).json({ error: 'Exam is not running.' });
+  const { finalizeAttempt } = require('../utils/finalizeAttempt');
+  const attempts = db.prepare(`SELECT id FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).all(exam.id);
+  let finalized = 0;
+  for (const a of attempts) { try { finalizeAttempt(a.id, false); finalized++; } catch (e) {} }
+  const sessions = db.prepare('SELECT DISTINCT device_id FROM device_sessions WHERE exam_id = ?').all(exam.id);
+  db.transaction(() => {
+    db.prepare(`UPDATE exams SET is_released = 0, flow_state = 'ended' WHERE id = ?`).run(exam.id);
+    db.prepare(`UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now') WHERE exam_id = ? AND status IN ('pending','active')`).run(exam.id);
+  })();
+  try {
+    const io = req.app.get('io');
+    io?.to('students').emit('exam:ended', { examId: exam.id, title: exam.title });
+    for (const sess of sessions) {
+      const cmd = db.prepare(`INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`).run(sess.device_id, 'STOP_EXAM', JSON.stringify({ examId: exam.id }));
+      if (io) io.to(`device:${sess.device_id}`).emit('kiosk:stop', { commandId: cmd.lastInsertRowid, examId: exam.id });
+    }
+  } catch (e) { console.error('Kiosk close on end-exam failed:', e); }
+  logActivity('admin', 'EXAM_ENDED', `${exam.title} (ID ${exam.id}) finalized=${finalized}`, req.ip);
+  res.json({ message: 'Exam ended. Kiosks closed; results and certificates are ready.', flow_state: 'ended', finalizedCount: finalized });
 });
 
 // Publish results for an exam (makes scores visible to students when manual mode)

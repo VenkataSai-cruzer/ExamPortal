@@ -97,9 +97,10 @@ router.get('/exam/:examId/export/excel', async (req, res) => {
 
   const results = db
     .prepare(
-      `SELECT a.*, st.admission_number, st.surname, st.first_name, c.name as class_name
+      `SELECT a.*, st.admission_number, st.surname, st.first_name, st.other_name, c.name as class_name, kd.system_number
        FROM exam_attempts a JOIN students st ON st.id = a.student_id LEFT JOIN classes c ON c.id = st.class_id
-       WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted') ORDER BY a.percentage DESC`
+       LEFT JOIN kiosk_devices kd ON kd.device_id = a.device_id
+       WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted') ORDER BY st.admission_number`
     )
     .all(req.params.examId);
 
@@ -110,10 +111,12 @@ router.get('/exam/:examId/export/excel', async (req, res) => {
     { header: 'Surname', key: 'surname', width: 18 },
     { header: 'First Name', key: 'first_name', width: 18 },
     { header: 'Class', key: 'class_name', width: 12 },
+    { header: 'Assigned System', key: 'system_number', width: 16 },
     { header: 'Score', key: 'score', width: 10 },
     { header: 'Total Questions', key: 'total_questions', width: 16 },
     { header: 'Correct', key: 'correct_count', width: 10 },
     { header: 'Wrong', key: 'wrong_count', width: 10 },
+    { header: 'Skipped', key: 'skipped_count', width: 10 },
     { header: 'Percentage', key: 'percentage', width: 12 },
     { header: 'Result', key: 'result', width: 10 },
     { header: 'Submitted At', key: 'submitted_at', width: 20 },
@@ -126,10 +129,12 @@ router.get('/exam/:examId/export/excel', async (req, res) => {
       surname: r.surname,
       first_name: r.first_name,
       class_name: r.class_name,
+      system_number: r.system_number || '',
       score: r.score,
       total_questions: r.total_questions,
       correct_count: r.correct_count,
       wrong_count: r.wrong_count,
+      skipped_count: r.skipped_count,
       percentage: r.percentage,
       result: r.passed ? 'PASS' : 'FAIL',
       submitted_at: r.submitted_at,
@@ -150,9 +155,10 @@ router.get('/exam/:examId/export/pdf', (req, res) => {
 
   const results = db
     .prepare(
-      `SELECT a.*, st.admission_number, st.surname, st.first_name, c.name as class_name
+      `SELECT a.*, st.admission_number, st.surname, st.first_name, st.other_name, c.name as class_name, kd.system_number
        FROM exam_attempts a JOIN students st ON st.id = a.student_id LEFT JOIN classes c ON c.id = st.class_id
-       WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted') ORDER BY a.percentage DESC`
+       LEFT JOIN kiosk_devices kd ON kd.device_id = a.device_id
+       WHERE a.exam_id = ? AND a.status IN ('submitted','auto_submitted') ORDER BY st.admission_number`
     )
     .all(req.params.examId);
 
@@ -167,8 +173,8 @@ router.get('/exam/:examId/export/pdf', (req, res) => {
 
   const startX = 40;
   let y = doc.y;
-  const colWidths = [90, 100, 90, 60, 70, 60];
-  const headers = ['Adm. No.', 'Name', 'Class', 'Score', '%', 'Result'];
+  const colWidths = [85, 130, 70, 55, 55, 45, 55];
+  const headers = ['Roll No.', 'Student Name', 'System', 'Correct', 'Wrong/Skip', '%', 'Result'];
 
   doc.fontSize(9).fillColor('#000');
   headers.forEach((h, i) => {
@@ -184,9 +190,10 @@ router.get('/exam/:examId/export/pdf', (req, res) => {
     }
     const row = [
       r.admission_number,
-      `${r.surname} ${r.first_name}`,
-      r.class_name || '-',
+      `${r.surname} ${r.first_name}${r.other_name ? ' ' + r.other_name : ''}`,
+      r.system_number || '-',
       `${r.correct_count}/${r.total_questions}`,
+      `${r.wrong_count}/${r.skipped_count ?? 0}`,
       `${r.percentage}%`,
       r.passed ? 'PASS' : 'FAIL',
     ];

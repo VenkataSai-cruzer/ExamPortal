@@ -107,8 +107,19 @@ db.exec(`CREATE TABLE IF NOT EXISTS cctv_events (
 addColumnIfMissing('admin', 'role', "TEXT NOT NULL DEFAULT 'admin'");
 addColumnIfMissing('admin', 'active', 'INTEGER NOT NULL DEFAULT 1');
 
-// Backward compat: exams published before the release workflow existed are treated as released.
-db.prepare(`UPDATE exams SET is_released = 1, released_at = COALESCE(released_at, published_at, datetime('now')) WHERE is_published = 1 AND is_released = 0`).run();
+// PDF-spec lifecycle (2026-12-23): Draft -> SeatingPublished -> KioskLobby
+// -> Live -> Ended. Backfill from legacy flags once; do NOT auto-release
+// published exams on startup, or the kiosk-lobby state would be destroyed.
+addColumnIfMissing('exams', 'flow_state', "TEXT NOT NULL DEFAULT 'draft'");
+addColumnIfMissing('kiosk_devices', 'system_number', 'TEXT');
+addColumnIfMissing('kiosk_devices', 'lab_row', 'INTEGER');
+addColumnIfMissing('kiosk_devices', 'lab_seat', 'INTEGER');
+try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_kiosk_devices_system_number ON kiosk_devices(system_number) WHERE system_number IS NOT NULL'); } catch (e) {}
+db.prepare(`UPDATE exams SET flow_state = CASE
+  WHEN is_released = 1 THEN 'live'
+  WHEN is_published = 1 THEN 'seating_published'
+  ELSE 'draft' END
+  WHERE flow_state = 'draft' AND (is_published = 1 OR is_released = 1)`).run();
 addColumnIfMissing('students', 'active', 'INTEGER NOT NULL DEFAULT 1');
 try {
   db.exec(`CREATE TABLE IF NOT EXISTS exam_events (

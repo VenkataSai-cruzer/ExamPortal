@@ -15,6 +15,9 @@ interface Device {
   is_active: number;
   approved: number;
   online: boolean;
+  system_number?: string | null;
+  lab_row?: number | null;
+  lab_seat?: number | null;
 }
 
 interface SeatingAssignment {
@@ -23,6 +26,10 @@ interface SeatingAssignment {
   student_id: number;
   device_id: string;
   seat_position: number;
+  system_number?: string | null;
+  hostname?: string | null;
+  lab_row?: number | null;
+  lab_seat?: number | null;
   admission_number: string;
   surname: string;
   first_name: string;
@@ -65,15 +72,13 @@ export default function Seating() {
     if (id) setExamId(id);
   }, [searchParams]);
   const [classId, setClassId] = useState('');
-  const [mode, setMode] = useState<'normal' | 'random'>('random');
+  const [mode, setMode] = useState<'normal' | 'toast'>('normal');
   const [selectedStudents, setSelectedStudents] = useState<number[]>([]);
   const [selectedDevices, setSelectedDevices] = useState<string[]>([]);
-  const [assignments, setAssignments] = useState<Record<number, string>>({});
 
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [locking, setLocking] = useState(false);
-  const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
 
   const [activePlan, setActivePlan] = useState<SeatingPlan | null>(null);
@@ -112,15 +117,6 @@ export default function Seating() {
     setSelectedStudents((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
-    if (!selectedStudents.includes(id)) {
-      setAssignments((prev) => ({ ...prev, [id]: '' }));
-    } else {
-      setAssignments((prev) => {
-        const next = { ...prev };
-        delete next[id];
-        return next;
-      });
-    }
   };
 
   const toggleDevice = (deviceId: string) => {
@@ -132,25 +128,7 @@ export default function Seating() {
   const validateBeforeCreate = (): string | null => {
     if (!examId) return 'Select an exam.';
     if (selectedStudents.length === 0) return 'Select at least one student.';
-    if (mode === 'normal') {
-      const assignedDevices = selectedStudents.map((sid) => assignments[sid]).filter(Boolean);
-      if (assignedDevices.length !== selectedStudents.length) {
-        return 'Assign a device to every selected student.';
-      }
-      if (new Set(assignedDevices).size !== assignedDevices.length) {
-        return 'Duplicate device assignment is not allowed.';
-      }
-      if (new Set(selectedStudents).size !== selectedStudents.length) {
-        return 'Duplicate student assignment is not allowed.';
-      }
-    } else {
-      if (selectedDevices.length < selectedStudents.length) {
-        return 'Select at least as many devices as students.';
-      }
-      if (new Set(selectedDevices).size !== selectedDevices.length) {
-        return 'Duplicate device selection is not allowed.';
-      }
-    }
+    if (selectedDevices.length < selectedStudents.length) return 'Select at least as many approved PCs as students.';
     return null;
   };
 
@@ -161,24 +139,16 @@ export default function Seating() {
     setCreating(true);
     try {
       const studentIds = selectedStudents;
-      const deviceIds = mode === 'normal'
-        ? Array.from(new Set(selectedStudents.map((sid) => assignments[sid])))
-        : selectedDevices;
+      const deviceIds = selectedDevices;
       const payload: any = {
         exam_id: Number(examId),
         mode,
         student_ids: studentIds,
         device_ids: deviceIds,
       };
-      if (mode === 'normal') {
-        payload.assignments = selectedStudents.map((sid) => ({
-          studentId: sid,
-          deviceId: assignments[sid],
-        }));
-      }
       const res = await api.post('/admin/seating/plans', payload);
       const planId = res.data.planId;
-      showToast('Seating saved as draft. Next: Lock Plan, then Publish exam (or Start Kiosk if already published).');
+      showToast(mode === 'toast' ? 'Toast seating saved. Download the faculty PDF, then Lock Seating.' : 'Normal seating saved (roll order by physical PC order). Next: Lock Seating.');
       const detail = await api.get(`/admin/seating/plans/${planId}`);
       setActivePlan(detail.data.plan);
       setActiveAssignments(detail.data.assignments);
@@ -198,7 +168,7 @@ export default function Seating() {
     setError('');
     try {
       await api.post(`/admin/seating/plans/${activePlan.id}/lock`);
-      showToast('Seating locked. Next: Publish the exam — kiosks open on these PCs.');
+      showToast('Seating locked. Next: Exams page -> Publish Seating -> Start Kiosk.');
       const detail = await api.get(`/admin/seating/plans/${activePlan.id}`);
       setActivePlan(detail.data.plan);
       setActiveAssignments(detail.data.assignments);
@@ -211,19 +181,14 @@ export default function Seating() {
     }
   };
 
-  const startKiosk = async () => {
+  const downloadPdf = async () => {
     if (!activePlan) return;
-    setStarting(true);
-    setError('');
     try {
-      const res = await api.post('/admin/kiosks/start', { examId: Number(examId), planId: activePlan.id });
-      setStartResults(res.data.results || []);
-      showToast('Launch sent — check per-PC results below.');
-    } catch (err) {
-      setError(apiErrorMessage(err));
-    } finally {
-      setStarting(false);
-    }
+      const res = await api.get(`/admin/seating/plans/${activePlan.id}/pdf`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a'); a.href = url; a.download = `seating-plan-${activePlan.id}.pdf`; a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
   };
 
   const regeneratePlan = async () => {
@@ -233,7 +198,7 @@ export default function Seating() {
         student_ids: activeAssignments.map((a) => a.student_id),
         device_ids: approvedDevices.map((d) => d.device_id),
       });
-      showToast('Seating plan regenerated with a new random assignment.');
+      showToast('Seating plan regenerated.');
       const detail = await api.get(`/admin/seating/plans/${activePlan.id}`);
       setActivePlan(detail.data.plan); setActiveAssignments(detail.data.assignments);
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
@@ -248,14 +213,6 @@ export default function Seating() {
       showToast('Student reassigned to the new device.');
       const detail = await api.get(`/admin/seating/plans/${activePlan.id}`);
       setActiveAssignments(detail.data.assignments);
-    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
-  };
-
-  const resumePlan = async () => {
-    if (!activePlan) return;
-    try {
-      await api.post('/admin/seating/resume', { planId: activePlan.id });
-      showToast('Seating plan resumed.');
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
   };
 
@@ -289,8 +246,8 @@ export default function Seating() {
   return (
     <div className="page-section">
       <div>
-        <h1 className="page-title">Seating Management</h1>
-        <p className="page-subtitle">Optional: Publish auto-assigns students to approved online PCs. Use this page only for fixed seats or to restart a PC.</p>
+        <h1 className="page-title">Seating Plans</h1>
+        <p className="page-subtitle">Select exam, choose Normal or Toast, save and lock. Then Exams: Publish Seating, Start Kiosk, Start Exam.</p>
       </div>
 
       {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
@@ -317,9 +274,9 @@ export default function Seating() {
           </div>
           <div>
             <label className="label">Step 3 · How to assign PCs</label>
-            <select className="input" value={mode} onChange={(e) => setMode(e.target.value as 'normal' | 'random')}>
-              <option value="normal">Manual — I choose each student PC</option>
-              <option value="random">Automatic — assign in order (recommended)</option>
+            <select className="input" value={mode} onChange={(e) => setMode(e.target.value as 'normal' | 'toast')}>
+              <option value="normal">Normal — roll-number order by physical PC order</option>
+              <option value="toast">Toast — random allocation (+ faculty PDF)</option>
             </select>
           </div>
         </div>
@@ -346,10 +303,10 @@ export default function Seating() {
           </div>
 
           <div className="p-1">
-            <h3 className="font-medium text-gray-800 mb-2">Step 5 · Approved PCs <button type="button" className="btn-ghost btn-sm" onClick={() => setSelectedDevices(approvedDevices.filter((d)=>d.online).map((d)=>d.device_id))}>Select online</button> ( ({mode === 'random' ? `${selectedDevices.length} selected` : `${approvedDevices.length} available`})</h3>
+            <h3 className="font-medium text-gray-800 mb-2">Step 5 · Approved PCs <button type="button" className="btn-ghost btn-sm" onClick={() => setSelectedDevices(approvedDevices.filter((d)=>d.online).map((d)=>d.device_id))}>Select online</button> ( ({selectedDevices.length} selected)</h3>
             {approvedDevices.length === 0 ? (
-              <p className="text-sm text-gray-400">No approved and active devices.</p>
-            ) : mode === 'random' ? (
+              <p className="text-sm text-gray-400">No approved PCs. Approve PCs in Laboratory first.</p>
+            ) : (
               <div className="max-h-64 overflow-auto space-y-1">
                 {approvedDevices.map((d) => (
                   <label key={d.device_id} className="flex items-center gap-2 text-sm">
@@ -358,46 +315,14 @@ export default function Seating() {
                       checked={selectedDevices.includes(d.device_id)}
                       onChange={() => toggleDevice(d.device_id)}
                     />
-                    <span>{d.device_label || d.hostname || d.device_id.slice(0, 12)} · {d.ip_address || '—'} {d.online ? '(Online)' : '(Offline)'}</span>
+                    <span><b>{d.system_number || 'No system no.'}</b>{d.lab_row ? ` · Row ${d.lab_row} Seat ${d.lab_seat || '-'}` : ''} · {d.device_label || d.hostname || ''} {d.online ? '(Online)' : '(Offline)'}</span>
                   </label>
                 ))}
               </div>
-            ) : (
-              <p className="text-sm text-gray-500">Devices are assigned per student below.</p>
             )}
           </div>
         </div>
 
-        {mode === 'normal' && selectedStudents.length > 0 && (
-          <div className="border-t border-gray-100 pt-3 p-1">
-            <h3 className="font-medium text-gray-800 mb-2">Manual Device Assignment</h3>
-            <div className="space-y-2">
-              {selectedStudents.map((sid) => {
-                const student = students.find((s) => s.id === sid);
-                const usedDevices = new Set(selectedStudents.filter((x) => x !== sid).map((x) => assignments[x]).filter(Boolean));
-                return (
-                  <div key={sid} className="flex items-center gap-3">
-                    <span className="text-sm w-48 truncate">{student?.surname} {student?.first_name}</span>
-                    <select
-                      className="input"
-                      value={assignments[sid] || ''}
-                      onChange={(e) => setAssignments((prev) => ({ ...prev, [sid]: e.target.value }))}
-                    >
-                      <option value="">Select device</option>
-                      {approvedDevices
-                        .filter((d) => !usedDevices.has(d.device_id) || assignments[sid] === d.device_id)
-                        .map((d) => (
-                          <option key={d.device_id} value={d.device_id}>
-                            {d.device_label || d.hostname || d.device_id.slice(0, 12)} · {d.ip_address || '—'}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
 
         <div className="flex gap-2">
           <button className="btn-primary" onClick={createPlan} disabled={creating}>
@@ -412,22 +337,18 @@ export default function Seating() {
             <div>
               <h3 className="font-semibold text-gray-900">Seating Plan #{activePlan.id}</h3>
               <p className="text-sm text-gray-500">
-                Exam {activePlan.exam_id} · Mode {activePlan.mode} · Status {activePlan.status}
+                Exam {activePlan.exam_id} · {activePlan.mode === 'random' ? 'Toast (random)' : 'Normal (roll order)'} · Status {activePlan.status}
                 {activePlan.locked_at ? ` · Locked ${activePlan.locked_at}` : ''}
               </p>
             </div>
             <div className="flex gap-2">
               {activePlan.status === 'draft' && (<>
-                <button className="btn-secondary btn-sm" onClick={regeneratePlan}>Regenerate (random)</button>
+                <button className="btn-secondary btn-sm" onClick={regeneratePlan}>Regenerate</button>
                 <button className="btn-primary btn-sm" onClick={lockPlan} disabled={locking}>
                   {locking ? 'Locking…' : 'Lock Seating'}
                 </button>
               </>)}
-              {activePlan.status === 'locked' && (
-                <button className="btn-primary btn-sm" onClick={startKiosk} disabled={starting}>
-                  {starting ? 'Starting…' : 'Open Kiosks Now'}
-                </button>
-              )}
+              <button className="btn-secondary btn-sm" onClick={downloadPdf}>Faculty Seating PDF</button>
             </div>
           </div>
 
@@ -438,7 +359,7 @@ export default function Seating() {
                   <th>Seat</th>
                   <th>Student</th>
                   <th>Admission</th>
-                  <th>Device</th>
+                  <th>Assigned System</th>
                   {activePlan.status === 'locked' && <th>Reassign to</th>}
                 </tr>
               </thead>
@@ -448,7 +369,7 @@ export default function Seating() {
                     <td>{a.seat_position}</td>
                     <td>{a.surname} {a.first_name}</td>
                     <td className="font-mono text-xs">{a.admission_number}</td>
-                    <td className="font-mono text-xs">{a.device_id}</td>
+                    <td className="font-semibold">{a.system_number || a.hostname || a.device_id.slice(0, 12)}{a.lab_row ? ` (Row ${a.lab_row}, Seat ${a.lab_seat || '-'})` : ''}</td>
                     {activePlan.status === 'locked' && (
                       <td>
                         <select className="input !py-1 text-xs" value="" onChange={(e) => reassignSeat(a.student_id, e.target.value)}>
@@ -498,7 +419,7 @@ export default function Seating() {
               {plans.map((p) => (
                 <tr key={p.id}>
                   <td>#{p.id}</td>
-                  <td><span className="badge-neutral">{p.mode === 'random' ? 'Random' : 'Normal'}</span></td>
+                  <td><span className="badge-neutral">{p.mode === 'random' ? 'Toast' : 'Normal'}</span></td>
                   <td>
                     <span className={p.status === 'locked' ? 'badge-success' : 'badge-warning'}>
                       <span className={p.status === 'locked' ? 'status-dot-green' : 'status-dot-amber'} aria-hidden="true" />

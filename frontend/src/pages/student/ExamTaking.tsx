@@ -456,9 +456,9 @@ export default function ExamTaking() {
     return (
       <div className="min-h-screen flex items-center justify-center px-4 bg-gray-50">
         <div className="card p-8 max-w-md w-full text-center animate-fade-in">
-          <h1 className="text-xl font-bold text-gray-900">Exam Submitted</h1>
+          <h1 className="text-xl font-bold text-gray-900">Successfully Completed</h1>
           <p className="text-gray-500 text-sm mt-2">{session?.examTitle}</p>
-          <p className="text-gray-600 text-sm mt-4">Your answers have been recorded. Results will be available after publication by your administrator.</p>
+          <p className="text-gray-600 text-sm mt-4">Your answers have been recorded successfully. Results will be available after publication by your administrator.</p>
           <button className="btn-primary w-full mt-6" onClick={() => navigate('/student/dashboard')}>Back to Dashboard</button>
         </div>
       </div>
@@ -476,7 +476,7 @@ export default function ExamTaking() {
               <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12" /></svg>
             )}
           </div>
-          <h1 className="text-xl font-bold text-gray-900">{result.passed ? 'Well done!' : 'Exam Submitted'}</h1>
+          <h1 className="text-xl font-bold text-gray-900">Successfully Completed</h1>
           <p className="text-gray-500 text-sm mt-1">{session?.examTitle}</p>
 
           <div className="text-4xl font-extrabold text-gray-900 mt-5">{result.percentage}%</div>

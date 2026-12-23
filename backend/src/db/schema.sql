@@ -128,6 +128,8 @@ CREATE TABLE IF NOT EXISTS exams (
                       CHECK (results_visibility IN ('immediate','manual')),
   results_published   INTEGER NOT NULL DEFAULT 0,
   results_published_at TEXT,
+  flow_state          TEXT NOT NULL DEFAULT 'draft'
+                      CHECK (flow_state IN ('draft','seating_published','kiosk_lobby','live','ended')),
   created_at          TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -327,6 +329,9 @@ CREATE TABLE IF NOT EXISTS kiosk_devices (
   app_version       TEXT,
   os_info           TEXT,
   device_token      TEXT,                        -- stored hashed token for heartbeat auth
+  system_number     TEXT,                        -- permanent lab number, e.g. PC-001
+  lab_row           INTEGER,                     -- physical row in lab layout
+  lab_seat          INTEGER,                     -- physical seat within row
   is_active         INTEGER NOT NULL DEFAULT 1,  -- admin activation
   approved          INTEGER NOT NULL DEFAULT 0,  -- admin approval required for exam eligibility
   registration_status TEXT NOT NULL DEFAULT 'pending'
@@ -339,6 +344,7 @@ CREATE TABLE IF NOT EXISTS kiosk_devices (
 
 CREATE INDEX IF NOT EXISTS idx_kiosk_devices_device_id ON kiosk_devices(device_id);
 CREATE INDEX IF NOT EXISTS idx_kiosk_devices_active ON kiosk_devices(is_active);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_kiosk_devices_system_number ON kiosk_devices(system_number) WHERE system_number IS NOT NULL;
 
 -- ---------------------------------------------------------
 -- Kiosk Releases (approved Electron installers) (Milestone 15)

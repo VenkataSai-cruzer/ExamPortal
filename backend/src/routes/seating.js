@@ -4,6 +4,12 @@ const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { requireExamAccess, subjectFilter } = require('../utils/facultyScope');
+const { physicalOrder } = require('../utils/kioskLaunch');
+const PDFDocument = require('pdfkit');
+// PDF spec names: Normal = roll-number order by physical PC order;
+// Toast = random allocation. Stored mode stays 'random' for Toast (DB check).
+const normalizeMode = (m) => (m === 'toast' ? 'random' : m);
+const modeLabel = (m) => (m === 'random' ? 'Toast (random)' : 'Normal (roll-number order)');
 function planAllowed(req,res,plan){const e=db.prepare('SELECT * FROM exams WHERE id=?').get(plan.exam_id);if(!e){res.status(404).json({error:'Exam not found.'});return false;}return requireExamAccess(req,res,e);}
 
 const router = express.Router();
@@ -20,9 +26,10 @@ function shuffle(arr) {
 
 // Create a draft seating plan
 router.post('/plans', (req, res) => {
-  const { exam_id, mode, student_ids, device_ids, assignments } = req.body || {};
+  const { exam_id, student_ids, device_ids, assignments } = req.body || {};
+  const mode = normalizeMode(req.body?.mode);
   if (!exam_id || !mode || !['normal','random'].includes(mode)) {
-    return res.status(400).json({ error: 'exam_id and mode (normal|random) are required.' });
+    return res.status(400).json({ error: 'exam_id and mode (normal|toast) are required.' });
   }
   const students = Array.isArray(student_ids) ? student_ids.map(Number) : [];
   const devices = Array.isArray(device_ids) ? device_ids.map(String) : [];
@@ -67,9 +74,19 @@ router.post('/plans', (req, res) => {
 
   // Build assignment map
   let pairs = []; // {studentId, deviceId}
-  if (mode === 'normal') {
-    if (!Array.isArray(assignments) || assignments.length !== students.length) {
-      return res.status(400).json({ error: 'Normal mode requires assignments array.' });
+  if (mode === 'normal' && (!Array.isArray(assignments) || assignments.length === 0)) {
+    // Normal: students in roll-number order -> PCs in saved physical
+    // lab order (row/seat/system number). No manual per-student picking.
+    const orderedStudents = students
+      .map((sid) => db.prepare('SELECT id, admission_number FROM students WHERE id = ?').get(sid))
+      .sort((a, b) => String(a.admission_number).localeCompare(String(b.admission_number), undefined, { numeric: true }));
+    const orderedDevices = devices
+      .map((did) => db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(did))
+      .sort(physicalOrder);
+    orderedStudents.forEach((st, i) => pairs.push({ studentId: st.id, deviceId: orderedDevices[i].device_id }));
+  } else if (mode === 'normal') {
+    if (assignments.length !== students.length) {
+      return res.status(400).json({ error: 'Normal mode assignments must cover every student.' });
     }
     const seenS = new Set(), seenD = new Set();
     for (const a of assignments) {
@@ -89,11 +106,14 @@ router.post('/plans', (req, res) => {
       if (!seenS.has(sid)) return res.status(400).json({ error: 'All students must be assigned in normal mode.' });
     }
   } else {
-    // shuffle the complete eligible device list, then take first N
-    const randDevices = shuffle([...devices]).slice(0, students.length);
-    students.forEach((sid, idx) => {
-      pairs.push({ studentId: sid, deviceId: randDevices[idx] });
+    // Toast: randomly allocate students across the selected PCs.
+    const orderedDevices = devices
+      .map((did) => db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(did))
+      .sort(physicalOrder).slice(0, students.length);
+    shuffle([...students]).forEach((sid, idx) => {
+      pairs.push({ studentId: sid, deviceId: orderedDevices[idx].device_id });
     });
+    pairs.sort((a, b) => orderedDevices.findIndex((d) => d.device_id === a.deviceId) - orderedDevices.findIndex((d) => d.device_id === b.deviceId));
   }
 
   const tx = db.transaction(() => {
@@ -105,7 +125,7 @@ router.post('/plans', (req, res) => {
   });
   const planId = tx();
   logActivity('admin', 'SEATING_PLAN_CREATED', `exam=${exam_id} mode=${mode} plan=${planId}`, req.ip);
-  res.status(201).json({ planId });
+  res.status(201).json({ planId, mode, mode_label: modeLabel(mode) });
 });
 
 router.get('/plans', (req, res) => {
@@ -128,13 +148,15 @@ router.get('/plans/:id', (req, res) => {
   if (!plan) return res.status(404).json({ error: 'Plan not found.' });
   if (!planAllowed(req, res, plan)) return;
   const assignments = db.prepare(`
-    SELECT sa.*, s.admission_number, s.surname, s.first_name, s.class_id
+    SELECT sa.*, s.admission_number, s.surname, s.first_name, s.class_id,
+           kd.system_number, kd.hostname, kd.device_label, kd.lab_row, kd.lab_seat
     FROM seating_assignments sa
     JOIN students s ON s.id = sa.student_id
+    LEFT JOIN kiosk_devices kd ON kd.device_id = sa.device_id
     WHERE sa.plan_id = ?
-    ORDER BY sa.seat_position
+    ORDER BY COALESCE(kd.lab_row,9999), COALESCE(kd.lab_seat,9999), kd.system_number, sa.seat_position
   `).all(req.params.id);
-  res.json({ plan, assignments });
+  res.json({ plan: { ...plan, mode_label: modeLabel(plan.mode) }, assignments });
 });
 
 // Regenerate a draft plan
@@ -168,11 +190,15 @@ router.post('/plans/:id/regenerate', (req, res) => {
     const dev = db.prepare('SELECT is_active, approved FROM kiosk_devices WHERE device_id = ?').get(did);
     if (!dev || !dev.is_active || !dev.approved) return res.status(400).json({ error: `Device ${did} not approved or inactive.` });
   }
-  const randDevices = shuffle([...devices]).slice(0, students.length);
+  const orderedDevices = devices.map((did) => db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(did)).sort(physicalOrder).slice(0, students.length);
+  const orderedStudents = plan.mode === 'normal'
+    ? students.map((sid) => db.prepare('SELECT id, admission_number FROM students WHERE id = ?').get(sid))
+        .sort((a, b) => String(a.admission_number).localeCompare(String(b.admission_number), undefined, { numeric: true })).map((x) => x.id)
+    : shuffle([...students]);
   const tx = db.transaction(() => {
     db.prepare('DELETE FROM seating_assignments WHERE plan_id = ?').run(plan.id);
     const ins = db.prepare(`INSERT INTO seating_assignments (plan_id, student_id, device_id, seat_position) VALUES (?,?,?,?)`);
-    students.forEach((sid, i) => ins.run(plan.id, sid, randDevices[i], i + 1));
+    orderedStudents.forEach((sid, i) => ins.run(plan.id, sid, orderedDevices[i].device_id, i + 1));
   });
   tx();
   logActivity('admin', 'SEATING_PLAN_REGENERATED', `plan=${plan.id}`, req.ip);
@@ -252,6 +278,45 @@ router.post('/resume', (req, res) => {
   if (!planAllowed(req, res, plan)) return;
   if (plan.status !== 'active') return res.status(409).json({ error: 'Plan is not in active state.' });
   res.json({ resumed: true, planId });
+});
+
+
+// Faculty seating allocation PDF (especially Toast): announce each
+// student's assigned system number. Reflects the saved plan exactly.
+router.get('/plans/:id/pdf', (req, res) => {
+  const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(req.params.id);
+  if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+  if (!planAllowed(req, res, plan)) return;
+  const exam = db.prepare(`SELECT e.*, s.name as subject_name, c.name as class_name FROM exams e
+    LEFT JOIN subjects s ON s.id=e.subject_id LEFT JOIN classes c ON c.id=e.class_id WHERE e.id=?`).get(plan.exam_id);
+  const rows = db.prepare(`
+    SELECT sa.seat_position, s.admission_number, s.surname, s.first_name, s.other_name,
+           kd.system_number, kd.hostname, kd.lab_row, kd.lab_seat
+    FROM seating_assignments sa JOIN students s ON s.id=sa.student_id
+    LEFT JOIN kiosk_devices kd ON kd.device_id=sa.device_id
+    WHERE sa.plan_id=? ORDER BY s.admission_number`).all(plan.id);
+  const doc = new PDFDocument({ margin: 40, size: 'A4' });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="seating-${exam.title.replace(/[^a-z0-9]/gi,'_')}.pdf"`);
+  doc.pipe(res);
+  doc.fontSize(16).text('PROCTIFY - Examination Seating Allocation', { align: 'center' });
+  doc.fontSize(10).fillColor('#555').text(
+    `${exam.title} | ${exam.subject_name || ''} | ${exam.class_name || ''} | ${exam.scheduled_date} ${exam.scheduled_time} | ${modeLabel(plan.mode)} | ${rows.length} students`,
+    { align: 'center' });
+  doc.moveDown(1.2).fillColor('#000').fontSize(10);
+  const cols = [110, 220, 110, 80]; const heads = ['Roll Number', 'Student Name', 'Assigned System', 'Row / Seat'];
+  let y = doc.y;
+  heads.forEach((h, i) => doc.text(h, 40 + cols.slice(0, i).reduce((a, b) => a + b, 0), y, { width: cols[i] }));
+  y += 18; doc.moveTo(40, y - 4).lineTo(40 + cols.reduce((a, b) => a + b, 0), y - 4).stroke();
+  for (const r of rows) {
+    if (y > 760) { doc.addPage(); y = 40; }
+    const vals = [r.admission_number, `${r.surname} ${r.first_name}${r.other_name ? ' ' + r.other_name : ''}`,
+      r.system_number || r.hostname || '-', r.lab_row ? `Row ${r.lab_row}, Seat ${r.lab_seat || '-'}` : '-'];
+    vals.forEach((v, i) => doc.text(String(v), 40 + cols.slice(0, i).reduce((a, b) => a + b, 0), y, { width: cols[i] }));
+    y += 17;
+  }
+  doc.end();
+  logActivity('admin', 'SEATING_PDF_EXPORTED', `plan=${plan.id} exam=${plan.exam_id}`, req.ip);
 });
 
 module.exports = router;

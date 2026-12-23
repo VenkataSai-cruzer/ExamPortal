@@ -8,6 +8,23 @@ const { logActivity } = require('./activityLog');
 //  - teacher pressing Publish (auto-launch on all systems), and
 //  - the manual Kiosks -> Start action with a chosen seating plan.
 
+// Physical lab order: row, then seat, then permanent system number.
+// Discovery/hostname order must never decide Normal seating.
+function physicalOrder(a, b) {
+  const row = (a.lab_row ?? 9999) - (b.lab_row ?? 9999);
+  if (row) return row;
+  const seat = (a.lab_seat ?? 9999) - (b.lab_seat ?? 9999);
+  if (seat) return seat;
+  return String(a.system_number || a.hostname || a.device_id)
+    .localeCompare(String(b.system_number || b.hostname || b.device_id), undefined, { numeric: true });
+}
+function nextSystemNumber() {
+  const rows = db.prepare("SELECT system_number FROM kiosk_devices WHERE system_number LIKE 'PC-%'").all();
+  let max = 0;
+  for (const r of rows) { const n = parseInt(String(r.system_number).slice(3), 10); if (n > max) max = n; }
+  return `PC-${String(max + 1).padStart(3, '0')}`;
+}
+
 function isOnline(dev) {
   return dev && dev.last_heartbeat &&
     (Date.now() - new Date(dev.last_heartbeat + 'Z').getTime()) < 45000;
@@ -107,13 +124,13 @@ function autoLaunchKiosks({ exam, io, serverUrl, actorId, ip }) {
         reason: !students.length ? 'No students in the exam class yet.' : 'No approved, online student PCs yet.',
       };
     }
-    devices.sort((a,b)=>String(a.hostname||a.device_id).localeCompare(String(b.hostname||b.device_id)));
+    devices.sort(physicalOrder);
     const pairs = students.slice(0, devices.length);
     var unseatedStudents = students.slice(devices.length);
     plan = db.transaction(() => {
       const planRes = db.prepare(
         `INSERT INTO seating_plans (exam_id, mode, status, generated_by, locked_by, locked_at)
-         VALUES (?, 'random', 'locked', ?, ?, datetime('now'))`
+         VALUES (?, 'normal', 'locked', ?, ?, datetime('now'))`
       ).run(exam.id, actorId, actorId);
       const insert = db.prepare(
         'INSERT INTO seating_assignments (plan_id, student_id, device_id, seat_position) VALUES (?,?,?,?)'
@@ -139,4 +156,4 @@ function autoLaunchKiosks({ exam, io, serverUrl, actorId, ip }) {
   };
 }
 
-module.exports = { startKiosksForPlan, autoLaunchKiosks, isOnline };
+module.exports = { startKiosksForPlan, autoLaunchKiosks, isOnline, physicalOrder, nextSystemNumber };

@@ -127,13 +127,20 @@ router.post('/', (req, res) => {
   } = req.body;
 
   if (subject_id && !requireSubjectAccess(req, res, subject_id)) return;
-  if (!title || !subject_id || !scheduled_date || !scheduled_time || !duration_minutes || !num_questions) {
-    return res.status(400).json({ error: 'title, subject_id, scheduled_date, scheduled_time, duration_minutes and num_questions are required.' });
+  // Date/time of conduct are not teacher inputs: default to today/now here and
+  // stamp the real conduct date/time when Start Exam is pressed.
+  const now = new Date();
+  const conductDate = scheduled_date || now.toISOString().slice(0, 10);
+  const conductTime = scheduled_time || now.toTimeString().slice(0, 5);
+  const duration = duration_minutes || 60;
+  const numQuestions = num_questions || (Array.isArray(question_ids) && question_ids.length) || 20;
+  if (!title || !subject_id) {
+    return res.status(400).json({ error: 'title and subject_id are required.' });
   }
-  if (!Number.isInteger(Number(duration_minutes)) || Number(duration_minutes) < 1) {
+  if (!Number.isInteger(Number(duration)) || Number(duration_minutes) < 1) {
     return res.status(400).json({ error: 'duration_minutes must be a positive integer.' });
   }
-  if (!Number.isInteger(Number(num_questions)) || Number(num_questions) < 1) {
+  if (!Number.isInteger(Number(numQuestions)) || Number(num_questions) < 1) {
     return res.status(400).json({ error: 'num_questions must be a positive integer.' });
   }
   if (pass_mark_percent !== undefined && pass_mark_percent !== null) {
@@ -173,11 +180,11 @@ router.post('/', (req, res) => {
         subject_id,
         class_id || null,
         session_id || null,
-        scheduled_date,
-        scheduled_time,
-        duration_minutes,
-        num_questions,
-        pass_mark_percent ?? 50,
+        conductDate,
+        conductTime,
+        duration,
+        numQuestions,
+        pass_mark_percent ?? 40,
         shuffle_questions === false ? 0 : 1,
         shuffle_options === false ? 0 : 1,
         sanitizeText(instructions) || null,
@@ -583,7 +590,7 @@ router.post('/:id/start-exam', (req, res) => {
   if (exam.flow_state === 'live') return res.json({ message: 'Exam already started.', flow_state: 'live' });
   if (exam.flow_state !== 'kiosk_lobby') return res.status(409).json({ error: 'Start Kiosk first so students are in the lobby, then Start Exam.' });
   db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now'), flow_state = 'live' WHERE id = ?`).run(exam.id);
+    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now'), scheduled_date = date('now','localtime'), scheduled_time = strftime('%H:%M','now','localtime'), flow_state = 'live' WHERE id = ?`).run(exam.id);
     ensureSnapshot(exam.id);
   })();
   try { const io = req.app.get('io'); if (io) io.to('students').emit('exam:released', { examId: exam.id, title: exam.title }); } catch (e) {}

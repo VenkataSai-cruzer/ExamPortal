@@ -71,52 +71,40 @@ after(async () => {
   try { fs.rmSync(DATA_DIR, { recursive: true, force: true }); } catch (e) {}
 });
 
-test('seating plan rejects student from a different class than the exam', async () => {
-  let status;
-  try {
-    await axios.post(`${BASE}/api/admin/seating/plans`, {
-      exam_id: examId, mode: 'normal', student_ids: [otherClassStudentId], device_ids: [deviceId],
-      assignments: [{ studentId: otherClassStudentId, deviceId }],
-    }, { headers: adminHeaders });
-    status = 200;
-  } catch (e) { status = e.response.status; }
-  assert.strictEqual(status, 400);
+test('manual student/system selection is rejected', async () => {
+  const res = await axios.post(`${BASE}/api/admin/seating/plans`, {
+    exam_id: examId, mode: 'normal', student_ids: [otherClassStudentId], device_ids: [deviceId],
+    assignments: [{ studentId: otherClassStudentId, deviceId }],
+  }, { headers: adminHeaders, validateStatus: () => true });
+  assert.strictEqual(res.status, 400);
 });
 
-test('seating plan accepts student from the exam class', async () => {
+test('automatic seating seats only the exam class', async () => {
   const res = await axios.post(`${BASE}/api/admin/seating/plans`, {
-    exam_id: examId, mode: 'normal', student_ids: [sameClassStudentId], device_ids: [deviceId],
-    assignments: [{ studentId: sameClassStudentId, deviceId }],
+    exam_id: examId, mode: 'normal',
   }, { headers: adminHeaders });
   assert.strictEqual(res.status, 201);
-  assert.ok(res.data.planId);
+  const detail = await axios.get(`${BASE}/api/admin/seating/plans/${res.data.planId}`, { headers: adminHeaders });
+  assert.deepStrictEqual(detail.data.assignments.map((a) => a.student_id), [sameClassStudentId]);
 });
 
-test('regeneration rejects mismatched-class students', async () => {
-  // create a draft plan with same-class student first
+test('regeneration is automatic and rejects manual lists', async () => {
   const res = await axios.post(`${BASE}/api/admin/seating/plans`, {
-    exam_id: examId, mode: 'normal', student_ids: [sameClassStudentId], device_ids: [deviceId],
-    assignments: [{ studentId: sameClassStudentId, deviceId }],
+    exam_id: examId, mode: 'normal',
   }, { headers: adminHeaders });
   const planId = res.data.planId;
-  let status;
-  try {
-    await axios.post(`${BASE}/api/admin/seating/plans/${planId}/regenerate`, {
-      student_ids: [otherClassStudentId], device_ids: [deviceId],
-    }, { headers: adminHeaders });
-    status = 200;
-  } catch (e) { status = e.response.status; }
-  assert.strictEqual(status, 400);
+  const manual = await axios.post(`${BASE}/api/admin/seating/plans/${planId}/regenerate`, {
+    student_ids: [otherClassStudentId], device_ids: [deviceId],
+  }, { headers: adminHeaders, validateStatus: () => true });
+  assert.strictEqual(manual.status, 400);
+  const regen = await axios.post(`${BASE}/api/admin/seating/plans/${planId}/regenerate`, {}, { headers: adminHeaders });
+  assert.strictEqual(regen.status, 200);
 });
 
-test('lock rejects plan with mismatched-class student (defense in depth)', async () => {
-  // Manually insert a mismatched assignment by creating plan for same-class then swapping via DB not possible via API;
-  // Instead verify lock on a valid plan succeeds.
+test('lock succeeds for automatic exam-class seating', async () => {
   const res = await axios.post(`${BASE}/api/admin/seating/plans`, {
-    exam_id: examId, mode: 'normal', student_ids: [sameClassStudentId], device_ids: [deviceId],
-    assignments: [{ studentId: sameClassStudentId, deviceId }],
+    exam_id: examId, mode: 'normal',
   }, { headers: adminHeaders });
-  const planId = res.data.planId;
-  const lock = await axios.post(`${BASE}/api/admin/seating/plans/${planId}/lock`, {}, { headers: adminHeaders });
+  const lock = await axios.post(`${BASE}/api/admin/seating/plans/${res.data.planId}/lock`, {}, { headers: adminHeaders });
   assert.strictEqual(lock.status, 200);
 });

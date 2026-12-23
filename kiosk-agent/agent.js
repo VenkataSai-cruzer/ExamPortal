@@ -229,8 +229,13 @@ function stopKioskProcess() {
   exec('taskkill /IM "CBT Student Kiosk.exe" /F', () => {});
 }
 
-function resolveKioskLaunch() {
-  if (fs.existsSync(KIOSK_EXE)) return { cmd: KIOSK_EXE, prefixArgs: [], label: KIOSK_EXE };
+function resolveKioskLaunch(skipExe) {
+  if (!skipExe && fs.existsSync(KIOSK_EXE)) return { cmd: KIOSK_EXE, prefixArgs: [], label: KIOSK_EXE };
+  if (!skipExe && KIOSK_EXE !== DEFAULT_KIOSK_EXE) {
+    // Stale config (e.g. old E:\Exam Portal\... path deleted): do not fail
+    // with ENOENT — fall back to the dev Electron kiosk and say so clearly.
+    log(`Configured kiosk exe not found: ${KIOSK_EXE} — falling back to dev Electron kiosk. Remove kioskExe from config.json or install Student Kiosk.`);
+  }
   const devDir = process.env.CBT_KIOSK_DEV_DIR || (cfg && cfg.kioskDevDir) || path.resolve(__dirname, '..', 'electron-student');
   const electronExe = path.join(devDir, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
   if (fs.existsSync(electronExe) && fs.existsSync(path.join(devDir, 'main.js'))) {
@@ -241,13 +246,13 @@ function resolveKioskLaunch() {
   }
   return null;
 }
-function launchKiosk(payload) {
+function launchKiosk(payload, isFallbackRetry) {
   const args = [];
   if (payload.assignmentToken) args.push('--assignment-token=' + payload.assignmentToken);
   const launchEnv = { ...process.env };
   if (payload.assignmentToken) launchEnv.CBT_ASSIGNMENT_TOKEN = payload.assignmentToken;
   const generation = ++launchGeneration;
-  const launch = resolveKioskLaunch();
+  const launch = resolveKioskLaunch(isFallbackRetry);
   if (!launch) {
     log(`Kiosk app not found at ${KIOSK_EXE} and no dev electron-student found. Install Student Kiosk, or run npm install in electron-student (dev), or set CBT_KIOSK_EXE/CBT_KIOSK_DEV_DIR.`);
     if (payload && payload.commandId) deviceAck(payload.commandId, 'failed');
@@ -255,11 +260,18 @@ function launchKiosk(payload) {
   }
   if (payload.serverUrl) launchEnv.CBT_SERVER_URL = payload.serverUrl;
   else if (serverUrl) launchEnv.CBT_SERVER_URL = serverUrl;
-  log(`Launching kiosk: ${launch.label}`);
+  if (process.env.CBT_KIOSK_WINDOWED === '1') launchEnv.CBT_KIOSK_WINDOWED = '1';
+  log(`Launching kiosk: ${launch.label}${launchEnv.CBT_KIOSK_WINDOWED === '1' ? ' (dev windowed, Alt+Tab to admin works)' : ''}`);
   kioskProcess = spawn(launch.cmd, [...launch.prefixArgs, ...args], { detached: true, stdio: 'ignore', env: launchEnv, shell: !!launch.shell });
   kioskProcess.on('error', (err) => {
     log('Failed to launch kiosk: ' + (err && err.message));
     kioskProcess = null;
+    // ENOENT on a stale configured exe: retry once with dev Electron.
+    if (!isFallbackRetry && err && err.code === 'ENOENT') {
+      log('Retrying kiosk launch with dev Electron fallback...');
+      launchKiosk(payload, true);
+      return;
+    }
     if (payload && payload.commandId) deviceAck(payload.commandId, 'failed');
   });
   kioskProcess.on('exit', (code) => {

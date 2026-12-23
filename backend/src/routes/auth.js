@@ -156,6 +156,11 @@ router.post('/student/login', studentLoginLimiter, async (req, res) => {
       return res.status(403).json({ error: 'Invalid or expired device assignment.' });
     }
     if (!['pending', 'active'].includes(session.status)) return res.status(403).json({ error: 'Device assignment is no longer valid.' });
+    const seat = db.prepare(`SELECT sa.id FROM seating_assignments sa
+      JOIN seating_plans sp ON sp.id = sa.plan_id AND sp.status = 'locked'
+      WHERE sp.exam_id = ? AND sa.student_id = ? AND sa.device_id = ? ORDER BY sp.id DESC LIMIT 1`)
+      .get(session.exam_id, student.id, session.device_id);
+    if (!seat) return res.status(403).json({ error: 'This system is no longer assigned to you. Please go to faculty for your new system.' });
     if (new Date(session.expires_at) < new Date()) {
       db.prepare(`UPDATE device_sessions SET status='expired' WHERE id = ?`).run(session.id);
       return res.status(403).json({ error: 'Device assignment has expired.' });

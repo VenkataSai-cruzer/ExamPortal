@@ -19,6 +19,8 @@ interface Device {
   lab_seat: number | null;
   last_heartbeat: string | null;
   online: boolean;
+  health_flagged?: boolean;
+  flag_reasons?: string[];
 }
 
 interface Release {
@@ -239,6 +241,8 @@ export default function Kiosks() {
                         ) : (
                           <span className="badge-warning"><span className="status-dot-amber" aria-hidden="true" />Pending</span>
                         )}
+                        {d.health_flagged && <span className="badge-warning" title={(d.flag_reasons || []).join('; ')}>Needs attention</span>}
+                        {(d.flag_reasons || []).map((reason) => <div key={reason} className="text-xs text-amber-700">{reason}</div>)}
                       </td>
                       <td className="font-semibold">{d.system_number || <span className="text-amber-600">Not assigned</span>}</td>
                       <td>{d.lab_row ? `Row ${d.lab_row}, Seat ${d.lab_seat || '-'}` : '-'}</td>

@@ -112,7 +112,7 @@ test('complete exam flow, one connected journey', async () => {
     { approved: true, is_active: true }, { headers: admin });
   await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: deviceHeaders });
   const plan = await axios.post(`${BASE}/api/admin/seating/plans`,
-    { exam_id: examId, mode: 'random', student_ids: [student.id], device_ids: [deviceId] },
+    { exam_id: examId, mode: 'random' },
     { headers: teacher });
   await axios.post(`${BASE}/api/admin/seating/plans/${plan.data.planId}/lock`, {}, { headers: teacher });
   const kioskStart = await axios.post(`${BASE}/api/admin/kiosks/start`,

@@ -591,13 +591,16 @@ router.post('/:id/start-exam', (req, res) => {
   res.json({ message: 'Exam started. Students can begin now.', flow_state: 'live' });
 });
 
-// End Exam: finalize answers, success state on kiosks, then close kiosks
-// back to waiting. Results/certificates remain available to faculty.
-router.post('/:id/end-exam', (req, res) => {
+// End Exam: finalize answers, auto-generate certificates for eligible
+// (submitted + passed, non-practice) attempts, success state on kiosks,
+// then close kiosks back to waiting. Idempotent: ending an already-ended
+// exam re-runs certificate generation, which skips already-issued certs
+// and fills any missing ones (e.g. exams ended before auto-generation).
+router.post('/:id/end-exam', async (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
-  if (exam.flow_state === 'ended') return res.json({ message: 'Exam already ended.', flow_state: 'ended' });
-  if (!['live', 'kiosk_lobby'].includes(exam.flow_state)) return res.status(409).json({ error: 'Exam is not running.' });
+  if (!['live', 'kiosk_lobby', 'ended'].includes(exam.flow_state)) return res.status(409).json({ error: 'Exam is not running.' });
+  const alreadyEnded = exam.flow_state === 'ended';
   const { finalizeAttempt } = require('../utils/finalizeAttempt');
   const attempts = db.prepare(`SELECT id FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).all(exam.id);
   let finalized = 0;
@@ -607,6 +610,15 @@ router.post('/:id/end-exam', (req, res) => {
     db.prepare(`UPDATE exams SET is_released = 0, flow_state = 'ended' WHERE id = ?`).run(exam.id);
     db.prepare(`UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now') WHERE exam_id = ? AND status IN ('pending','active')`).run(exam.id);
   })();
+  // Auto-certificates: never block ending the exam if issuance fails;
+  // faculty can use Certificates -> Generate Missing as the fallback.
+  let certificates = { generated: [], skipped: [], failed: [] };
+  try {
+    certificates = await require('./certificates').generateCertificatesForExam(exam.id, req.admin.id);
+  } catch (e) {
+    console.error('Auto certificate generation failed:', e);
+    certificates.failed.push({ student: null, reason: e.message });
+  }
   try {
     const io = req.app.get('io');
     io?.to('students').emit('exam:ended', { examId: exam.id, title: exam.title });
@@ -615,8 +627,19 @@ router.post('/:id/end-exam', (req, res) => {
       if (io) io.to(`device:${sess.device_id}`).emit('kiosk:stop', { commandId: cmd.lastInsertRowid, examId: exam.id });
     }
   } catch (e) { console.error('Kiosk close on end-exam failed:', e); }
-  logActivity('admin', 'EXAM_ENDED', `${exam.title} (ID ${exam.id}) finalized=${finalized}`, req.ip);
-  res.json({ message: 'Exam ended. Kiosks closed; results and certificates are ready.', flow_state: 'ended', finalizedCount: finalized });
+  logActivity('admin', 'EXAM_ENDED', `${exam.title} (ID ${exam.id}) finalized=${finalized} certificates=${certificates.generated.length}`, req.ip);
+  const certNote = exam.is_practice
+    ? 'Practice exam — no certificates.'
+    : `Certificates: ${certificates.generated.length} generated, ${certificates.skipped.length} already issued.`;
+  res.json({
+    message: `${alreadyEnded ? 'Exam already ended.' : 'Exam ended. Kiosks closed;'} Results are ready. ${certNote}`,
+    flow_state: 'ended', finalizedCount: finalized,
+    certificates: {
+      generated: certificates.generated.length,
+      skipped: certificates.skipped.length,
+      failed: certificates.failed,
+    },
+  });
 });
 
 // Publish results for an exam (makes scores visible to students when manual mode)

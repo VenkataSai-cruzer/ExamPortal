@@ -21,6 +21,7 @@ interface CertRow {
   percentage: number;
   passed: number;
   issued_at: string;
+  qr_payload: string | null;
   revoked_at: string | null;
   revoke_reason: string | null;
 }
@@ -131,7 +132,7 @@ export default function Certificates() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Certificates</h1>
-          <p className="page-subtitle">Generate, download, revoke, and reissue student certificates.</p>
+          <p className="page-subtitle">Certificates are generated automatically when an exam ends (passed students). Download, verify by QR, revoke, or reissue here.</p>
         </div>
         <div className="flex gap-2 items-center">
           <select className="input max-w-xs" value={examId} onChange={(e) => setExamId(e.target.value)}>
@@ -145,8 +146,8 @@ export default function Certificates() {
           <input type="checkbox" checked={regenerate} onChange={(e) => setRegenerate(e.target.checked)} className="rounded border-gray-300" />
           Regenerate existing
         </label>
-        <button className="btn-primary btn-sm" onClick={handleGenerate} disabled={generating || !examId}>
-          {generating ? 'Generating…' : 'Generate Certificates'}
+        <button className="btn-secondary btn-sm" onClick={handleGenerate} disabled={generating || !examId}>
+          {generating ? 'Generating…' : regenerate ? 'Regenerate Certificates' : 'Generate Missing'}
         </button>
         <button className="btn-secondary btn-sm" onClick={downloadAll} disabled={!examId || certs.filter((c) => c.status === 'issued').length === 0}>
           Download All (ZIP)
@@ -170,7 +171,7 @@ export default function Certificates() {
               {loading ? (
                 <tr><td colSpan={7} className="py-10 text-center text-gray-400">Loading…</td></tr>
               ) : certs.length === 0 ? (
-                <tr><td colSpan={7} className="py-10 text-center text-gray-400">No certificates for this exam yet.</td></tr>
+                <tr><td colSpan={7} className="py-10 text-center text-gray-400">No certificates for this exam yet. They are generated automatically on End Exam for passed students (practice exams excluded).</td></tr>
               ) : (
                 certs.map((c) => (
                   <tr key={c.id}>
@@ -188,6 +189,9 @@ export default function Certificates() {
                       <div className="flex justify-end gap-1">
                         {c.status === 'issued' && (
                           <button className="btn-ghost btn-sm" onClick={() => downloadOne(c)}>Download</button>
+                        )}
+                        {c.status === 'issued' && c.qr_payload && (
+                          <button className="btn-ghost btn-sm" onClick={() => window.open(c.qr_payload as string, '_blank')}>Verify</button>
                         )}
                         <button className="btn-ghost btn-sm" onClick={() => handleReissue(c)}>Reissue</button>
                         {c.status === 'issued' && (

@@ -1,0 +1,41 @@
+import { Link } from 'react-router-dom';
+import { SUPPORT_EMAIL } from '../lib/site';
+
+export const FAQS: Array<[string, string]> = [
+  ['Is Proctify an online exam system?',
+    'No — and that is deliberate. Faculty prepare exams online in the Faculty Portal, but students never write exams online. There is no student login on the internet, no exam link to share, and no way to sit a Proctify exam from home. Every exam runs offline, in the lab, on locked student PCs.'],
+  ['What exactly needs the internet, and when?',
+    'Only two short sync moments, and only the lab teacher PC needs a connection for them: pulling the published exam package before the exam, and sending the results package back afterwards. Preparation happens in the Faculty Portal wherever faculty have internet. The exam itself — seating, kiosk lobby, questions, autosave, monitoring, submission — runs entirely on the lab network with zero internet.'],
+  ['What happens if the internet drops on exam day?',
+    'Nothing changes for students. Once the lab has pulled the package, the exam is fully local. If the connection is down after the exam, results stay safely on the lab teacher PC and sync back to the Faculty Portal when connectivity returns. Faculty can also export results PDF/Excel locally at any time.'],
+  ['How does automatic seating work — Normal vs Toast?',
+    'Normal seating assigns students in roll-number order across the lab PCs in physical order: predictable and easy to verify at the door. Toast seating shuffles the assignment so neighbours are separated, and gives faculty a seating PDF to check who should be sitting where. Either way seating is generated automatically from your class list and lab layout — no spreadsheet juggling.'],
+  ['What does the readiness check actually verify?',
+    'Before kiosks open, Proctify checks the things that usually break exam morning: the published package is complete and current, every assigned PC is online and approved, seating covers every student, the question count matches the exam, and spare PCs are available. Problems are listed plainly so faculty fix them before students sit down — not during the exam.'],
+  ['Where is data stored?',
+    'Preparation data (classes, question banks, exam drafts, published packages and returned results) lives in the Faculty Portal under faculty accounts. Live exam data (answers, flags, timings) is created and stored on the lab teacher PC during the exam, then sent back as a results package. Student PCs hold no answer key and keep no exam data after the kiosk closes. See the Privacy Policy and Data Retention pages for the full picture.'],
+  ['Can students access the Faculty Portal or the questions early?',
+    'No. The Faculty Portal is faculty-only, with individual accounts and subject-level access, so a teacher sees only their own subjects, questions and results. Questions travel to the lab inside the published package and are served one at a time during the exam; scoring happens on the lab teacher PC and the answer key never reaches a student device.'],
+  ['What do we need to install in the lab?',
+    'Two installers, once: Proctify Teacher on the teacher PC and Student Kiosk on each lab PC. Faculty never install databases, containers or detection components by hand. After the one-time lab layout setup, exam day is: pull the package, check readiness, start kiosks, start the exam.'],
+  ['Does Proctify cost anything?',
+    'Proctify is free for colleges. Downloads and updates are provided free for educational use. If your college needs help with a first lab rollout, contact support.'],
+];
+
+export default function Faq({ limit }: { limit?: number }) {
+  const items = limit ? FAQS.slice(0, limit) : FAQS;
+  return (
+    <div className="faq-list">
+      {items.map(([q, a]) => (
+        <details className="faq-item" key={q}>
+          <summary>{q}</summary>
+          <p className="muted">{a}</p>
+        </details>
+      ))}
+      {limit ? (
+        <p className="muted">More questions? <Link to="/support">Read the full FAQ</Link> or
+          email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
+      ) : null}
+    </div>
+  );
+}

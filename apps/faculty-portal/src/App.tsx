@@ -1,0 +1,1295 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
+import ImportPanel from './components/ImportPanel';
+import type { ImportKind, PreviewRow } from './lib/imports';
+import {
+  buildExamPackage, downloadJson, isValidPackageKey, packageFilename, verifyPackage,
+} from './lib/packageCrypto';
+import {
+  deleteRemote, fetchRemote, isEmptyData, loadLocal, pushAllRemote,
+  saveLocal, seedDemoData, upsertRemote, type TableName,
+} from './lib/store';
+import {
+  profileFromUser, signInWithGmail, signOut, supabase, supabaseConfigured, upsertProfile,
+} from './lib/supabase';
+import type {
+  ExamDraft, FacultyProfile, PackageRow, PortalData, QuestionRow,
+  RegistryRow, ResultAttempt, ResultRow, StudentRow,
+} from './lib/types';
+import { emptyData, normalizeCode, parseAliases, uid } from './lib/types';
+
+type Tab = 'overview' | 'classes' | 'subjects' | 'students' | 'questions' | 'exams' | 'publish' | 'results';
+type Mode = 'supabase' | 'demo';
+
+interface Ctx {
+  data: PortalData;
+  facultyId: string;
+  mode: Mode;
+  applyUpserts: (entries: [TableName, any][]) => Promise<void>;
+  removeRow: (table: TableName, id: string) => Promise<void>;
+  notify: (msg: string) => void;
+  go: (tab: Tab) => void;
+}
+
+const now = () => new Date().toISOString();
+const byCode = (rows: RegistryRow[], code: string) =>
+  rows.find((r) => r.code === normalizeCode(code));
+
+/* ------------------------------------------------------------------ */
+/* App shell: Gmail login (Supabase) or clearly-labelled demo mode     */
+/* ------------------------------------------------------------------ */
+
+export default function App() {
+  const [tab, setTab] = useState<Tab>('overview');
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [profile, setProfile] = useState<FacultyProfile | null>(null);
+  const [data, setData] = useState<PortalData>(emptyData());
+  const [loading, setLoading] = useState(supabaseConfigured);
+  const [banner, setBanner] = useState('');
+  const [toast, setToast] = useState('');
+  const [syncNote, setSyncNote] = useState('');
+  const loadedFor = useRef<string>('');
+  const toastTimer = useRef<number>(0);
+
+  const facultyId = profile?.id || '';
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(''), 4500);
+  }, []);
+
+  const loadData = useCallback(async (fid: string, remote: boolean) => {
+    const local = loadLocal(fid);
+    if (!remote) {
+      setData(local && !isEmptyData(local) ? local : seedDemoData(fid));
+      return;
+    }
+    try {
+      const remoteData = await fetchRemote(fid);
+      if (local && !isEmptyData(local)) {
+        // Union by id: rows created offline on this device are kept and
+        // pushed up; everything else follows Supabase.
+        const merged = { ...remoteData };
+        (Object.keys(merged) as TableName[]).forEach((t) => {
+          const ids = new Set((merged[t] as any[]).map((r) => r.id));
+          const localOnly = (local[t] as any[]).filter((r) => !ids.has(r.id));
+          (merged as any)[t] = [...(merged[t] as any[]), ...localOnly];
+        });
+        setData(merged);
+        if (!isEmptyData(merged) && isEmptyData(remoteData)) {
+          await pushAllRemote(merged);
+          setSyncNote('Local work uploaded to Supabase.');
+        } else setSyncNote('Loaded from Supabase; local cache updated.');
+      } else {
+        setData(remoteData);
+        setSyncNote('Loaded from Supabase; local cache updated.');
+      }
+    } catch (e: any) {
+      setData(local || emptyData());
+      setBanner(`Could not load from Supabase (${e.message}). Working from the local cache — `
+        + 'check that supabase/schema.sql has been run in this project.');
+    }
+  }, []);
+
+  const enterSupabaseUser = useCallback(async (user: User) => {
+    if (loadedFor.current === user.id) return;
+    loadedFor.current = user.id;
+    setMode('supabase');
+    try {
+      setProfile(await upsertProfile(user)); // auto-create profile on first login
+    } catch (e: any) {
+      setProfile(profileFromUser(user));
+      setBanner(`${e.message} — run supabase/schema.sql, then reload. Local cache is active meanwhile.`);
+    }
+    await loadData(user.id, true);
+    setLoading(false);
+  }, [loadData]);
+
+  useEffect(() => {
+    if (!supabase) { setLoading(false); return; }
+    supabase.auth.getSession().then(({ data: s }) => {
+      if (s.session?.user) void enterSupabaseUser(s.session.user);
+      else setLoading(false);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) void enterSupabaseUser(session.user);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, [enterSupabaseUser]);
+
+  useEffect(() => {
+    if (facultyId && loadedFor.current === facultyId) saveLocal(facultyId, data);
+    if (facultyId && mode === 'demo') saveLocal(facultyId, data);
+  }, [data, facultyId, mode]);
+
+  const enterDemo = async () => {
+    loadedFor.current = 'demo-faculty';
+    setMode('demo');
+    setProfile({ id: 'demo-faculty', email: 'demo@proctify.local', full_name: 'Demo Faculty', avatar_url: null });
+    await loadData('demo-faculty', false);
+  };
+
+  const leave = async () => {
+    if (mode === 'supabase') await signOut();
+    loadedFor.current = '';
+    setMode(null); setProfile(null); setData(emptyData()); setBanner(''); setSyncNote('');
+  };
+
+  const applyUpserts = useCallback(async (entries: [TableName, any][]) => {
+    setData((prev) => {
+      const next = { ...prev };
+      for (const [table, row] of entries) {
+        const rows = [...(next[table] as any[])];
+        const i = rows.findIndex((r) => r.id === row.id);
+        if (i >= 0) rows[i] = row; else rows.push(row);
+        (next as any)[table] = rows;
+      }
+      return next;
+    });
+    if (mode === 'supabase') {
+      try {
+        for (const [table, row] of entries) await upsertRemote(table, row);
+        setSyncNote(`Synced to Supabase · ${new Date().toLocaleTimeString()}`);
+      } catch (e: any) {
+        setBanner(`Saved locally, but Supabase sync failed: ${e.message}`);
+      }
+    }
+  }, [mode]);
+
+  const removeRow = useCallback(async (table: TableName, id: string) => {
+    setData((prev) => ({ ...prev, [table]: (prev[table] as any[]).filter((r) => r.id !== id) }));
+    if (mode === 'supabase') {
+      try { await deleteRemote(table, id, facultyId); }
+      catch (e: any) { setBanner(`Deleted locally, but Supabase delete failed: ${e.message}`); }
+    }
+  }, [mode, facultyId]);
+
+  if (loading) return <div className="center-page"><p className="muted">Loading Faculty Portal…</p></div>;
+  if (!mode || !profile) {
+    return (
+      <LoginScreen
+        onDemo={enterDemo}
+        onGmail={async () => {
+          try { await signInWithGmail(); }
+          catch (e: any) { setBanner(e.message || String(e)); }
+        }}
+        banner={banner}
+      />
+    );
+  }
+
+  const ctx: Ctx = { data, facultyId, mode, applyUpserts, removeRow, notify, go: setTab };
+  const tabs: [Tab, string][] = [
+    ['overview', 'Overview'], ['classes', 'Classes'], ['subjects', 'Subjects'],
+    ['students', 'Students'], ['questions', 'Questions'], ['exams', 'Exam drafts'],
+    ['publish', 'Publish package'], ['results', 'Results'],
+  ];
+
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <div className="brand">
+          <img src="/favicon.svg" alt="" width={26} height={26} />
+          <div>
+            <strong>Proctify Faculty Portal</strong>
+            <span>Prepare anywhere · exams run only in the lab</span>
+          </div>
+        </div>
+        <div className="row gap wrap">
+          {mode === 'demo'
+            ? <span className="badge warn">DEMO MODE — local data only</span>
+            : <span className="badge ok">Supabase connected</span>}
+          <span className="small muted">{profile.full_name || profile.email}</span>
+          <button className="btn ghost small" onClick={leave}>Sign out</button>
+        </div>
+      </header>
+      <nav className="tabs">
+        {tabs.map(([key, label]) => (
+          <button key={key} className={tab === key ? 'tab active' : 'tab'} onClick={() => setTab(key)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      <main className="main">
+        {mode === 'demo' && (
+          <p className="alert warn">
+            <strong>Demo mode:</strong> {supabaseConfigured
+              ? 'you chose the local demo. Nothing is uploaded.'
+              : 'Supabase is not configured (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are empty), so Gmail login is off and data stays in this browser.'}
+            {' '}Sample data is included so you can try publishing a package.
+          </p>
+        )}
+        {banner && <p className="alert error">{banner} <button className="btn ghost small" onClick={() => setBanner('')}>Dismiss</button></p>}
+        {tab === 'overview' && <Overview ctx={ctx} syncNote={syncNote} profile={profile} />}
+        {tab === 'classes' && <RegistrySection ctx={ctx} kind="classes" />}
+        {tab === 'subjects' && <RegistrySection ctx={ctx} kind="subjects" />}
+        {tab === 'students' && <StudentsSection ctx={ctx} />}
+        {tab === 'questions' && <QuestionsSection ctx={ctx} />}
+        {tab === 'exams' && <ExamsSection ctx={ctx} />}
+        {tab === 'publish' && <PublishSection ctx={ctx} />}
+        {tab === 'results' && <ResultsSection ctx={ctx} refresh={() => loadData(facultyId, mode === 'supabase')} />}
+      </main>
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+function LoginScreen({ onDemo, onGmail, banner }: {
+  onDemo: () => void; onGmail: () => void; banner: string;
+}) {
+  return (
+    <div className="center-page">
+      <section className="card login-card">
+        <img src="/favicon.svg" alt="" width={44} height={44} />
+        <h1>Proctify Faculty Portal</h1>
+        <p className="muted">
+          Prepare your classes, students, questions and exam drafts, then publish a
+          signed package for the college lab. Students never write online — the exam
+          runs only on lab kiosk PCs, offline.
+        </p>
+        {banner && <p className="alert error">{banner}</p>}
+        {supabaseConfigured ? (
+          <>
+            <button className="btn google" onClick={onGmail}>
+              <span className="g-mark">G</span> Continue with Gmail
+            </button>
+            <p className="muted small">
+              First login creates your faculty account automatically. You only ever
+              see your own classes, subjects, students, questions and results.
+            </p>
+            <div className="divider"><span>or</span></div>
+            <button className="btn secondary wide" onClick={onDemo}>
+              Try the local demo (no account)
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="alert warn">
+              <strong>Demo mode:</strong> Supabase is not configured yet
+              (set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>),
+              so Gmail login is unavailable. Demo data stays in this browser only.
+            </p>
+            <button className="btn wide" onClick={onDemo}>Enter demo mode</button>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Overview                                                            */
+/* ------------------------------------------------------------------ */
+
+function Overview({ ctx, syncNote, profile }: { ctx: Ctx; syncNote: string; profile: FacultyProfile }) {
+  const { data } = ctx;
+  const stats: [string, number, Tab][] = [
+    ['Classes', data.classes.length, 'classes'],
+    ['Subjects', data.subjects.length, 'subjects'],
+    ['Students', data.students.length, 'students'],
+    ['Questions', data.questions.length, 'questions'],
+    ['Exam drafts', data.exam_drafts.length, 'exams'],
+    ['Published packages', data.packages.length, 'publish'],
+    ['Result sets', data.results.length, 'results'],
+  ];
+  return (
+    <>
+      <section className="card">
+        <h2>Welcome{profile.full_name ? `, ${profile.full_name}` : ''}</h2>
+        <p className="muted">
+          {profile.email} · {ctx.mode === 'demo' ? 'Demo (local only)' : 'Gmail account via Supabase'}
+          {syncNote ? ` · ${syncNote}` : ''}
+        </p>
+        <div className="stats">
+          {stats.map(([label, n, tab]) => (
+            <button key={label} className="stat" onClick={() => ctx.go(tab)}>
+              <strong>{n}</strong><span>{label}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="card">
+        <h3>How it works</h3>
+        <ol className="steps">
+          <li>Add your <strong>classes</strong> and <strong>subjects</strong> once (canonical codes, e.g. III-CSE-A, DATA-STRUCTURES).</li>
+          <li>Add <strong>students</strong> and <strong>questions</strong> — type them, or import CSV/Excel and review the editable preview before saving.</li>
+          <li>Create an <strong>exam draft</strong>: class, subject, duration, questions per student, seating <strong>Normal</strong> (roll-number order) or <strong>Toast</strong> (random).</li>
+          <li><strong>Publish</strong>: enter the lab package key, build the signed package, download it or upload it to Supabase for the lab.</li>
+          <li>The lab imports the package and runs the exam offline on kiosks. Afterwards, import the signed <strong>results package</strong> here to view scores.</li>
+        </ol>
+        <p className="muted small">
+          There is no online student mode. Answer keys are encrypted inside every
+          package and are decrypted only on the lab server.
+        </p>
+      </section>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Import saving (shared): preview rows -> rows, auto-creating any     */
+/* class/subject codes the import references.                          */
+/* ------------------------------------------------------------------ */
+
+function importSaver(ctx: Ctx, kind: ImportKind) {
+  return async (rows: PreviewRow[]): Promise<string> => {
+    const { data, facultyId } = ctx;
+    const entries: [TableName, any][] = [];
+    const classes = [...data.classes];
+    const subjects = [...data.subjects];
+    const ensureClass = (codeRaw: string, nameRaw?: string) => {
+      const code = normalizeCode(codeRaw);
+      let row = classes.find((c) => c.code === code);
+      if (!row) {
+        row = { id: uid(), faculty_id: facultyId, code, name: (nameRaw || '').trim() || code, aliases: [] };
+        classes.push(row); entries.push(['classes', row]);
+      }
+      return row;
+    };
+    const ensureSubject = (codeRaw: string, nameRaw?: string) => {
+      const code = normalizeCode(codeRaw);
+      let row = subjects.find((s) => s.code === code);
+      if (!row) {
+        row = { id: uid(), faculty_id: facultyId, code, name: (nameRaw || '').trim() || code, aliases: [] };
+        subjects.push(row); entries.push(['subjects', row]);
+      }
+      return row;
+    };
+    let created = 0; let updated = 0;
+    if (kind === 'classes' || kind === 'subjects') {
+      const table = kind;
+      const existing = kind === 'classes' ? classes : subjects;
+      for (const r of rows) {
+        const code = normalizeCode(r.code);
+        const found = existing.find((x) => x.code === code);
+        const row: RegistryRow = {
+          id: found?.id || uid(), faculty_id: facultyId, code,
+          name: r.name.trim(), aliases: parseAliases(r.aliases), updated_at: now(),
+        };
+        entries.push([table, row]);
+        if (found) updated++; else { created++; existing.push(row); }
+      }
+    } else if (kind === 'students') {
+      const existing = [...data.students];
+      for (const r of rows) {
+        const cls = ensureClass(r.class_code, r.class_name);
+        const reg = r.registration_number.trim();
+        const found = existing.find((s) =>
+          s.registration_number.toLowerCase() === reg.toLowerCase() && s.class_code === cls.code);
+        const row: StudentRow = {
+          id: found?.id || uid(), faculty_id: facultyId, registration_number: reg,
+          name: r.name.trim(), class_id: cls.id, class_code: cls.code,
+          active: true, updated_at: now(),
+        };
+        entries.push(['students', row]);
+        if (found) updated++; else { created++; existing.push(row); }
+      }
+    } else {
+      const existing = [...data.questions];
+      for (const r of rows) {
+        const sub = ensureSubject(r.subject_code, (r as any).subject_name);
+        const cls = r.class_code.trim() ? ensureClass(r.class_code) : null;
+        const found = existing.find((q) =>
+          q.question_text.trim().toLowerCase() === r.question_text.trim().toLowerCase()
+          && q.subject_code === sub.code);
+        const row: QuestionRow = {
+          id: found?.id || uid(), faculty_id: facultyId,
+          subject_id: sub.id, subject_code: sub.code,
+          class_id: cls?.id || null, class_code: cls?.code || '',
+          question_text: r.question_text.trim(),
+          option_a: r.option_a.trim(), option_b: r.option_b.trim(),
+          option_c: r.option_c.trim(), option_d: r.option_d.trim(),
+          correct_answer: r.correct_answer.trim().toUpperCase() as QuestionRow['correct_answer'],
+          difficulty: (r.difficulty.trim().toLowerCase() || 'medium') as QuestionRow['difficulty'],
+          marks: Number(r.marks) || 1, updated_at: now(),
+        };
+        entries.push(['questions', row]);
+        if (found) updated++; else { created++; existing.push(row); }
+      }
+    }
+    await ctx.applyUpserts(entries);
+    const msg = `Imported ${rows.length} row(s): ${created} new, ${updated} updated.`;
+    ctx.notify(msg);
+    return msg;
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Classes / Subjects (canonical registry)                             */
+/* ------------------------------------------------------------------ */
+
+function RegistrySection({ ctx, kind }: { ctx: Ctx; kind: 'classes' | 'subjects' }) {
+  const rows = ctx.data[kind];
+  const label = kind === 'classes' ? 'Class' : 'Subject';
+  const [form, setForm] = useState({ code: '', name: '', aliases: '' });
+  const [editing, setEditing] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const save = async () => {
+    const code = normalizeCode(form.code);
+    if (!code || !form.name.trim()) return ctx.notify(`${label} code and name are required.`);
+    const clash = rows.find((r) => r.code === code && r.id !== editing);
+    if (clash) return ctx.notify(`Code ${code} already exists (${clash.name}).`);
+    await ctx.applyUpserts([[kind, {
+      id: editing || uid(), faculty_id: ctx.facultyId, code,
+      name: form.name.trim(), aliases: parseAliases(form.aliases), updated_at: now(),
+    }]]);
+    setForm({ code: '', name: '', aliases: '' }); setEditing(null);
+    ctx.notify(`${label} ${code} saved.`);
+  };
+
+  const shown = rows.filter((r) =>
+    `${r.code} ${r.name} ${r.aliases.join(' ')}`.toLowerCase().includes(search.toLowerCase()));
+
+  return (
+    <>
+      <section className="card">
+        <div className="row between wrap">
+          <h2>Your {kind} <span className="muted">({rows.length})</span></h2>
+          <button className="btn secondary" onClick={() => setImporting(!importing)}>
+            Import CSV / Excel
+          </button>
+        </div>
+        <p className="muted small">
+          Canonical codes are selected everywhere else, so spelling never breaks
+          the lab tally. {kind === 'classes' ? 'Example: III-CSE-A · III CSE-A · alias “3 CSE A”.'
+            : 'Example: DATA-STRUCTURES · Data Structures · alias “DSA”.'}
+        </p>
+        <div className="form-grid">
+          <label className="field"><span>{label} code *</span>
+            <input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })}
+              placeholder={kind === 'classes' ? 'III-CSE-A' : 'DATA-STRUCTURES'} /></label>
+          <label className="field"><span>{label} name *</span>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder={kind === 'classes' ? 'III CSE-A' : 'Data Structures'} /></label>
+          <label className="field"><span>Aliases (comma separated)</span>
+            <input value={form.aliases} onChange={(e) => setForm({ ...form, aliases: e.target.value })}
+              placeholder={kind === 'classes' ? '3 CSE A' : 'DSA'} /></label>
+          <div className="row gap align-end">
+            <button className="btn" onClick={save}>{editing ? 'Save changes' : `Add ${label.toLowerCase()}`}</button>
+            {editing && <button className="btn ghost" onClick={() => { setEditing(null); setForm({ code: '', name: '', aliases: '' }); }}>Cancel</button>}
+          </div>
+        </div>
+        <input className="search" placeholder={`Search ${kind}…`} value={search}
+          onChange={(e) => setSearch(e.target.value)} />
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Code</th><th>Name</th><th>Aliases</th><th /></tr></thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id}>
+                  <td><code>{r.code}</code></td><td>{r.name}</td>
+                  <td className="muted">{r.aliases.join(', ') || '—'}</td>
+                  <td className="row gap">
+                    <button className="btn ghost small" onClick={() => {
+                      setEditing(r.id);
+                      setForm({ code: r.code, name: r.name, aliases: r.aliases.join(', ') });
+                    }}>Edit</button>
+                    <button className="btn ghost small danger" onClick={async () => {
+                      if (window.confirm(`Delete ${label.toLowerCase()} ${r.code}?`)) {
+                        await ctx.removeRow(kind, r.id); ctx.notify(`${r.code} deleted.`);
+                      }
+                    }}>Delete</button>
+                  </td>
+                </tr>
+              ))}
+              {!shown.length && <tr><td colSpan={4} className="muted">No {kind} yet — add one above or import.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {importing && (
+        <ImportPanel kind={kind} onSave={importSaver(ctx, kind)} onClose={() => setImporting(false)} />
+      )}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Students                                                            */
+/* ------------------------------------------------------------------ */
+
+function StudentsSection({ ctx }: { ctx: Ctx }) {
+  const { data } = ctx;
+  const [form, setForm] = useState({ registration_number: '', name: '', class_code: '' });
+  const [editing, setEditing] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [filterClass, setFilterClass] = useState('');
+  const [search, setSearch] = useState('');
+
+  const save = async () => {
+    const cls = byCode(data.classes, form.class_code);
+    if (!form.registration_number.trim() || !form.name.trim() || !cls) {
+      return ctx.notify('Registration number, name and a class (add it in Classes first) are required.');
+    }
+    const dupe = data.students.find((s) => s.id !== editing
+      && s.class_code === cls.code
+      && s.registration_number.toLowerCase() === form.registration_number.trim().toLowerCase());
+    if (dupe) return ctx.notify(`${form.registration_number} already exists in ${cls.code}.`);
+    await ctx.applyUpserts([['students', {
+      id: editing || uid(), faculty_id: ctx.facultyId,
+      registration_number: form.registration_number.trim(), name: form.name.trim(),
+      class_id: cls.id, class_code: cls.code, active: true, updated_at: now(),
+    }]]);
+    setForm({ registration_number: '', name: '', class_code: form.class_code });
+    setEditing(null); ctx.notify('Student saved.');
+  };
+
+  const shown = data.students
+    .filter((s) => !filterClass || s.class_code === filterClass)
+    .filter((s) => `${s.registration_number} ${s.name}`.toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => a.registration_number.localeCompare(b.registration_number, undefined, { numeric: true }));
+
+  return (
+    <>
+      <section className="card">
+        <div className="row between wrap">
+          <h2>Your students <span className="muted">({data.students.length})</span></h2>
+          <button className="btn secondary" onClick={() => setImporting(!importing)}>Import CSV / Excel</button>
+        </div>
+        <div className="form-grid">
+          <label className="field"><span>Registration number *</span>
+            <input value={form.registration_number}
+              onChange={(e) => setForm({ ...form, registration_number: e.target.value })} /></label>
+          <label className="field"><span>Student name *</span>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+          <label className="field"><span>Class *</span>
+            <select value={form.class_code} onChange={(e) => setForm({ ...form, class_code: e.target.value })}>
+              <option value="">Select class…</option>
+              {data.classes.map((c) => <option key={c.id} value={c.code}>{c.name} ({c.code})</option>)}
+            </select></label>
+          <div className="row gap align-end">
+            <button className="btn" onClick={save}>{editing ? 'Save changes' : 'Add student'}</button>
+            {editing && <button className="btn ghost" onClick={() => setEditing(null)}>Cancel</button>}
+          </div>
+        </div>
+        <div className="row gap wrap">
+          <select value={filterClass} onChange={(e) => setFilterClass(e.target.value)}>
+            <option value="">All classes</option>
+            {data.classes.map((c) => <option key={c.id} value={c.code}>{c.code}</option>)}
+          </select>
+          <input className="search grow" placeholder="Search registration number or name…"
+            value={search} onChange={(e) => setSearch(e.target.value)} />
+          <span className="muted small">Showing {shown.length}</span>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Registration no.</th><th>Name</th><th>Class</th><th /></tr></thead>
+            <tbody>
+              {shown.map((s) => (
+                <tr key={s.id}>
+                  <td><code>{s.registration_number}</code></td><td>{s.name}</td><td>{s.class_code}</td>
+                  <td className="row gap">
+                    <button className="btn ghost small" onClick={() => {
+                      setEditing(s.id);
+                      setForm({ registration_number: s.registration_number, name: s.name, class_code: s.class_code });
+                    }}>Edit</button>
+                    <button className="btn ghost small danger" onClick={async () => {
+                      if (window.confirm(`Delete student ${s.registration_number}?`)) {
+                        await ctx.removeRow('students', s.id); ctx.notify('Student deleted.');
+                      }
+                    }}>Delete</button>
+                  </td>
+                </tr>
+              ))}
+              {!shown.length && <tr><td colSpan={4} className="muted">No students match.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {importing && (
+        <ImportPanel kind="students" onSave={importSaver(ctx, 'students')} onClose={() => setImporting(false)} />
+      )}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Questions                                                           */
+/* ------------------------------------------------------------------ */
+
+const blankQuestion = {
+  question_text: '', option_a: '', option_b: '', option_c: '', option_d: '',
+  correct_answer: 'A', subject_code: '', class_code: '', difficulty: 'medium', marks: 1,
+};
+
+function QuestionsSection({ ctx }: { ctx: Ctx }) {
+  const { data } = ctx;
+  const [form, setForm] = useState({ ...blankQuestion });
+  const [editing, setEditing] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [filterSubject, setFilterSubject] = useState('');
+  const [search, setSearch] = useState('');
+  const set = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
+
+  const save = async () => {
+    const sub = byCode(data.subjects, form.subject_code);
+    const cls = form.class_code ? byCode(data.classes, form.class_code) : null;
+    if (!sub || !form.question_text.trim()
+      || ![form.option_a, form.option_b, form.option_c, form.option_d].every((o) => o.trim())) {
+      return ctx.notify('Subject, question and all four options are required.');
+    }
+    await ctx.applyUpserts([['questions', {
+      id: editing || uid(), faculty_id: ctx.facultyId,
+      subject_id: sub.id, subject_code: sub.code,
+      class_id: cls?.id || null, class_code: cls?.code || '',
+      question_text: form.question_text.trim(),
+      option_a: form.option_a.trim(), option_b: form.option_b.trim(),
+      option_c: form.option_c.trim(), option_d: form.option_d.trim(),
+      correct_answer: form.correct_answer, difficulty: form.difficulty,
+      marks: Number(form.marks) || 1, updated_at: now(),
+    }]]);
+    setForm({ ...blankQuestion, subject_code: form.subject_code, class_code: form.class_code });
+    setEditing(null); ctx.notify('Question saved.');
+  };
+
+  const shown = data.questions
+    .filter((q) => !filterSubject || q.subject_code === filterSubject)
+    .filter((q) => q.question_text.toLowerCase().includes(search.toLowerCase()));
+
+  return (
+    <>
+      <section className="card">
+        <div className="row between wrap">
+          <h2>Your questions <span className="muted">({data.questions.length})</span></h2>
+          <button className="btn secondary" onClick={() => setImporting(!importing)}>Import CSV / Excel</button>
+        </div>
+        <p className="muted small">Correct answers stay in your account here and are encrypted inside the published package — never shown to students.</p>
+        <label className="field"><span>Question *</span>
+          <textarea rows={2} value={form.question_text} onChange={(e) => set('question_text', e.target.value)} /></label>
+        <div className="form-grid">
+          {(['option_a', 'option_b', 'option_c', 'option_d'] as const).map((k, i) => (
+            <label key={k} className="field"><span>Option {'ABCD'[i]} *</span>
+              <input value={form[k]} onChange={(e) => set(k, e.target.value)} /></label>
+          ))}
+          <label className="field"><span>Correct answer *</span>
+            <select value={form.correct_answer} onChange={(e) => set('correct_answer', e.target.value)}>
+              {['A', 'B', 'C', 'D'].map((o) => <option key={o}>{o}</option>)}
+            </select></label>
+          <label className="field"><span>Subject *</span>
+            <select value={form.subject_code} onChange={(e) => set('subject_code', e.target.value)}>
+              <option value="">Select subject…</option>
+              {data.subjects.map((s) => <option key={s.id} value={s.code}>{s.name} ({s.code})</option>)}
+            </select></label>
+          <label className="field"><span>Class (optional)</span>
+            <select value={form.class_code} onChange={(e) => set('class_code', e.target.value)}>
+              <option value="">Any class</option>
+              {data.classes.map((c) => <option key={c.id} value={c.code}>{c.name} ({c.code})</option>)}
+            </select></label>
+          <label className="field"><span>Difficulty</span>
+            <select value={form.difficulty} onChange={(e) => set('difficulty', e.target.value)}>
+              {['easy', 'medium', 'hard'].map((d) => <option key={d}>{d}</option>)}
+            </select></label>
+          <label className="field"><span>Marks</span>
+            <input type="number" min={1} value={form.marks} onChange={(e) => set('marks', e.target.value)} /></label>
+          <div className="row gap align-end">
+            <button className="btn" onClick={save}>{editing ? 'Save changes' : 'Add question'}</button>
+            {editing && <button className="btn ghost" onClick={() => { setEditing(null); setForm({ ...blankQuestion }); }}>Cancel</button>}
+          </div>
+        </div>
+        <div className="row gap wrap">
+          <select value={filterSubject} onChange={(e) => setFilterSubject(e.target.value)}>
+            <option value="">All subjects</option>
+            {data.subjects.map((s) => <option key={s.id} value={s.code}>{s.code}</option>)}
+          </select>
+          <input className="search grow" placeholder="Search questions…" value={search}
+            onChange={(e) => setSearch(e.target.value)} />
+          <span className="muted small">Showing {shown.length}</span>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Question</th><th>Subject</th><th>Class</th><th>Answer</th><th>Level</th><th /></tr></thead>
+            <tbody>
+              {shown.map((q) => (
+                <tr key={q.id}>
+                  <td className="q-cell">{q.question_text}
+                    <div className="muted small">A. {q.option_a} · B. {q.option_b} · C. {q.option_c} · D. {q.option_d}</div>
+                  </td>
+                  <td>{q.subject_code}</td><td>{q.class_code || '—'}</td>
+                  <td><strong>{q.correct_answer}</strong></td><td>{q.difficulty}</td>
+                  <td className="row gap">
+                    <button className="btn ghost small" onClick={() => {
+                      setEditing(q.id);
+                      setForm({
+                        question_text: q.question_text, option_a: q.option_a, option_b: q.option_b,
+                        option_c: q.option_c, option_d: q.option_d, correct_answer: q.correct_answer,
+                        subject_code: q.subject_code, class_code: q.class_code,
+                        difficulty: q.difficulty, marks: q.marks,
+                      });
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}>Edit</button>
+                    <button className="btn ghost small danger" onClick={async () => {
+                      if (window.confirm('Delete this question?')) {
+                        await ctx.removeRow('questions', q.id); ctx.notify('Question deleted.');
+                      }
+                    }}>Delete</button>
+                  </td>
+                </tr>
+              ))}
+              {!shown.length && <tr><td colSpan={6} className="muted">No questions match.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {importing && (
+        <ImportPanel kind="questions" onSave={importSaver(ctx, 'questions')} onClose={() => setImporting(false)} />
+      )}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Exam drafts                                                         */
+/* ------------------------------------------------------------------ */
+
+/** Questions a draft will publish: explicit selection, else subject (+class) match. */
+function draftQuestions(data: PortalData, draft: ExamDraft): QuestionRow[] {
+  if (draft.question_ids?.length) {
+    const picked = new Set(draft.question_ids);
+    return data.questions.filter((q) => picked.has(q.id));
+  }
+  return data.questions.filter((q) => q.subject_code === draft.subject_code
+    && (!q.class_code || q.class_code === draft.class_code));
+}
+const draftStudents = (data: PortalData, draft: ExamDraft): StudentRow[] =>
+  data.students.filter((s) => s.class_code === draft.class_code && s.active !== false)
+    .sort((a, b) => a.registration_number.localeCompare(b.registration_number, undefined, { numeric: true }));
+
+const blankDraft = {
+  title: '', subject_code: '', class_code: '', duration_minutes: 60,
+  questions_per_student: 20, question_delivery: 'same', seating_mode: 'normal',
+  pass_mark_percent: 40, instructions: '', question_ids: [] as string[],
+};
+
+function ExamsSection({ ctx }: { ctx: Ctx }) {
+  const { data } = ctx;
+  const [form, setForm] = useState({ ...blankDraft });
+  const [editing, setEditing] = useState<string | null>(null);
+  const set = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
+
+  const matching = useMemo(() => data.questions.filter((q) =>
+    q.subject_code === form.subject_code && (!q.class_code || q.class_code === form.class_code)),
+  [data.questions, form.subject_code, form.class_code]);
+  const classStudents = data.students.filter((s) => s.class_code === form.class_code).length;
+
+  const save = async () => {
+    const sub = byCode(data.subjects, form.subject_code);
+    const cls = byCode(data.classes, form.class_code);
+    if (!form.title.trim() || !sub || !cls) {
+      return ctx.notify('Title, subject and class are required (add them in Subjects/Classes first).');
+    }
+    if (!(Number(form.duration_minutes) > 0) || !(Number(form.questions_per_student) > 0)) {
+      return ctx.notify('Duration and questions per student must be positive.');
+    }
+    const existing = data.exam_drafts.find((d) => d.id === editing);
+    await ctx.applyUpserts([['exam_drafts', {
+      id: editing || uid(), faculty_id: ctx.facultyId, title: form.title.trim(),
+      subject_id: sub.id, subject_code: sub.code, class_id: cls.id, class_code: cls.code,
+      duration_minutes: Number(form.duration_minutes),
+      questions_per_student: Number(form.questions_per_student),
+      question_delivery: form.question_delivery, seating_mode: form.seating_mode,
+      pass_mark_percent: Number(form.pass_mark_percent) || 40,
+      instructions: form.instructions.trim(), question_ids: form.question_ids,
+      status: existing?.status || 'draft', updated_at: now(),
+    }]]);
+    setForm({ ...blankDraft }); setEditing(null);
+    ctx.notify('Exam draft saved. Publish it from “Publish package”.');
+  };
+
+  return (
+    <section className="card">
+      <h2>Exam drafts <span className="muted">({data.exam_drafts.length})</span></h2>
+      <div className="form-grid">
+        <label className="field span2"><span>Exam title *</span>
+          <input value={form.title} onChange={(e) => set('title', e.target.value)}
+            placeholder="DSA Unit Test 1" /></label>
+        <label className="field"><span>Subject *</span>
+          <select value={form.subject_code} onChange={(e) => { set('subject_code', e.target.value); set('question_ids', []); }}>
+            <option value="">Select subject…</option>
+            {data.subjects.map((s) => <option key={s.id} value={s.code}>{s.name} ({s.code})</option>)}
+          </select></label>
+        <label className="field"><span>Class *</span>
+          <select value={form.class_code} onChange={(e) => { set('class_code', e.target.value); set('question_ids', []); }}>
+            <option value="">Select class…</option>
+            {data.classes.map((c) => <option key={c.id} value={c.code}>{c.name} ({c.code})</option>)}
+          </select></label>
+        <label className="field"><span>Duration (minutes)</span>
+          <input type="number" min={1} value={form.duration_minutes}
+            onChange={(e) => set('duration_minutes', e.target.value)} /></label>
+        <label className="field"><span>Questions per student</span>
+          <input type="number" min={1} value={form.questions_per_student}
+            onChange={(e) => set('questions_per_student', e.target.value)} /></label>
+        <label className="field"><span>Question delivery</span>
+          <select value={form.question_delivery} onChange={(e) => set('question_delivery', e.target.value)}>
+            <option value="same">Same set for all</option>
+            <option value="random">Random from bank</option>
+          </select></label>
+        <label className="field"><span>Seating in lab</span>
+          <select value={form.seating_mode} onChange={(e) => set('seating_mode', e.target.value)}>
+            <option value="normal">Normal — roll-number order</option>
+            <option value="toast">Toast — random</option>
+          </select></label>
+        <label className="field"><span>Pass mark %</span>
+          <input type="number" min={0} max={100} value={form.pass_mark_percent}
+            onChange={(e) => set('pass_mark_percent', e.target.value)} /></label>
+        <label className="field span2"><span>Instructions for students</span>
+          <input value={form.instructions} onChange={(e) => set('instructions', e.target.value)} /></label>
+      </div>
+      {form.subject_code && form.class_code && (
+        <div className="alert info">
+          <strong>{matching.length}</strong> question(s) match this subject/class ·{' '}
+          <strong>{classStudents}</strong> student(s) in {form.class_code} · seating{' '}
+          <strong>{form.seating_mode === 'toast' ? 'Toast (random)' : 'Normal (roll-number order)'}</strong>
+          {Number(form.questions_per_student) > matching.length && (
+            <span className="bad"> — questions per student exceeds the matching bank.</span>
+          )}
+          {matching.length > 0 && (
+            <details>
+              <summary>Choose specific questions (optional — default: all matching)</summary>
+              <div className="pick-list">
+                {matching.map((q) => (
+                  <label key={q.id} className="pick">
+                    <input type="checkbox"
+                      checked={form.question_ids.includes(q.id)}
+                      onChange={(e) => set('question_ids', e.target.checked
+                        ? [...form.question_ids, q.id]
+                        : form.question_ids.filter((id) => id !== q.id))} />
+                    <span>{q.question_text} <span className="muted">({q.difficulty})</span></span>
+                  </label>
+                ))}
+              </div>
+              {form.question_ids.length > 0 && (
+                <p className="small">{form.question_ids.length} selected — only these publish.
+                  <button className="btn ghost small" onClick={() => set('question_ids', [])}>Use all matching</button></p>
+              )}
+            </details>
+          )}
+        </div>
+      )}
+      <div className="row gap">
+        <button className="btn" onClick={save}>{editing ? 'Save draft changes' : 'Save exam draft'}</button>
+        {editing && <button className="btn ghost" onClick={() => { setEditing(null); setForm({ ...blankDraft }); }}>Cancel</button>}
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Title</th><th>Subject</th><th>Class</th><th>Seating</th><th>Questions</th><th>Students</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {data.exam_drafts.map((d) => (
+              <tr key={d.id}>
+                <td>{d.title}<div className="muted small">{d.duration_minutes} min · {d.questions_per_student}/student · pass {d.pass_mark_percent}%</div></td>
+                <td>{d.subject_code}</td><td>{d.class_code}</td>
+                <td>{d.seating_mode === 'toast' ? 'Toast (random)' : 'Normal'}</td>
+                <td>{draftQuestions(data, d).length}</td>
+                <td>{draftStudents(data, d).length}</td>
+                <td><span className={`badge ${d.status === 'published' ? 'ok' : ''}`}>{d.status}</span></td>
+                <td className="row gap">
+                  <button className="btn ghost small" onClick={() => {
+                    setEditing(d.id);
+                    setForm({
+                      title: d.title, subject_code: d.subject_code, class_code: d.class_code,
+                      duration_minutes: d.duration_minutes,
+                      questions_per_student: d.questions_per_student,
+                      question_delivery: d.question_delivery, seating_mode: d.seating_mode,
+                      pass_mark_percent: d.pass_mark_percent, instructions: d.instructions || '',
+                      question_ids: d.question_ids || [],
+                    });
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}>Edit</button>
+                  <button className="btn ghost small" onClick={() => ctx.go('publish')}>Publish</button>
+                  <button className="btn ghost small danger" onClick={async () => {
+                    if (window.confirm(`Delete draft “${d.title}”?`)) {
+                      await ctx.removeRow('exam_drafts', d.id); ctx.notify('Draft deleted.');
+                    }
+                  }}>Delete</button>
+                </td>
+              </tr>
+            ))}
+            {!data.exam_drafts.length && <tr><td colSpan={8} className="muted">No exam drafts yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Publish signed package                                              */
+/* ------------------------------------------------------------------ */
+
+const KEY_STORAGE = 'proctify-package-key'; // sessionStorage only
+
+function PublishSection({ ctx }: { ctx: Ctx }) {
+  const { data } = ctx;
+  const [draftId, setDraftId] = useState('');
+  const [packageKey, setPackageKey] = useState(() => sessionStorage.getItem(KEY_STORAGE) || '');
+  const [showKey, setShowKey] = useState(false);
+  const [built, setBuilt] = useState<Record<string, any> | null>(null);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+
+  const draft = data.exam_drafts.find((d) => d.id === draftId) || data.exam_drafts[0] || null;
+  const questions = draft ? draftQuestions(data, draft) : [];
+  const students = draft ? draftStudents(data, draft) : [];
+  const classRow = draft ? byCode(data.classes, draft.class_code) : undefined;
+  const subjectRow = draft ? byCode(data.subjects, draft.subject_code) : undefined;
+
+  const problems: string[] = [];
+  if (!draft) problems.push('Create an exam draft first.');
+  else {
+    if (!classRow) problems.push(`Class ${draft.class_code} is missing from Classes.`);
+    if (!subjectRow) problems.push(`Subject ${draft.subject_code} is missing from Subjects.`);
+    if (!students.length) problems.push(`No students in ${draft.class_code} — add or import them.`);
+    if (!questions.length) problems.push(`No questions match ${draft.subject_code} / ${draft.class_code}.`);
+    if (draft.questions_per_student > questions.length) {
+      problems.push(`Questions per student (${draft.questions_per_student}) exceeds the bank (${questions.length}).`);
+    }
+    const regs = students.map((s) => s.registration_number.toLowerCase());
+    if (new Set(regs).size !== regs.length) problems.push('Duplicate registration numbers in this class.');
+  }
+  if (!isValidPackageKey(packageKey)) {
+    problems.push('Enter the lab package key (64 hex characters) — the same value as CBT_SYNC_PACKAGE_KEY on the lab server.');
+  }
+
+  const setKey = (v: string) => {
+    setPackageKey(v); setBuilt(null);
+    if (v) sessionStorage.setItem(KEY_STORAGE, v);
+    else sessionStorage.removeItem(KEY_STORAGE);
+  };
+
+  const generateKey = () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    setKey([...bytes].map((b) => b.toString(16).padStart(2, '0')).join(''));
+    setShowKey(true);
+    ctx.notify('New package key generated. Give this exact value to the lab admin for CBT_SYNC_PACKAGE_KEY, or packages will not import.');
+  };
+
+  const build = async () => {
+    if (!draft || !classRow || !subjectRow || problems.length) return;
+    setBusy('build'); setError('');
+    try {
+      const pkg = await buildExamPackage({
+        draft, classRow, subjectRow, classes: data.classes, subjects: data.subjects,
+        questions, students, packageKey,
+      });
+      setBuilt(pkg);
+      ctx.notify('Signed package built and self-checked (checksum, signature, encrypted answer key).');
+    } catch (e: any) { setError(e.message || String(e)); }
+    finally { setBusy(''); }
+  };
+
+  const recordPackage = async (pkg: Record<string, any>): Promise<PackageRow> => {
+    const row: PackageRow = {
+      id: uid(), faculty_id: ctx.facultyId, package_id: pkg.package_id, kind: 'exam',
+      exam_draft_id: draft?.id || null, title: pkg.exam.title,
+      class_code: pkg.summary.class_code, subject_code: pkg.summary.subject_code,
+      checksum: pkg.checksum, summary: pkg.summary, package: pkg, created_at: now(),
+    };
+    const entries: [TableName, any][] = [['packages', row]];
+    if (draft && draft.status !== 'published') {
+      entries.push(['exam_drafts', { ...draft, status: 'published', updated_at: now() }]);
+    }
+    await ctx.applyUpserts(entries);
+    return row;
+  };
+
+  const download = async () => {
+    if (!built) return;
+    downloadJson(packageFilename(built), built);
+    if (!data.packages.some((p) => p.package_id === built.package_id)) await recordPackage(built);
+    ctx.notify('Package downloaded. Import it on the lab server: Hybrid Sync → Import exam package.');
+  };
+
+  const upload = async () => {
+    if (!built) return;
+    setBusy('upload'); setError('');
+    try {
+      await recordPackage(built);
+      ctx.notify(ctx.mode === 'supabase'
+        ? 'Package uploaded to the Supabase packages table for the lab to pull.'
+        : 'Package saved in this browser (demo mode — nothing uploaded).');
+    } catch (e: any) { setError(e.message || String(e)); }
+    finally { setBusy(''); }
+  };
+
+  return (
+    <>
+      <section className="card">
+        <h2>Publish signed exam package</h2>
+        <p className="muted small">
+          Format <code>proctify-sync-v1</code>, HMAC-SHA256 signed, answer key
+          HMAC-stream encrypted — the same package the lab already imports.
+          Seating travels as a mode only (lab-agnostic): the importing lab seats
+          students on its own PCs.
+        </p>
+        <div className="form-grid">
+          <label className="field span2"><span>Exam draft</span>
+            <select value={draft?.id || ''} onChange={(e) => { setDraftId(e.target.value); setBuilt(null); }}>
+              {!data.exam_drafts.length && <option value="">No drafts yet</option>}
+              {data.exam_drafts.map((d) => (
+                <option key={d.id} value={d.id}>{d.title} — {d.class_code} / {d.subject_code}</option>
+              ))}
+            </select></label>
+        </div>
+        {draft && (
+          <p className="small">
+            <strong>{questions.length}</strong> question(s) · <strong>{students.length}</strong> student(s) ·{' '}
+            {draft.duration_minutes} min · {draft.questions_per_student} per student · seating{' '}
+            <strong>{draft.seating_mode === 'toast' ? 'Toast (random)' : 'Normal (roll-number order)'}</strong>
+          </p>
+        )}
+        <label className="field">
+          <span>Lab package key * <span className="muted">(session only — never saved to your account, never inside the package)</span></span>
+          <span className="row gap">
+            <input className="grow mono" type={showKey ? 'text' : 'password'} value={packageKey}
+              onChange={(e) => setKey(e.target.value.trim())}
+              placeholder="64 hex characters, same as CBT_SYNC_PACKAGE_KEY in the lab" autoComplete="off" />
+            <button className="btn ghost small" onClick={() => setShowKey(!showKey)}>{showKey ? 'Hide' : 'Show'}</button>
+            <button className="btn ghost small" onClick={() => setKey('')}>Clear</button>
+          </span>
+        </label>
+        <p className="muted small">
+          No key yet? <button className="btn ghost small" onClick={generateKey}>Generate one</button>{' '}
+          and give it to the lab admin to set as <code>CBT_SYNC_PACKAGE_KEY</code>. Closing
+          this tab forgets the key.
+        </p>
+        {problems.length > 0 && (
+          <div className="alert warn"><strong>Before publishing:</strong>
+            <ul className="tight">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
+          </div>
+        )}
+        {error && <p className="alert error">{error}</p>}
+        <div className="row gap wrap">
+          <button className="btn" disabled={problems.length > 0 || busy === 'build'} onClick={build}>
+            {busy === 'build' ? 'Building…' : 'Build signed package'}
+          </button>
+          <button className="btn secondary" disabled={!built} onClick={download}>Download package (.sync.json)</button>
+          <button className="btn secondary" disabled={!built || busy === 'upload'} onClick={upload}>
+            {busy === 'upload' ? 'Uploading…' : ctx.mode === 'supabase' ? 'Upload to Supabase (packages)' : 'Save package locally (demo)'}
+          </button>
+        </div>
+        {built && (
+          <p className="alert info small">
+            Built <code>{packageFilename(built)}</code> · {built.summary.questions} questions ·{' '}
+            {built.summary.students} students · seating {built.seating.mode_label} ·{' '}
+            checksum <code>{String(built.checksum).slice(0, 12)}…</code> · answer key encrypted
+            ({built.answer_key_encrypted.alg}). Self-check passed.
+          </p>
+        )}
+      </section>
+
+      <section className="card">
+        <h3>Published packages <span className="muted">({data.packages.length})</span></h3>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Exam</th><th>Class / Subject</th><th>Questions</th><th>Students</th><th>Seating</th><th>Published</th><th /></tr></thead>
+            <tbody>
+              {[...data.packages].reverse().map((p) => (
+                <tr key={p.id}>
+                  <td>{p.title}<div className="muted small mono">{p.package_id.slice(0, 8)}…</div></td>
+                  <td>{p.class_code} / {p.subject_code}</td>
+                  <td>{String((p.summary as any).questions ?? '—')}</td>
+                  <td>{String((p.summary as any).students ?? '—')}</td>
+                  <td>{(p.summary as any).seating_mode === 'random' ? 'Toast' : 'Normal'}</td>
+                  <td className="small">{new Date(p.created_at).toLocaleString()}</td>
+                  <td className="row gap">
+                    <button className="btn ghost small"
+                      onClick={() => downloadJson(packageFilename(p.package), p.package)}>Download</button>
+                    <button className="btn ghost small danger" onClick={async () => {
+                      if (window.confirm('Remove this published package record?')) {
+                        await ctx.removeRow('packages', p.id); ctx.notify('Package record removed.');
+                      }
+                    }}>Delete</button>
+                  </td>
+                </tr>
+              ))}
+              {!data.packages.length && <tr><td colSpan={7} className="muted">Nothing published yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Results: import signed results package / view Supabase results     */
+/* ------------------------------------------------------------------ */
+
+function normalizeAttempts(pkg: any): ResultAttempt[] {
+  return (pkg.attempts || []).map((a: any) => {
+    const total = a.total_questions ?? a.total ?? null;
+    const percentage = a.percentage != null ? Number(a.percentage)
+      : (a.score != null && total ? Math.round((Number(a.score) / Number(total)) * 1000) / 10 : null);
+    return {
+      admission_number: String(a.admission_number || a.registration_number || ''),
+      name: a.name || [a.surname, a.first_name, a.other_name].filter(Boolean).join(' ').trim(),
+      score: a.score != null ? Number(a.score) : null,
+      total: total != null ? Number(total) : null,
+      percentage,
+      passed: a.passed == null ? null : Boolean(a.passed),
+      status: String(a.status || ''),
+      submitted_at: String(a.submitted_at || ''),
+    };
+  }).sort((x: ResultAttempt, y: ResultAttempt) => x.admission_number.localeCompare(y.admission_number, undefined, { numeric: true }));
+}
+
+function ResultsSection({ ctx, refresh }: { ctx: Ctx; refresh: () => Promise<void> }) {
+  const { data } = ctx;
+  const [selectedId, setSelectedId] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const selected = data.results.find((r) => r.id === selectedId) || data.results[data.results.length - 1] || null;
+
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true); setError('');
+    try {
+      const pkg = JSON.parse(await file.text());
+      if (pkg.format !== 'proctify-sync-v1' || pkg.kind !== 'results') {
+        throw new Error('That is not a Proctify results package (expected proctify-sync-v1, kind "results"). Export it from the lab: Hybrid Sync → Export results package.');
+      }
+      const key = sessionStorage.getItem(KEY_STORAGE) || '';
+      const check = await verifyPackage(pkg, key || undefined);
+      if (!check.ok) throw new Error(check.detail);
+      const attempts = normalizeAttempts(pkg);
+      const existing = data.results.find((r) => r.package_id === pkg.package_id);
+      const row: ResultRow = {
+        id: existing?.id || uid(), faculty_id: ctx.facultyId,
+        package_id: pkg.package_id,
+        exam_title: pkg.exam?.title || 'Results',
+        class_code: pkg.exam?.class_code || pkg.summary?.class_code || '',
+        subject_code: pkg.exam?.subject_code || pkg.summary?.subject_code || '',
+        summary: pkg.summary || {}, attempts, package: pkg,
+        verified: check.detail, created_at: existing?.created_at || now(),
+      };
+      await ctx.applyUpserts([['results', row]]);
+      setSelectedId(row.id);
+      ctx.notify(`Results imported: ${attempts.length} attempt(s). ${check.detail}`);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally { setBusy(false); }
+  };
+
+  const exportCsv = (row: ResultRow) => {
+    const lines = ['registration_number,name,class_code,subject_code,exam_title,score,total,percentage,passed,status,submitted_at'];
+    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    row.attempts.forEach((a) => lines.push([
+      a.admission_number, a.name, row.class_code, row.subject_code, row.exam_title,
+      a.score ?? '', a.total ?? '', a.percentage ?? '',
+      a.passed == null ? '' : a.passed ? 'PASS' : 'FAIL', a.status, a.submitted_at,
+    ].map(esc).join(',')));
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `proctify-results-${row.class_code}-${row.subject_code}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const stats = selected ? (() => {
+    const scored = selected.attempts.filter((a) => a.percentage != null);
+    return {
+      attempts: selected.attempts.length,
+      submitted: selected.attempts.filter((a) => ['submitted', 'auto_submitted'].includes(a.status)).length,
+      passed: selected.attempts.filter((a) => a.passed).length,
+      average: scored.length
+        ? Math.round((scored.reduce((n, a) => n + (a.percentage || 0), 0) / scored.length) * 10) / 10
+        : null,
+    };
+  })() : null;
+
+  return (
+    <>
+      <section className="card">
+        <div className="row between wrap">
+          <h2>Results <span className="muted">({data.results.length} set(s))</span></h2>
+          <div className="row gap">
+            {ctx.mode === 'supabase' && (
+              <button className="btn ghost" disabled={busy} onClick={async () => {
+                setBusy(true);
+                try { await refresh(); ctx.notify('Refreshed from Supabase (packages + results).'); }
+                finally { setBusy(false); }
+              }}>Refresh from Supabase</button>
+            )}
+            <input ref={fileRef} type="file" accept=".json,.sync.json,application/json" className="hidden"
+              onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ''; }} />
+            <button className="btn secondary" disabled={busy} onClick={() => fileRef.current?.click()}>
+              {busy ? 'Importing…' : 'Import results package'}
+            </button>
+          </div>
+        </div>
+        <p className="muted small">
+          After End Exam in the lab, export the signed results package there and import
+          it here{ctx.mode === 'supabase' ? ', or refresh to pull results already in Supabase' : ''}.
+          Checksum (and signature, when checkable) is verified before anything is saved.
+          Tip: entering the package key in Publish first also verifies HMAC-signed results.
+        </p>
+        {error && <p className="alert error">{error}</p>}
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Exam</th><th>Class / Subject</th><th>Attempts</th><th>Imported</th><th>Verification</th><th /></tr></thead>
+            <tbody>
+              {[...data.results].reverse().map((r) => (
+                <tr key={r.id} className={selected?.id === r.id ? 'row-selected' : ''}>
+                  <td>{r.exam_title}</td>
+                  <td>{r.class_code} / {r.subject_code}</td>
+                  <td>{r.attempts.length}</td>
+                  <td className="small">{new Date(r.created_at).toLocaleString()}</td>
+                  <td className="small muted">{r.verified}</td>
+                  <td className="row gap">
+                    <button className="btn ghost small" onClick={() => setSelectedId(r.id)}>View</button>
+                    <button className="btn ghost small" onClick={() => exportCsv(r)}>CSV</button>
+                    <button className="btn ghost small danger" onClick={async () => {
+                      if (window.confirm('Delete this result set?')) {
+                        await ctx.removeRow('results', r.id); ctx.notify('Result set deleted.');
+                      }
+                    }}>Delete</button>
+                  </td>
+                </tr>
+              ))}
+              {!data.results.length && (
+                <tr><td colSpan={6} className="muted">No results yet — import a results package from the lab.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {selected && stats && (
+        <section className="card">
+          <div className="row between wrap">
+            <h3>{selected.exam_title} <span className="muted">· {selected.class_code} / {selected.subject_code}</span></h3>
+            <button className="btn secondary small" onClick={() => exportCsv(selected)}>Export CSV</button>
+          </div>
+          <div className="stats">
+            <div className="stat"><strong>{stats.attempts}</strong><span>Attempts</span></div>
+            <div className="stat"><strong>{stats.submitted}</strong><span>Submitted</span></div>
+            <div className="stat"><strong>{stats.passed}</strong><span>Passed</span></div>
+            <div className="stat"><strong>{stats.average == null ? '—' : `${stats.average}%`}</strong><span>Average</span></div>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Registration no.</th><th>Name</th><th>Score</th><th>%</th><th>Result</th><th>Status</th><th>Submitted</th></tr></thead>
+              <tbody>
+                {selected.attempts.map((a, i) => (
+                  <tr key={`${a.admission_number}-${i}`}>
+                    <td><code>{a.admission_number}</code></td><td>{a.name}</td>
+                    <td>{a.score ?? '—'}{a.total != null ? ` / ${a.total}` : ''}</td>
+                    <td>{a.percentage == null ? '—' : `${a.percentage}%`}</td>
+                    <td>{a.passed == null ? '—'
+                      : <span className={`badge ${a.passed ? 'ok' : 'bad-badge'}`}>{a.passed ? 'PASS' : 'FAIL'}</span>}</td>
+                    <td className="small">{a.status || '—'}</td>
+                    <td className="small">{a.submitted_at ? new Date(a.submitted_at).toLocaleString() : '—'}</td>
+                  </tr>
+                ))}
+                {!selected.attempts.length && <tr><td colSpan={7} className="muted">This package has no attempts.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}

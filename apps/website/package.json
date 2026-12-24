@@ -20,5 +20,5 @@
     "typescript": "^5.5.4",
     "vite": "^5.4.0"
   },
-  "description": "Proctify download and lab setup website (LAN examination system)."
+  "description": "Proctify public website: hybrid exam marketing, downloads, lab setup, support and legal. Faculty Portal is separate (VITE_FACULTY_PORTAL_URL)."
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
-const KEY = 'examportal-cookie-consent';
+const KEY = 'proctify-cookie-consent';
 
 export default function CookieConsent() {
   const [visible, setVisible] = useState(false);
@@ -26,8 +26,9 @@ export default function CookieConsent() {
   return (
     <div className="cookie-banner" role="region" aria-label="Cookie notice">
       <p>
-        Proctify uses only essential cookies and local storage — to keep faculty
-        signed in and remember preferences. No advertising or tracking cookies.{' '}
+        Proctify uses only essential cookies and local storage — to remember
+        this notice here, and to keep faculty signed in on the Faculty Portal.
+        No advertising or tracking cookies.{' '}
         <Link to="/cookies">Cookie Policy</Link>
       </p>
       <button type="button" className="btn" onClick={accept}>Accept</button>

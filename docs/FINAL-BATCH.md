@@ -33,7 +33,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\final-batch.ps1
 ## After the script (browser only, once)
 
 1. Faculty Portal → **Labs** → revoke the old pairing, create a new one.
-2. Paste the setup block **once** into `services\backend\.env`,
+2. Enter the 6-digit code in Teacher Hybrid,
    restart the backend window. **No package key to copy** — pairing
    shares it automatically.
 3. Faculty Portal → Publish exam (lab auto-selected) → Teacher app

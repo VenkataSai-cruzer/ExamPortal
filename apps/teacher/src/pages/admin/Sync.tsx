@@ -55,7 +55,7 @@ export default function Sync() {
   // is never shown, revealed or copied here — only a masked mark.
   const [pairing, setPairing] = useState<'checking' | 'paired' | 'unpaired' | 'error'>('checking');
   const [supaPkgs, setSupaPkgs] = useState<SupaPkg[]>([]);
-  const [missingEnv, setMissingEnv] = useState<string[]>([]);
+  const [pairCode, setPairCode] = useState('');
   const [supaPkgId, setSupaPkgId] = useState('');
   const [seatingMode, setSeatingMode] = useState<'normal' | 'toast'>('normal');
   // Monotonic request id: a slow readiness reply for a previously
@@ -86,7 +86,6 @@ export default function Sync() {
       if (seq !== supabaseSeq.current) return;
       const configured = st.data?.configured === true;
       setPairing(configured ? 'paired' : 'unpaired');
-      setMissingEnv(Array.isArray(st.data?.missing) ? st.data.missing : []);
       if (configured) {
         const r = await api.get('/sync/supabase/packages');
         if (seq !== supabaseSeq.current) return;
@@ -138,6 +137,11 @@ export default function Sync() {
     try { await fn(); } catch (e) { showToast(safeMessage(apiErrorMessage(e)), 'error'); } finally { setBusy(false); }
   };
 
+  const pairLab = () => run(async () => {
+    const r = await api.post('/sync/supabase/pair', { code: pairCode });
+    setPairCode(''); showToast(safeMessage(r.data.message, 'Lab paired.'));
+    await loadSupabase();
+  });
   const pull = () => run(async () => {
     const r = await api.post('/sync/supabase/pull', supaPkgId ? { package_id: supaPkgId } : {});
     showToast('Exam received and seating done. Check the preview in Step 2.');
@@ -280,12 +284,16 @@ export default function Sync() {
               <span className="badge-warning"><span className="status-dot-amber" aria-hidden="true" />Lab not paired yet</span>
               <span aria-label="No pairing code saved">Pairing code: •••••••• (none saved on this PC)</span>
             </p>
-            <div className="space-y-1 text-sm text-gray-600">
-              <p><strong>One-time setup:</strong></p>
-              <p>a. In the Faculty Portal → <strong>Labs</strong>, choose <strong>Create pairing code</strong>.</p>
-              <p>b. Give the setup block to the lab admin to add on this teacher PC. Treat the pairing code like a password — do not post it, message it, or show it on screen.</p>
-              <p>c. Paste the whole block into <code>services/backend/.env</code>, restart Proctify on this PC, then choose Refresh below. No SQL and no Supabase dashboard needed.</p>
-              {missingEnv.length > 0 && <p>Still missing on this PC: <code>{missingEnv.join(', ')}</code></p>}
+            <div className="space-y-2 text-sm text-gray-600">
+              <p><strong>One-time setup:</strong> Faculty Portal → Labs → Create pairing code, then enter the 6-digit code here. No env paste, no restart.</p>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="label" htmlFor="sync-pair-code">6-digit pairing code
+                  <input id="sync-pair-code" className="input" inputMode="numeric" autoComplete="one-time-code"
+                    maxLength={6} placeholder="123456" value={pairCode}
+                    onChange={(e) => setPairCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
+                </label>
+                <button className="btn-primary" disabled={busy || pairCode.length !== 6} onClick={pairLab}>Pair this lab</button>
+              </div>
             </div>
             <div className="flex flex-wrap gap-2">
               <label className="btn-primary cursor-pointer">Import exam file

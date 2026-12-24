@@ -179,5 +179,5 @@ if ($tag) {
 
 Write-Host "`nFINAL BATCH DONE." -ForegroundColor Green
 Write-Host 'Next in the browser: Faculty Portal > Labs > revoke old pairing, create new pairing,'
-Write-Host 'paste the setup block ONCE into services\backend\.env, restart backend, Publish > lab Pull.'
+Write-Host 'enter the 6-digit code in Teacher Hybrid, Publish > lab Pull. No env paste.'
 Write-Host 'No package key to copy - pairing shares it automatically.'

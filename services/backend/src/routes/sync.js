@@ -17,6 +17,13 @@ module.exports=router;
 // also retrieves/caches that key before package verify.
 const supabaseSync = require('../services/supabaseSync');
 router.get('/supabase/status', (req, res) => res.json(supabaseSync.status()));
+router.post('/supabase/pair', async (req, res) => {
+  try {
+    const result = await supabaseSync.exchangePairingCode(req.body?.code);
+    logActivity(req.admin.username, 'SUPABASE_LAB_PAIRED', `lab=${result.lab_name || 'lab'}`, req.ip);
+    res.json({ message: `Lab paired${result.lab_name ? ` as ${result.lab_name}` : ''}. No restart needed.`, ...result });
+  } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
 router.get('/supabase/packages', async (req, res) => {
   try { res.json({ packages: await supabaseSync.listPackages() }); }
   catch (e) { res.status(e.status || 502).json({ error: e.message }); }

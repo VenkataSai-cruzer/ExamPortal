@@ -146,25 +146,11 @@ a plain anchor to a separate origin — it is not a route inside the website.
 
 ## 6. Configure the lab server
 
-On the lab teacher PC, edit `services/backend/.env` (never commit it) and
-restart Proctify. Two credential options — pairing token preferred:
-
-**Option A — lab pairing code (preferred, least privilege).** Scoped to
-one faculty, revocable, cannot read drafts/questions or other faculty.
-No SQL: faculty opens the Faculty Portal → **Labs** → enters the lab name
-→ **Create pairing code**. The code and a copy-paste setup block are shown
-**once** (only its SHA-256 hash is stored). Lab admin pastes the block
-into `services/backend/.env` and restarts Proctify. No package-key line:
-the lab retrieves that key automatically with the pairing token:
-
-```ini
-CBT_SUPABASE_URL=https://<project-ref>.supabase.co
-CBT_LAB_PAIRING_TOKEN=proctify_lab_<shown once in Labs>
-CBT_SUPABASE_ANON_KEY=<anon public key, prefilled in the block>
-CBT_LAB_NAME=Lab 1
-```
-
-Lost code cannot be shown again: revoke it in **Labs** and create a new one.
+**Option A — 6-digit pairing code (preferred).** Faculty Portal →
+**Labs** → lab name → **Create pairing code**. Enter the 6-digit code
+in Teacher Hybrid on the lab PC within 10 minutes. Backend exchanges
+it once, saves config/token/package key locally, no env paste, no
+restart, no manual secret. Expired code: create a new one.
 
 **Option B — service key (fallback).** Bypasses RLS and can read/write
 every faculty's rows: do not share one key across labs/colleges, and set
@@ -272,7 +258,7 @@ plaintext in a package or in Supabase.
 | Google login loops / redirect error | Redirect URI in Google client must equal `https://<project-ref>.supabase.co/auth/v1/callback`; portal origin must be in Supabase Auth URL Configuration. |
 | Faculty Login opens placeholder | `VITE_FACULTY_PORTAL_URL` not set on the website Pages project, or website not redeployed after setting it. |
 | Lab status `configured: false` | `CBT_SUPABASE_URL` plus pairing token + anon key (or service key) missing in `services/backend/.env`; restart Proctify after editing. |
-| Pull: 401 invalid/expired/revoked token | Faculty Portal → Labs: revoke old code, create new code, paste new setup block into lab `.env`, restart. |
+| Pull: 401 invalid/expired/revoked token | Faculty Portal → Labs: create new 6-digit code in Labs, enter it in Teacher Hybrid. |
 | Pull: no published package | Faculty published under a different account, or (service-key mode) `CBT_SUPABASE_FACULTY_ID` points at another faculty. |
 | Pull: signature/key error | Wrong lab selected, legacy pairing without an automatic key, or package changed. Select the paired lab / recreate pairing, publish again, pull the new package. |
 | Push: faculty unknown | Exam was not pulled from Supabase and no `CBT_SUPABASE_FACULTY_ID` is set (service-key mode). Pull first, or set the faculty id. |

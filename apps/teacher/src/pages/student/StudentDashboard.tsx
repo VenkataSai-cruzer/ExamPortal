@@ -104,7 +104,7 @@ export default function StudentDashboard() {
       <header className="bg-white border-b border-gray-200 px-6 py-5">
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div aria-hidden="true" className="w-12 h-12 rounded-full bg-indigo-600 flex items-center justify-center text-white text-lg font-bold select-none shrink-0">
+            <div aria-hidden="true" className="w-12 h-12 rounded-full bg-brand-600 flex items-center justify-center text-white text-lg font-bold select-none shrink-0">
               {(student?.first_name?.[0] || '?').toUpperCase()}
             </div>
             <div className="min-w-0">
@@ -153,7 +153,7 @@ export default function StudentDashboard() {
         ) : availableExams.length === 0 && doneExams.length === 0 ? (
           <div className="text-center py-20">
             <div className="w-14 h-14 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-4">
-              <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="1.5">
+              <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#59616d" strokeWidth="1.5">
                 <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
               </svg>
             </div>

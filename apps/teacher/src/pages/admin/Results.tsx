@@ -209,7 +209,7 @@ export default function Results() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Results</h1>
-          <p className="page-subtitle">Marks, PDF/Excel, certificates. Send to faculty from Receive Exam. <a className="text-indigo-600 hover:underline" href="/admin/certificates">Certificates</a> · <a className="text-indigo-600 hover:underline" href="/admin/reports">Reports</a></p>
+          <p className="page-subtitle">Marks, PDF/Excel, certificates. Send to faculty from Receive Exam. <a className="text-brand-600 hover:underline" href="/admin/certificates">Certificates</a> · <a className="text-brand-600 hover:underline" href="/admin/reports">Reports</a></p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select className="input w-56" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>
@@ -448,8 +448,8 @@ export default function Results() {
                         {q.text_answer && q.text_answer.trim() ? q.text_answer : <span className="text-gray-400 italic">No answer written.</span>}
                       </div>
                       {q.model_answer && (
-                        <div className="text-xs text-gray-500 bg-indigo-50/60 border border-indigo-100 rounded-lg p-3 whitespace-pre-wrap">
-                          <span className="font-semibold text-indigo-700">Model answer / marking guide: </span>{q.model_answer}
+                        <div className="text-xs text-gray-500 bg-brand-50/60 border border-brand-100 rounded-lg p-3 whitespace-pre-wrap">
+                          <span className="font-semibold text-brand-700">Model answer / marking guide: </span>{q.model_answer}
                         </div>
                       )}
                       <div className="flex flex-wrap items-end gap-3">
@@ -468,7 +468,7 @@ export default function Results() {
                     <>
                       <div className="grid grid-cols-2 gap-1.5 text-xs mb-2">
                         {(['A','B','C','D'] as const).map((k) => (
-                          <div key={k} className={`${q.student_answer === k ? 'font-semibold text-indigo-700' : 'text-gray-600'} ${q.correct_option === k ? 'text-emerald-700' : ''}`}>
+                          <div key={k} className={`${q.student_answer === k ? 'font-semibold text-brand-700' : 'text-gray-600'} ${q.correct_option === k ? 'text-emerald-700' : ''}`}>
                             {k}. {q.options[k]}{q.correct_option === k ? ' ✓' : ''}
                           </div>
                         ))}

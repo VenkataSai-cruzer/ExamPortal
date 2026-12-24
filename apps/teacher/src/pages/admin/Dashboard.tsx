@@ -153,8 +153,8 @@ export default function Dashboard() {
         </div>
         <Link
           to="/admin/exams?new=1"
-          className="inline-flex items-center gap-1.5 bg-gray-900 text-white text-sm font-medium
-            px-4 py-2 rounded-lg hover:bg-gray-800 transition-colors duration-150"
+          className="inline-flex items-center gap-1.5 bg-brand-600 text-white text-sm font-medium
+            px-4 py-2 rounded-lg hover:bg-brand-700 transition-colors duration-150"
         >
           <Icon name="plus" size={14} />
           New exam

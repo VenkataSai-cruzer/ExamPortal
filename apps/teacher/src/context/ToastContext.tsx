@@ -37,7 +37,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200/30'
                 : t.type === 'error'
                 ? 'bg-red-50 text-red-700 border-red-200/30'
-                : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                : 'bg-brand-50 text-brand-700 border-brand-200'
             }`}
           >
             <span className="flex-1">{t.message}</span>

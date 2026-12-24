@@ -32,7 +32,7 @@ export default function Settings() {
             aria-selected={tab === key}
             onClick={() => setTab(key)}
             className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors duration-150 ease-out ${
-              tab === key ? 'border-brand-700 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-800'
+              tab === key ? 'border-brand-700 text-brand-700' : 'border-transparent text-gray-500 hover:text-gray-800'
             }`}
           >
             {label}
@@ -514,8 +514,8 @@ function AcademicTab() {
             {/* Step indicators */}
             <ol className="flex gap-3 text-xs">
               {(['name', 'import', 'done'] as const).map((s, i) => (
-                <li key={s} className={`flex items-center gap-1 ${setupStep === s ? 'text-indigo-700 font-semibold' : setupStep > s ? 'text-emerald-700' : 'text-gray-400'}`}>
-                  <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold ${setupStep === s ? 'bg-indigo-700 text-white' : setupStep > s ? 'bg-success-600 text-white' : 'bg-gray-200 text-gray-600'}`}>{i + 1}</span>
+                <li key={s} className={`flex items-center gap-1 ${setupStep === s ? 'text-brand-700 font-semibold' : setupStep > s ? 'text-emerald-700' : 'text-gray-400'}`}>
+                  <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold ${setupStep === s ? 'bg-brand-700 text-white' : setupStep > s ? 'bg-success-600 text-white' : 'bg-gray-200 text-gray-600'}`}>{i + 1}</span>
                   {s === 'name' ? 'Class name' : s === 'import' ? 'Import CSV' : 'Done'}
                 </li>
               ))}
@@ -556,7 +556,7 @@ function AcademicTab() {
                   <p className="text-xs text-gray-400 mt-1">
                     Columns: <code>admission_number, surname, first_name, other_name, class</code><br />
                     The <code>class</code> column assigns the student to a class — use <strong>{setupName}</strong> to put everyone in this class.
-                    <a href="/samples/students_template.csv" download className="ml-1 underline text-indigo-600">Download template</a>
+                    <a href="/samples/students_template.csv" download className="ml-1 underline text-brand-600">Download template</a>
                   </p>
                 </div>
                 <div className="flex justify-between gap-3">

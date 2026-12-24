@@ -572,7 +572,7 @@ export default function StudentImport() {
           <li
             key={s.id}
             aria-current={step === s.id ? 'step' : undefined}
-            className={`rounded-md px-2.5 py-1 border ${step === s.id ? 'bg-indigo-50 border-brand-300 text-brand-800 font-medium' : step > s.id ? 'bg-emerald-50 border-emerald-200/30 text-emerald-700' : 'bg-white border-gray-200 text-gray-500'}`}
+            className={`rounded-md px-2.5 py-1 border ${step === s.id ? 'bg-brand-50 border-brand-300 text-brand-800 font-medium' : step > s.id ? 'bg-emerald-50 border-emerald-200/30 text-emerald-700' : 'bg-white border-gray-200 text-gray-500'}`}
           >
             {s.id}. {s.label}
           </li>
@@ -765,7 +765,7 @@ export default function StudentImport() {
             {([['', 'All rows'], ['invalid', 'Invalid'], ['warning', 'Warnings'], ['excluded', 'Excluded']] as const).map(([value, label]) => (
               <button
                 key={label}
-                className={`rounded-md px-2.5 py-1 border transition-colors duration-150 ease-out ${rowFilter === value ? 'bg-indigo-700 text-white border-brand-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+                className={`rounded-md px-2.5 py-1 border transition-colors duration-150 ease-out ${rowFilter === value ? 'bg-brand-700 text-white border-brand-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
                 onClick={() => applyFilter(value)}
                 disabled={busy}
               >
@@ -897,7 +897,7 @@ export default function StudentImport() {
           <h2 className="font-semibold text-gray-800">5. Import configuration</h2>
           <div className="space-y-2">
             {MODE_INFO.map((option) => (
-              <label key={option.id} className={`flex gap-3 items-start border rounded-lg px-4 py-3 cursor-pointer ${mode === option.id ? 'border-brand-300 bg-indigo-50' : 'border-gray-200'}`}>
+              <label key={option.id} className={`flex gap-3 items-start border rounded-lg px-4 py-3 cursor-pointer ${mode === option.id ? 'border-brand-300 bg-brand-50' : 'border-gray-200'}`}>
                 <input
                   type="radio"
                   name="import-mode"
@@ -967,7 +967,7 @@ export default function StudentImport() {
         <section className="card p-2 space-y-3">
           <h2 className="font-semibold text-gray-800">7. Import complete</h2>
           {result.replayed && (
-            <p className="text-sm text-brand-800 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
+            <p className="text-sm text-brand-800 bg-brand-50 border border-brand-200 rounded-lg px-3 py-2">
               This confirmation was already processed; the original result is shown. No duplicate students were created.
               Temporary passwords were displayed once and are not shown again.
             </p>

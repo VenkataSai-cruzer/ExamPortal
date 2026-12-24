@@ -4,71 +4,65 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Primary accent: Indigo
-        indigo: {
-          50:  '#EEF2FF',
-          100: '#E0E7FF',
-          200: '#C7D2FE',
-          300: '#A5B4FC',
-          400: '#818CF8',
-          500: '#6366F1',
-          600: '#4F46E5',
-          700: '#4338CA',
-          800: '#3730A3',
-          900: '#312E81',
-          950: '#1E1B4B',
-        },
-        // Legacy brand alias kept for compatibility
+        // Primary accent: restrained deep blue (website standard #1d4e89)
+        // Brand scale
         brand: {
-          50:  '#EEF2FF',
-          100: '#E0E7FF',
-          200: '#C7D2FE',
-          300: '#A5B4FC',
-          400: '#818CF8',
-          500: '#6366F1',
-          600: '#4F46E5',
-          700: '#4338CA',
-          800: '#3730A3',
-          900: '#312E81',
-          950: '#1E1B4B',
+          50:  '#e9eef4',
+          100: '#d7e1ec',
+          200: '#b3c6da',
+          300: '#84a5c2',
+          400: '#527fa8',
+          500: '#336695',
+          600: '#1d4e89',
+          700: '#173f6f',
+          800: '#123354',
+          900: '#0e2a46',
+          950: '#0a1f34',
         },
-        // Deep sidebar
+        // Neutral grays (website standard)
+        gray: {
+          50:  '#fafafa', 100: '#f2f3f5', 200: '#d8dbe0', 300: '#c3c8cf',
+          400: '#9aa1ab', 500: '#59616d', 600: '#454c57', 700: '#343a44',
+          800: '#262b33', 900: '#20242b', 950: '#17181a',
+        },
+        blue: {
+          50:  '#e9eef4',
+          100: '#d7e1ec',
+          200: '#b3c6da',
+          300: '#84a5c2',
+          400: '#527fa8',
+          500: '#336695',
+          600: '#1d4e89',
+          700: '#173f6f',
+          800: '#123354',
+          900: '#0e2a46',
+          950: '#0a1f34',
+        },
+        emerald: {
+          50: '#eef4f0', 100: '#dce9e0', 200: '#b9d2c2', 300: '#8fb49d',
+          400: '#5f8f74', 500: '#3f7a5b', 600: '#2e6b4f', 700: '#26573f',
+          800: '#1f4634', 900: '#19382a', 950: '#10241b',
+        },
+        amber: {
+          50: '#faf5ea', 100: '#f3e8cf', 200: '#e6d2a3', 300: '#d4b672',
+          400: '#bd9648', 500: '#a37c2c', 600: '#8a6620', 700: '#6f511a',
+          800: '#594116', 900: '#463313', 950: '#2c200c',
+        },
+        red: {
+          50: '#faf0f0', 100: '#f3dcdc', 200: '#e5b8b8', 300: '#d18d8d',
+          400: '#b85c5c', 500: '#a63d3d', 600: '#9b2c2c', 700: '#7f2424',
+          800: '#662020', 900: '#511b1b', 950: '#331010',
+        },
+        // Charcoal (projector / dark surfaces)
         navy: {
-          50:  '#F4F6FA',
-          100: '#E8EAF0',
-          200: '#C8CCE0',
-          300: '#8E97BD',
-          400: '#5A6494',
-          500: '#3A456E',
-          600: '#27304F',
-          700: '#1C2238',
-          800: '#151A2D',
-          900: '#0F1322',
-          950: '#0A0D18',
+          50:  '#f2f3f5', 100: '#e6e8eb', 200: '#c9ccd1', 300: '#a7adb8',
+          400: '#7d8590', 500: '#59616d', 600: '#454c57', 700: '#34373d',
+          800: '#26282c', 900: '#1f2023', 950: '#17181a',
         },
         // Status colours only
-        success: {
-          50:  '#ECFDF5',
-          100: '#D1FAE5',
-          500: '#10B981',
-          600: '#059669',
-          700: '#047857',
-        },
-        warning: {
-          50:  '#FFFBEB',
-          100: '#FEF3C7',
-          400: '#FBBF24',
-          500: '#F59E0B',
-          600: '#D97706',
-          700: '#B45309',
-        },
-        danger: {
-          50:  '#FEF2F2',
-          100: '#FEE2E2',
-          500: '#EF4444',
-          600: '#DC2626',
-          700: '#B91C1C',
-        },
+        success: { 50:'#eef4f0', 100:'#dce9e0', 500:'#3f7a5b', 600:'#2e6b4f', 700:'#26573f' },
+        warning: { 50:'#faf5ea', 100:'#f3e8cf', 400:'#bd9648', 500:'#a37c2c', 600:'#8a6620', 700:'#6f511a' },
+        danger: { 50:'#faf0f0', 100:'#f3dcdc', 500:'#a63d3d', 600:'#9b2c2c', 700:'#7f2424' },
       },
       fontFamily: {
         sans: ['system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
@@ -94,9 +88,9 @@ export default {
         'sm':  '4px',
         'md':  '6px',
         'lg':  '8px',
-        'xl':  '12px',
-        '2xl': '16px',
-        '3xl': '20px',
+        'xl':  '8px',
+        '2xl': '10px',
+        '3xl': '12px',
       },
       boxShadow: {
         'xs':      '0 1px 2px 0 rgba(0,0,0,0.05)',
@@ -118,14 +112,6 @@ export default {
       },
       transitionTimingFunction: {
         'spring': 'cubic-bezier(0.16, 1, 0.3, 1)',
-      },
-      backgroundImage: {
-        'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
-        'dot-pattern': 'radial-gradient(circle, #cbd5e1 1px, transparent 1px)',
-      },
-      backgroundSize: {
-        'dot-sm': '20px 20px',
-        'dot-md': '28px 28px',
       },
     },
   },

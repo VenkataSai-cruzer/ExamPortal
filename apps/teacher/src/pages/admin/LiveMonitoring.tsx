@@ -363,7 +363,7 @@ export default function LiveMonitoring() {
       <div ref={projectorRef} className="fixed inset-0 bg-gray-950 text-white flex flex-col p-10 overflow-auto overscroll-contain">
         <div className="flex items-start justify-between gap-6">
           <div>
-            <div className="text-indigo-300 text-sm font-semibold uppercase tracking-widest">Examination in progress</div>
+            <div className="text-brand-300 text-sm font-semibold uppercase tracking-widest">Examination in progress</div>
             <h1 className="text-5xl font-bold mt-2">{displayExamTitle(snapshot.exam)}</h1>
           </div>
           <button className="btn-secondary" onClick={toggleProjector}>Exit projector mode</button>
@@ -377,26 +377,26 @@ export default function LiveMonitoring() {
           ].map((c) => (
             <div key={c.label} className="rounded-2xl bg-white/10 border border-white/10 p-8 text-center">
               <div className="text-7xl font-bold">{c.value}</div>
-              <div className="text-indigo-200 mt-2 text-lg">{c.label}</div>
+              <div className="text-brand-200 mt-2 text-lg">{c.label}</div>
             </div>
           ))}
         </div>
         <div className="mt-10">
           <h2 className="text-2xl font-semibold mb-4">Recent alerts</h2>
           {alerts.length === 0 ? (
-            <p className="text-indigo-200 text-xl">No alerts. The room is quiet.</p>
+            <p className="text-brand-200 text-xl">No alerts. The room is quiet.</p>
           ) : (
             <ul className="space-y-3">
               {alerts.map((e) => (
                 <li key={e.id} className="rounded-xl bg-amber-500/20 border border-amber-400/40 px-6 py-4 text-2xl">
                   {e.admission_number || 'Student'} — left the exam window
-                  <span className="text-indigo-200 text-lg ml-3">{e.created_at}</span>
+                  <span className="text-brand-200 text-lg ml-3">{e.created_at}</span>
                 </li>
               ))}
             </ul>
           )}
         </div>
-        <p className="mt-auto pt-10 text-indigo-300 text-lg">
+        <p className="mt-auto pt-10 text-brand-300 text-lg">
           Please remain seated and keep your eyes on your own screen. Raise your hand if you need help.
         </p>
       </div>
@@ -408,7 +408,7 @@ export default function LiveMonitoring() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Live Monitor</h1>
-          <p className="page-subtitle">Seated students, system health, progress and flags. If a PC gets stuck, move the student to a spare system — answers and time are preserved. <a className="text-indigo-600 hover:underline" href="/admin/lab-companion">Lab Companion (phone)</a> · <a className="text-indigo-600 hover:underline" href="/admin/cctv">CCTV</a></p>
+          <p className="page-subtitle">Seated students, system health, progress and flags. If a PC gets stuck, move the student to a spare system — answers and time are preserved. <a className="text-brand-600 hover:underline" href="/admin/lab-companion">Lab Companion (phone)</a> · <a className="text-brand-600 hover:underline" href="/admin/cctv">CCTV</a></p>
         </div>
         <div className="flex gap-2 items-center">
           <select
@@ -517,7 +517,7 @@ export default function LiveMonitoring() {
         <div className="card p-3">
           <div className="flex items-center justify-between mb-2">
             <h2 className="font-semibold text-gray-900">CCTV alerts</h2>
-            <Link className="text-sm text-indigo-600 hover:underline" to="/admin/cctv">Open CCTV setup</Link>
+            <Link className="text-sm text-brand-600 hover:underline" to="/admin/cctv">Open CCTV setup</Link>
           </div>
           <ul className="divide-y divide-gray-100 text-sm">
             {cctvAlerts.slice(0, 5).map((e: any) => (
@@ -657,14 +657,14 @@ export default function LiveMonitoring() {
             );
           })}
           {snapshot && snapshot.students.length === 0 && (
-            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No seated students for this exam yet. Start Kiosk prepares seating automatically. <Link className="text-indigo-600 hover:underline" to={`/admin/seating?examId=${snapshot.exam.id}`}>Open Seating</Link></div>
+            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No seated students for this exam yet. Start Kiosk prepares seating automatically. <Link className="text-brand-600 hover:underline" to={`/admin/seating?examId=${snapshot.exam.id}`}>Open Seating</Link></div>
           )}
           {snapshot && snapshot.students.length > 0 && visibleStudents.length === 0 && (
             <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">
               {studentFilter === 'offline' && !studentSearch
                 ? 'No offline systems — every expected PC is responding.'
                 : 'No students match your search/filter.'}{' '}
-              <button className="text-indigo-600 hover:underline" onClick={() => { setStudentSearch(''); setStudentFilter('all'); setStudentPage(1); }}>Clear filters</button>
+              <button className="text-brand-600 hover:underline" onClick={() => { setStudentSearch(''); setStudentFilter('all'); setStudentPage(1); }}>Clear filters</button>
             </div>
           )}
           {visibleStudents.length > LIVE_PAGE_SIZE && (

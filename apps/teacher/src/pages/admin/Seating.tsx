@@ -229,7 +229,7 @@ export default function Seating() {
             </select>
           </div>
         </div>
-        <div className="rounded-lg bg-indigo-50 border border-indigo-100 px-3 py-2 text-sm text-indigo-900">
+        <div className="rounded-lg bg-brand-50 border border-brand-100 px-3 py-2 text-sm text-brand-900">
           {mode === 'normal'
             ? 'Normal: every active student in the exam class is assigned automatically in roll-number order to approved systems in physical row → seat → system-number order. No manual system selection.'
             : 'Toast: every active student in the exam class is assigned randomly to approved systems. Download the faculty PDF to announce each student’s system.'}

@@ -48,7 +48,7 @@ export default function AdminLogin() {
       {/* Top bar */}
       <header className="h-14 border-b border-gray-100 flex items-center px-6 sm:px-8">
         <Link to="/" className="flex items-center gap-2.5 text-gray-900 hover:opacity-80 transition-opacity">
-          <div className="w-7 h-7 rounded-lg bg-gray-900 flex items-center justify-center text-white">
+          <div className="w-7 h-7 rounded-md bg-brand-600 flex items-center justify-center text-white">
             <LogoMark />
           </div>
           <span className="font-semibold text-sm tracking-tight">Proctify</span>

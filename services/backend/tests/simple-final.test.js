@@ -133,3 +133,47 @@ test('portals use the approved professional palette, no AI indigo/gradients', ()
   assert.match(facultyCss, /--blue: #1d4e89/);
   assert.doesNotMatch(facultyCss, /1d4ed8|gradient|999px/);
 });
+
+
+test('teacher professional app shell: account in header, independent scroll', () => {
+  const layout = read('apps/teacher/src/components/AdminLayout.tsx');
+  const css = read('apps/teacher/src/index.css');
+  // Account + sign out live in the top header dropdown, not sidebar bottom.
+  assert.match(layout, /aria-haspopup="menu"/);
+  assert.match(layout, /role="menu" aria-label="Account"/);
+  assert.doesNotMatch(layout, /User \+ logout/);
+  const sidebar = layout.slice(layout.indexOf('data-shell="sidebar"'), layout.indexOf('data-shell="topbar"'));
+  assert.doesNotMatch(sidebar, /Sign out/);
+  assert.doesNotMatch(sidebar, /admin\?\.full_name/);
+  // Independent scroll regions: sidebar nav + main only; document locked.
+  assert.match(layout, /data-shell="sidebar-nav"[^>]*overflow-y-auto/);
+  assert.match(layout, /data-shell="main-scroll"[^>]*overflow-y-auto/);
+  assert.match(css, /html\.admin-shell[\s\S]*overflow: hidden/);
+  assert.match(css, /\.admin-sidebar-nav/);
+  // Collapse persists and is accessible.
+  assert.match(layout, /proctify-sidebar-collapsed/);
+  assert.match(layout, /aria-pressed=\{sidebarCollapsed\}/);
+  // Account menu closes on outside click and Escape.
+  assert.match(layout, /accountMenuRef/);
+  assert.match(layout, /e\.key === 'Escape'/);
+});
+
+
+test('faculty professional app shell + alive dashboard, no stat wall', () => {
+  const app = read('apps/faculty-portal/src/App.tsx');
+  const css = read('apps/faculty-portal/src/index.css');
+  assert.match(app, /data-shell="sidebar"/);
+  assert.match(app, /data-shell="sidebar-nav"/);
+  assert.match(app, /data-shell="main-scroll"/);
+  assert.match(app, /aria-haspopup="menu"/);
+  assert.match(app, /proctify-faculty-sidebar-collapsed/);
+  assert.doesNotMatch(app, /className="tabs"/);
+  const overview = app.slice(app.indexOf('function Overview'), app.indexOf('/* Import saving'));
+  assert.doesNotMatch(overview, /className="stats"/);
+  assert.match(app, /Next action/);
+  assert.match(app, /Recent exams/);
+  assert.match(app, /summary-strip/);
+  assert.match(css, /\.app-shell \{[^}]*overflow: hidden/);
+  assert.match(css, /\.sidebar-nav \{[^}]*overflow-y: auto/);
+  assert.match(css, /\.main \{[^}]*overflow-y: auto/);
+});

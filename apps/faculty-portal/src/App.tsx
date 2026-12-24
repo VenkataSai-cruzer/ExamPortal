@@ -57,6 +57,27 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [syncNote, setSyncNote] = useState('');
   const loadedFor = useRef<string>('');
+  const [navOpen, setNavOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem('proctify-faculty-sidebar-collapsed') === '1'; } catch { return false; }
+  });
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    try { localStorage.setItem('proctify-faculty-sidebar-collapsed', collapsed ? '1' : '0'); } catch { /* private mode */ }
+  }, [collapsed]);
+  useEffect(() => {
+    if (!accountOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (accountRef.current && !accountRef.current.contains(e.target as Node)) setAccountOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setAccountOpen(false); setNavOpen(false); } };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onPointer); document.removeEventListener('keydown', onKey); };
+  }, [accountOpen]);
+  useEffect(() => { setNavOpen(false); setAccountOpen(false); mainRef.current?.scrollTo({ top: 0 }); }, [tab]);
   const toastTimer = useRef<number>(0);
 
   const facultyId = profile?.id || '';
@@ -194,58 +215,109 @@ export default function App() {
   }
 
   const ctx: Ctx = { data, facultyId, mode, applyUpserts, removeRow, notify, go: setTab };
-  const tabs: [Tab, string][] = [
-    ['overview', 'Home'], ['classes', 'Classes'], ['subjects', 'Subjects'],
-    ['students', 'Students'], ['questions', 'Questions'], ['exams', 'Exams'],
-    ['publish', 'Publish'], ['labs', 'Labs'], ['results', 'Results'],
+  const navGroups: { label: string; items: [Tab, string][] }[] = [
+    { label: 'Overview', items: [['overview', 'Home']] },
+    { label: 'Prepare', items: [['classes', 'Classes'], ['subjects', 'Subjects'], ['students', 'Students'], ['questions', 'Questions']] },
+    { label: 'Exam', items: [['exams', 'Exams'], ['publish', 'Publish'], ['labs', 'Labs']] },
+    { label: 'After exam', items: [['results', 'Results']] },
   ];
+  const pageTitle = navGroups.flatMap((g) => g.items).find(([key]) => key === tab)?.[1] || 'Home';
+  const initials = (profile.full_name || profile.email || 'F')
+    .split(/[\s@.]+/).filter(Boolean).map((n) => n[0]).join('').slice(0, 2).toUpperCase();
 
   return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="brand">
-          <BrandMark />
-          <div>
-            <strong>Proctify Faculty Portal</strong>
-            <span>Prepare anywhere · exams run only in the lab</span>
+    <div className={`app-shell${collapsed ? ' collapsed' : ''}`}>
+      {navOpen && <div className="nav-overlay" onClick={() => setNavOpen(false)} />}
+      <aside className={`sidebar${navOpen ? ' open' : ''}`} data-shell="sidebar" aria-label="Faculty">
+        <div className="sidebar-brand">
+          <BrandMark size={28} />
+          <span className="sidebar-brand-text">
+            <strong>Proctify</strong>
+            <small>Faculty Portal</small>
+          </span>
+        </div>
+        <nav className="sidebar-nav" data-shell="sidebar-nav" aria-label="Faculty sections">
+          {navGroups.map((group) => (
+            <div key={group.label} className="nav-group">
+              <div className="nav-group-label">{group.label}</div>
+              {group.items.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  title={collapsed ? label : undefined}
+                  aria-current={tab === key ? 'page' : undefined}
+                  className={tab === key ? 'nav-item active' : 'nav-item'}
+                  onClick={() => setTab(key)}
+                >
+                  <span className="nav-initial" aria-hidden="true">{label[0]}</span><span className="nav-label">{label}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="sidebar-foot">
+          <span>Prepare anywhere.</span>
+          <span>Exams run only in the lab.</span>
+        </div>
+      </aside>
+
+      <div className="shell-main">
+        <header className="topbar" data-shell="topbar">
+          <div className="row gap">
+            <button type="button" className="btn ghost small nav-toggle" aria-label="Open menu" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>☰</button>
+            <button type="button" className="btn ghost small collapse-toggle" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+            </button>
+            <div className="page-context">
+              <strong>{pageTitle}</strong>
+              <span>{mode === 'demo' ? 'Demo · local data only' : (syncNote || 'Saved online')}</span>
+            </div>
           </div>
-        </div>
-        <div className="row gap wrap">
-          {mode === 'demo'
-            ? <span className="badge warn">DEMO MODE — local data only</span>
-            : <span className="badge ok">Saved online</span>}
-          <span className="small muted">{profile.full_name || profile.email}</span>
-          <button className="btn ghost small" onClick={leave}>Sign out</button>
-        </div>
-      </header>
-      <nav className="tabs">
-        {tabs.map(([key, label]) => (
-          <button key={key} className={tab === key ? 'tab active' : 'tab'} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </nav>
-      <main className="main">
-        {mode === 'demo' && (
-          <p className="alert warn">
-            <strong>Demo mode:</strong> {supabaseConfigured
-              ? 'you chose the local demo. Nothing is uploaded.'
-              : 'Online sign-in is not set up here, so data stays in this browser.'}
-            {' '}Sample data is included so you can explore; publishing needs a Google account with a paired lab.
-          </p>
-        )}
-        {banner && <p className="alert error">{banner} <button className="btn ghost small" onClick={() => setBanner('')}>Dismiss</button></p>}
-        {tab === 'overview' && <Overview ctx={ctx} syncNote={syncNote} profile={profile} />}
-        {tab === 'classes' && <RegistrySection ctx={ctx} kind="classes" />}
-        {tab === 'subjects' && <RegistrySection ctx={ctx} kind="subjects" />}
-        {tab === 'students' && <StudentsSection ctx={ctx} />}
-        {tab === 'questions' && <QuestionsSection ctx={ctx} />}
-        {tab === 'exams' && <ExamsSection ctx={ctx} />}
-        {tab === 'publish' && <PublishSection ctx={ctx} />}
-        {tab === 'labs' && <LabsSection ctx={ctx} />}
-        {tab === 'results' && <ResultsSection ctx={ctx} refresh={() => loadData(facultyId, mode === 'supabase')} />}
-      </main>
-      <PortalFooter />
+          <div className="account" ref={accountRef}>
+            <button type="button" className="account-btn" aria-haspopup="menu" aria-expanded={accountOpen} aria-label={`Account: ${profile.full_name || profile.email}`} onClick={() => setAccountOpen((v) => !v)}>
+              <span className="avatar">{initials}</span>
+              <span className="account-name">
+                <strong>{profile.full_name || profile.email}</strong>
+                <small>{profile.email}</small>
+              </span>
+              <span aria-hidden="true" className="muted">▾</span>
+            </button>
+            {accountOpen && (
+              <div className="account-menu" role="menu" aria-label="Account">
+                <div className="account-menu-head">
+                  <strong>{profile.full_name || profile.email}</strong>
+                  <span>{profile.email}</span>
+                  <span>{mode === 'demo' ? 'Demo mode' : 'Google account'}</span>
+                </div>
+                <a role="menuitem" href={WEBSITE_URL} target="_blank" rel="noopener noreferrer">Proctify website</a>
+                <a role="menuitem" href={`${WEBSITE_URL}/support`} target="_blank" rel="noopener noreferrer">Support</a>
+                <button type="button" role="menuitem" onClick={leave}>Sign out</button>
+              </div>
+            )}
+          </div>
+        </header>
+
+        <main className="main" data-shell="main-scroll" ref={mainRef}>
+          <div className="main-inner">
+            {mode === 'demo' && (
+              <p className="alert warn demo-banner">
+                <strong>Demo mode</strong> — local sample data, nothing is uploaded. Publishing needs a Google account with a paired lab.
+              </p>
+            )}
+            {banner && <p className="alert error">{banner} <button className="btn ghost small" onClick={() => setBanner('')}>Dismiss</button></p>}
+            {tab === 'overview' && <Overview ctx={ctx} syncNote={syncNote} profile={profile} />}
+            {tab === 'classes' && <RegistrySection ctx={ctx} kind="classes" />}
+            {tab === 'subjects' && <RegistrySection ctx={ctx} kind="subjects" />}
+            {tab === 'students' && <StudentsSection ctx={ctx} />}
+            {tab === 'questions' && <QuestionsSection ctx={ctx} />}
+            {tab === 'exams' && <ExamsSection ctx={ctx} />}
+            {tab === 'publish' && <PublishSection ctx={ctx} />}
+            {tab === 'labs' && <LabsSection ctx={ctx} />}
+            {tab === 'results' && <ResultsSection ctx={ctx} refresh={() => loadData(facultyId, mode === 'supabase')} />}
+            <PortalFooter />
+          </div>
+        </main>
+      </div>
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
@@ -375,43 +447,162 @@ function LoginScreen({ onDemo, onGmail, banner }: {
 
 function Overview({ ctx, syncNote, profile }: { ctx: Ctx; syncNote: string; profile: FacultyProfile }) {
   const { data } = ctx;
-  const stats: [string, number, Tab][] = [
+  const [labs, setLabs] = useState<LabPairing[] | null>(null);
+  useEffect(() => {
+    if (ctx.mode !== 'supabase') { setLabs([]); return; }
+    let live = true;
+    listLabPairings()
+      .then((rows) => { if (live) setLabs(rows.filter((l) => isActiveLabPairing(l))); })
+      .catch(() => { if (live) setLabs([]); });
+    return () => { live = false; };
+  }, [ctx.mode]);
+
+  const drafts = data.exam_drafts.filter((e) => e.status === 'draft');
+  const recentExams = [...data.exam_drafts]
+    .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
+    .slice(0, 5);
+  const latestResult = [...data.results]
+    .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))[0];
+
+  // One clear next action from real state — never invented.
+  const next: { title: string; detail: string; action: string; tab: Tab } =
+    data.classes.length === 0
+      ? { title: 'Create your first class', detail: 'Add a class (for example III CSE-A), then import its students.', action: 'Create class', tab: 'classes' }
+      : data.students.length === 0
+        ? { title: 'Import your students', detail: 'Upload CSV, Excel or PDF, review the preview, then save.', action: 'Import students', tab: 'students' }
+        : data.questions.length === 0
+          ? { title: 'Add questions', detail: 'Type questions or import them with a reviewed preview.', action: 'Add questions', tab: 'questions' }
+          : data.exam_drafts.length === 0
+            ? { title: 'Create your first exam', detail: 'Pick class, subject, duration and seating. No date or time needed.', action: 'New exam', tab: 'exams' }
+            : drafts.length > 0
+              ? { title: `Publish “${drafts[0].title}” to the lab`, detail: 'The lab receives it in Receive Exam and runs it offline on kiosks.', action: 'Publish to lab', tab: 'publish' }
+              : latestResult
+                ? { title: 'Results are in', detail: `${latestResult.exam_title} · ${latestResult.attempts.length} attempt(s) received from the lab.`, action: 'View results', tab: 'results' }
+                : { title: 'Everything is ready', detail: 'Create another exam, or check your paired labs before the next slot.', action: 'New exam', tab: 'exams' };
+
+  const summary: [string, number, Tab][] = [
     ['Classes', data.classes.length, 'classes'],
-    ['Subjects', data.subjects.length, 'subjects'],
     ['Students', data.students.length, 'students'],
     ['Questions', data.questions.length, 'questions'],
-    ['Exam drafts', data.exam_drafts.length, 'exams'],
-    ['Published packages', data.packages.length, 'publish'],
+    ['Drafts', drafts.length, 'exams'],
+    ['Published', data.packages.length, 'publish'],
     ['Result sets', data.results.length, 'results'],
   ];
+
   return (
     <>
-      <section className="card">
-        <h2>Welcome{profile.full_name ? `, ${profile.full_name}` : ''}</h2>
-        <p className="muted">
-          {profile.email} · {ctx.mode === 'demo' ? 'Demo (local only)' : 'Google account'}
-          {syncNote ? ` · ${syncNote}` : ''}
-        </p>
-        <div className="stats">
-          {stats.map(([label, n, tab]) => (
-            <button key={label} className="stat" onClick={() => ctx.go(tab)}>
-              <strong>{n}</strong><span>{label}</span>
-            </button>
-          ))}
+      <section className="dash-head">
+        <div>
+          <h2>Welcome{profile.full_name ? `, ${profile.full_name.split(' ')[0]}` : ''}</h2>
+          <p className="muted">{profile.email} · {ctx.mode === 'demo' ? 'Demo (local only)' : 'Google account'}{syncNote ? ` · ${syncNote}` : ''}</p>
+        </div>
+        <div className="row gap wrap">
+          <button className="btn" onClick={() => ctx.go('exams')}>New exam</button>
+          <button className="btn secondary" onClick={() => ctx.go('publish')}>Publish to lab</button>
         </div>
       </section>
-      <section className="card">
-        <h3>Simple flow</h3>
-        <ol className="steps">
-          <li><strong>Prepare once:</strong> classes, subjects, students, questions (type or import CSV/Excel/PDF and review before saving).</li>
-          <li><strong>Create exam → Publish:</strong> pick class, subject, duration, seating Normal (roll order) or Toast (random), then Publish to lab. One-time only: pair the lab with a 6-digit code from <strong>Labs</strong>.</li>
-          <li><strong>Lab runs it offline</strong> on kiosks; results come back here automatically.</li>
-        </ol>
-        <p className="muted small">
-          There is no online student mode. Answer keys are encrypted inside every
-          package and are decrypted only on the lab server.
-        </p>
+
+      <section className="card next-action">
+        <div>
+          <span className="eyebrow-inline">Next action</span>
+          <h3>{next.title}</h3>
+          <p className="muted">{next.detail}</p>
+        </div>
+        <button className="btn" onClick={() => ctx.go(next.tab)}>{next.action} →</button>
       </section>
+
+      <div className="summary-strip" aria-label="Your data summary">
+        {summary.map(([label, n, tab]) => (
+          <button key={label} className="summary-item" onClick={() => ctx.go(tab)}>
+            <strong>{n}</strong><span>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="dash-grid">
+        <section className="card">
+          <div className="row between">
+            <h3>Recent exams</h3>
+            <button className="btn ghost small" onClick={() => ctx.go('exams')}>All exams</button>
+          </div>
+          {recentExams.length === 0 ? (
+            <div className="empty-state">
+              <p>No exams yet.</p>
+              <button className="btn secondary" onClick={() => ctx.go('exams')}>Create your first exam</button>
+            </div>
+          ) : (
+            <ul className="dash-list">
+              {recentExams.map((e) => (
+                <li key={e.id}>
+                  <button className="dash-row" onClick={() => ctx.go(e.status === 'draft' ? 'publish' : 'exams')}>
+                    <span className="grow">
+                      <strong>{e.title}</strong>
+                      <small>{e.class_code} · {e.subject_code} · {e.duration_minutes} min · {e.seating_mode === 'toast' ? 'Toast' : 'Normal'} seating</small>
+                    </span>
+                    <span className={e.status === 'published' ? 'badge ok' : 'badge'}>{e.status === 'published' ? 'Published' : 'Draft'}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="row gap wrap quick-actions">
+            <button className="btn secondary small" onClick={() => ctx.go('students')}>Import students</button>
+            <button className="btn secondary small" onClick={() => ctx.go('questions')}>Import questions</button>
+            <button className="btn secondary small" onClick={() => ctx.go('classes')}>Classes</button>
+          </div>
+        </section>
+
+        <div className="dash-side">
+          <section className="card">
+            <div className="row between">
+              <h3>Labs</h3>
+              <button className="btn ghost small" onClick={() => ctx.go('labs')}>Manage</button>
+            </div>
+            {ctx.mode === 'demo' ? (
+              <p className="muted small">Lab pairing needs a Google account. In the lab, pair once with a 6-digit code.</p>
+            ) : labs === null ? (
+              <p className="muted small">Checking paired labs…</p>
+            ) : labs.length === 0 ? (
+              <div className="empty-state">
+                <p>No lab paired yet.</p>
+                <button className="btn secondary" onClick={() => ctx.go('labs')}>Pair a lab</button>
+              </div>
+            ) : (
+              <ul className="dash-list">
+                {labs.map((l) => (
+                  <li key={l.id} className="dash-row static">
+                    <span className="grow"><strong>{l.lab_name}</strong><small>Paired lab</small></span>
+                    <span className="badge ok">Paired</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="row between">
+              <h3>Latest results</h3>
+              <button className="btn ghost small" onClick={() => ctx.go('results')}>All results</button>
+            </div>
+            {!latestResult ? (
+              <p className="muted small">No results yet. After the lab ends an exam, results appear here automatically.</p>
+            ) : (
+              <button className="dash-row" onClick={() => ctx.go('results')}>
+                <span className="grow">
+                  <strong>{latestResult.exam_title}</strong>
+                  <small>{latestResult.class_code} · {latestResult.subject_code} · {latestResult.attempts.length} attempt(s)</small>
+                </span>
+                <span aria-hidden="true">→</span>
+              </button>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <p className="muted small dash-note">
+        Simple flow: prepare once → create exam → Publish to lab → lab runs it offline on kiosks → results come back here.
+        There is no online student mode; answer keys stay encrypted until the lab server.
+      </p>
     </>
   );
 }

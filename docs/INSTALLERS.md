@@ -30,7 +30,7 @@ Python or Docker by hand.
 ```text
 # local (Windows or Linux), Node 22:
 cd apps/teacher && npm ci && npm run build && npm run build:student && cd ..
-cd services/backend && npm ci --omit=dev && cd ..
+cd services/backend && npm ci --omit=dev --ignore-scripts && cd ..
 cd services/kiosk-agent && npm ci --omit=dev && cd ..
 npm run installers:stage
 npm run installers:validate

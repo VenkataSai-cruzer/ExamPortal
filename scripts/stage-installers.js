@@ -23,6 +23,17 @@ let failed = false;
 for (const [rel, fix] of checks) {
   if (!fs.existsSync(path.join(root, rel))) { console.error(`MISSING ${rel}\n  fix: ${fix}`); failed = true; }
 }
+// electron-builder silently drops a symlinked node_modules from
+// extraResources, producing an installer whose agent/backend cannot
+// start. Refuse to stage instead of shipping that.
+for (const rel of ['services/backend/node_modules', 'services/kiosk-agent/node_modules']) {
+  try {
+    if (fs.lstatSync(path.join(root, rel)).isSymbolicLink()) {
+      console.error(`SYMLINKED ${rel} — installers would silently miss dependencies.\n  fix: rm ${rel} && cd ${path.dirname(rel)} && npm ci --omit=dev --ignore-scripts`);
+      failed = true;
+    }
+  } catch (e) {}
+}
 if (failed) process.exit(1);
 const major = Number(process.versions.node.split('.')[0]);
 if (major !== 22) console.warn(`WARNING: staging with Node ${process.versions.node}; CI/release uses Node 22 so native modules match the bundled runtime.`);

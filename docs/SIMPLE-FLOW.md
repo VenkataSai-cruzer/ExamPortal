@@ -13,6 +13,10 @@ files, copy keys, run scripts, or install Docker/Python by hand.
    One-time only: Labs → Create pairing code.
 
 ## Lab (Teacher app)
+Labs are homogeneous — Windows teacher + Windows students, or Linux
+teacher + Linux students. Same flow and same exam package in either.
+Windows Lab installs the two `.exe` files; Linux Lab installs the two
+`.deb` files (double-click, no terminal; AppImage is Advanced only).
 1. One-time: install Teacher + Student Kiosk, approve PCs in
    Laboratory (PC-001, row/seat, spares), pair with 6-digit code in
    **Receive Exam**. Optional CCTV: save camera → Start detection
@@ -42,7 +46,7 @@ files, copy keys, run scripts, or install Docker/Python by hand.
 | Results | PDF / Excel, Certificates, Send to faculty | Question analysis, regrade/fix key, reports, retention |
 | Import | File → editable preview → Save | Add/update modes, templates |
 | Laboratory | Approve PC → assign PC-001 row/seat (once) | Kiosk updates/history, Wake-on-LAN, health |
-| Install/update | Install once; updates automatic when idle | Check now, update history |
+| Install/update | Install once; Windows/AppImage updates automatic when idle, Linux .deb updates by installing the new .deb (data kept) | Check now, update history |
 | Settings | Profile, Faculty, Classes & Subjects, Backup | 2FA, restore, activity log integrity |
 
 ## Student (lab kiosk only)
@@ -64,8 +68,11 @@ No online student mode. No phone/QR attendance. No lab slot calendar.
 - Installers bundle everything; first run creates config/secrets.
 - Pairing is a 6-digit code; package key is automatic, never shown.
 - CCTV detection setup is automatic on first Start.
-- Updates are automatic/idle-safe; index.html is never cached and
+- Updates are automatic/idle-safe on Windows/AppImage; Linux .deb
+  updates by installing the new .deb (no broken updater loop); index.html is never cached and
   /api/health reports the exact frontend build, so a stale UI after
   an update cannot silently keep old code (exports root cause).
 - Developer scripts (final-batch etc.) are for development only,
   never a faculty step.
+
+Lab day: [LAB-HANDOVER.md](LAB-HANDOVER.md) — install, hand over, test, fix loop, database rules.

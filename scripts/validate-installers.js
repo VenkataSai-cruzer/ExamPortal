@@ -30,6 +30,17 @@ check('Agent hosted stop (no taskkill host)', read('services/kiosk-agent/agent.j
 check('Teacher first-run + login item', read('apps/teacher-installer/main.js').includes('showFirstRunWindow') && read('apps/teacher-installer/main.js').includes('setLoginItemSettings'));
 check('Teacher legacy data migration', read('apps/teacher-installer/main.js').includes('migrateLegacyUserData'));
 check('Linux targets both', teacher.build.linux.target.includes('AppImage') && student.build.linux.target.includes('AppImage'));
+check('Linux deb primary both', teacher.build.linux.target[0] === 'deb' && student.build.linux.target[0] === 'deb');
+check('Linux executable names', teacher.build.linux.executableName === 'proctify-teacher' && student.build.linux.executableName === 'proctify-student-kiosk');
+check('Teacher deb pulls Python for CCTV', teacher.build.deb.depends.some((d) => d.startsWith('python3')) && teacher.build.deb.depends.includes('python3-venv'));
+check('Linux autostart both apps', teacher.build.files.includes('linux-autostart.js') && student.build.files.includes('linux-autostart.js')
+  && read('apps/teacher-installer/main.js').includes('ensureLinuxAutostart')
+  && read('apps/student-kiosk/main.js').includes('ensureLinuxAutostart'));
+check('Deb installs never start electron-updater', read('apps/teacher-installer/main.js').includes('CAN_AUTO_UPDATE')
+  && read('apps/student-kiosk/main.js').includes('CAN_AUTO_UPDATE'));
+check('Packaged teacher backend runtime', read('apps/teacher-installer/main.js').includes('process.versions.electron'));
+check('Website Windows Lab / Linux Lab groups', read('apps/website/src/components/Downloads.tsx').includes('Windows Lab')
+  && read('apps/website/src/components/Downloads.tsx').includes('Linux Lab'));
 const wf = read('.github/workflows/release.yml');
 check('Release workflow tag + windows + linux + checksums', wf.includes("tags: ['v*']") && wf.includes('windows-latest') && wf.includes('ubuntu-latest') && wf.includes('SHA256SUMS'));
 check('Teacher auto-update channel', teacher.build.publish[0].channel === 'teacher' && teacher.dependencies['electron-updater']);

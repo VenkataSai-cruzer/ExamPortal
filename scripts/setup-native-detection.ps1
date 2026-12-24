@@ -6,8 +6,11 @@
 #  install with "running scripts is disabled on this system".)
 #
 # What it does, once:
-#   1. Finds a real Python 3.10-3.13 (prefer 3.12). The Microsoft Store
-#      python.exe stub is detected and rejected.
+#   1. Finds a real Python 3.10-3.13 (prefer 3.12) via PATH refreshed
+#      from the registry, the PythonCore registry keys, the standard
+#      per-user/all-users install folders, and the py launcher - so a
+#      winget install done seconds ago is found without reopening
+#      PowerShell. The Microsoft Store python.exe stub is rejected.
 #   2. Creates services\detector\.venv and installs OpenCV + numpy INTO IT, so
 #      no admin rights, no pip --user confusion, and Proctify always
 #      spawns exactly this interpreter.
@@ -39,8 +42,33 @@ function Invoke-Checked {
   }
 }
 
+function Update-PathFromRegistry {
+  # A shell opened before Python was installed keeps the old PATH, so
+  # `py`/`python` stay invisible even though winget just installed
+  # Python 3.12. Re-read Machine + User PATH from the registry and
+  # merge (keeping any entries this process already had).
+  $seen = @{}
+  $merged = @()
+  foreach ($source in @(
+      [Environment]::GetEnvironmentVariable('Path', 'Machine'),
+      [Environment]::GetEnvironmentVariable('Path', 'User'),
+      $env:Path)) {
+    if (-not $source) { continue }
+    foreach ($entry in ($source -split ';')) {
+      $trimmed = $entry.Trim()
+      if ($trimmed -and -not $seen.ContainsKey($trimmed.ToLowerInvariant())) {
+        $seen[$trimmed.ToLowerInvariant()] = $true
+        $merged += $trimmed
+      }
+    }
+  }
+  if ($merged.Count) { $env:Path = $merged -join ';' }
+}
+
 function Test-PythonCandidate {
   param([string]$Exe, [string[]]$Prefix)
+  if ($null -eq $Prefix) { $Prefix = @() }
+  if ($Exe -match '[\\/]' -and -not (Test-Path -LiteralPath $Exe)) { return $null }
   # Prints "<executable>|<major>.<minor>" only for a usable Python.
   $probe = 'import sys; print(sys.executable + "|" + str(sys.version_info[0]) + "." + str(sys.version_info[1]))'
   try {
@@ -64,30 +92,94 @@ function Test-PythonCandidate {
 # NOTE: candidates are objects, not nested arrays: slicing a 1-element
 # array with [1..0] in PowerShell yields indices 1,0 and corrupts the
 # argument list (the old script's `python` fallback never worked).
-$candidates = @(
-  @{ Exe = 'py'; Prefix = @('-3.12') },
-  @{ Exe = 'py'; Prefix = @('-3.11') },
-  @{ Exe = 'py'; Prefix = @('-3.13') },
-  @{ Exe = 'py'; Prefix = @('-3.10') },
-  @{ Exe = 'py'; Prefix = @('-3') },
-  @{ Exe = 'python'; Prefix = @() },
-  @{ Exe = 'python3'; Prefix = @() }
-)
-if ($env:CBT_PYTHON) {
-  $candidates = @(@{ Exe = $env:CBT_PYTHON; Prefix = @() }) + $candidates
+# The candidate list is rebuilt on every search: after a winget
+# install the PATH, registry keys and install folders all change, and
+# this same shell must see the new Python without being reopened.
+function Get-PythonCandidates {
+  Update-PathFromRegistry
+  # Script scope: the nested Add-Candidate helper must append to the
+  # same list this function returns (a plain $list would be local).
+  $script:candidateList = @()
+  $seen = @{}
+  function Add-Candidate([string]$Exe, [string[]]$Prefix) {
+    if (-not $Exe) { return }
+    if ($null -eq $Prefix) { $Prefix = @() }
+    $key = ($Exe + ' ' + ($Prefix -join ' ')).ToLowerInvariant()
+    if ($seen.ContainsKey($key)) { return }
+    $seen[$key] = $true
+    $script:candidateList += @{ Exe = $Exe; Prefix = $Prefix }
+  }
+  if ($env:CBT_PYTHON) { Add-Candidate $env:CBT_PYTHON @() }
+
+  $versions = @('3.12', '3.11', '3.13', '3.10')
+  # 1. Registry: where the python.org / winget installer registered
+  #    itself, even when PATH was never updated for this shell.
+  foreach ($version in $versions) {
+    foreach ($hive in @('HKCU:', 'HKLM:')) {
+      foreach ($view in @('', 'WOW6432Node\')) {
+        $keyPath = "$hive\SOFTWARE\${view}Python\PythonCore\$version\InstallPath"
+        $installPath = Get-ItemPropertyValue -Path $keyPath -Name '(Default)' -ErrorAction SilentlyContinue
+        if ($installPath) {
+          Add-Candidate (Join-Path $installPath 'python.exe') @()
+        }
+        $executablePath = Get-ItemPropertyValue -Path $keyPath -Name 'ExecutablePath' -ErrorAction SilentlyContinue
+        if ($executablePath) { Add-Candidate $executablePath @() }
+      }
+    }
+  }
+  # 2. Standard install folders: winget per-user installs land in
+  #    %LOCALAPPDATA%\Programs\Python\Python312, all-users installs in
+  #    Program Files, and neither is on this shell's stale PATH.
+  $roots = @()
+  if ($env:LOCALAPPDATA) { $roots += Join-Path $env:LOCALAPPDATA 'Programs\Python' }
+  if ($env:ProgramFiles) { $roots += $env:ProgramFiles }
+  if (${env:ProgramFiles(x86)}) { $roots += ${env:ProgramFiles(x86)} }
+  foreach ($version in $versions) {
+    $folder = 'Python' + ($version -replace '\.', '')
+    foreach ($rootDir in $roots) {
+      Add-Candidate (Join-Path $rootDir "$folder\python.exe") @()
+    }
+    Add-Candidate "C:\$folder\python.exe" @()
+  }
+  # 3. py launcher by full path (per-user Launcher folder / System32),
+  #    then whatever PATH now resolves.
+  $launchers = @()
+  if ($env:LOCALAPPDATA) {
+    $launchers += Join-Path $env:LOCALAPPDATA 'Programs\Python\Launcher\py.exe'
+  }
+  if ($env:SystemRoot) { $launchers += Join-Path $env:SystemRoot 'py.exe' }
+  $launchers += 'py'
+  foreach ($launcher in $launchers) {
+    foreach ($version in $versions) { Add-Candidate $launcher @("-$version") }
+    Add-Candidate $launcher @('-3')
+  }
+  Add-Candidate 'python' @()
+  Add-Candidate 'python3' @()
+  return $script:candidateList
 }
-$py = $null
-foreach ($candidate in $candidates) {
-  $py = Test-PythonCandidate -Exe $candidate.Exe -Prefix $candidate.Prefix
-  if ($py) { break }
+
+function Find-Python {
+  foreach ($candidate in (Get-PythonCandidates)) {
+    $found = Test-PythonCandidate -Exe $candidate.Exe -Prefix $candidate.Prefix
+    if ($found) { return $found }
+  }
+  return $null
 }
+
+$py = Find-Python
 if (-not $py -and (Get-Command winget -ErrorAction SilentlyContinue)) {
   Write-Host 'Python not found. Installing Python 3.12 automatically (one time)...'
   & winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
-  foreach ($candidate in $candidates) { $py = Test-PythonCandidate -Exe $candidate.Exe -Prefix $candidate.Prefix; if ($py) { break } }
+  # winget may report "already installed" and change nothing, or may
+  # have installed into %LOCALAPPDATA%\Programs\Python\Python312
+  # without touching this shell's PATH. Either way, search again from
+  # scratch (refreshed PATH + registry + install folders).
+  $py = Find-Python
 }
 if (-not $py) {
   Write-Host 'No usable Python 3.10-3.13 found (the Microsoft Store stub does not count).'
+  Write-Host 'Searched: refreshed PATH, Python registry keys,'
+  Write-Host '  %LOCALAPPDATA%\Programs\Python\Python312, Program Files, py launcher.'
   Write-Host 'Fix, in order:'
   Write-Host '  1. Install Python 3.12 from https://www.python.org/downloads/'
   Write-Host '     and tick "Add python.exe to PATH" in the installer.'
@@ -95,7 +187,7 @@ if (-not $py) {
   Write-Host '  2. If typing `python` opens the Microsoft Store: Windows Settings >'
   Write-Host '     Apps > Advanced app settings > App execution aliases > turn OFF'
   Write-Host '     python.exe and python3.exe.'
-  Write-Host '  3. Close and reopen PowerShell, then re-run this script.'
+  Write-Host '  3. Re-run this script (no need to reopen PowerShell).'
   exit 1
 }
 Write-Host "Using Python $($py.Version): $($py.Executable)"

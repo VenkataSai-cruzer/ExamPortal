@@ -44,6 +44,46 @@ let startGeneration = 0; // bumped by stop() to cancel an in-flight start
 const secret = process.env.CBT_CCTV_WEBHOOK_SECRET
   || crypto.randomBytes(24).toString('hex');
 
+// Windows: a backend started from a shell opened before Python was
+// installed inherits a stale PATH, so `py`/`python` resolve to nothing
+// (or the Store stub) even though winget installed Python 3.12 into
+// %LOCALAPPDATA%\Programs\Python\Python312. Probe the standard
+// per-user/all-users install folders and the py launcher by full path
+// before falling back to PATH names.
+function windowsKnownPythonCandidates(env = process.env, exists = fs.existsSync) {
+  const candidates = [];
+  const seen = new Set();
+  const add = (cmd, prefix = []) => {
+    const key = `${cmd} ${prefix.join(' ')}`.toLowerCase();
+    if (!cmd || seen.has(key) || !exists(cmd)) return;
+    seen.add(key);
+    candidates.push([cmd, prefix]);
+  };
+  const versions = ['312', '311', '313', '310'];
+  const roots = [];
+  if (env.LOCALAPPDATA) roots.push(path.win32.join(env.LOCALAPPDATA, 'Programs', 'Python'));
+  if (env.ProgramFiles) roots.push(env.ProgramFiles);
+  if (env['ProgramFiles(x86)']) roots.push(env['ProgramFiles(x86)']);
+  for (const version of versions) {
+    for (const root of roots) {
+      add(path.win32.join(root, `Python${version}`, 'python.exe'));
+    }
+    add(`C:\\Python${version}\\python.exe`);
+  }
+  const launchers = [];
+  if (env.LOCALAPPDATA) {
+    launchers.push(path.win32.join(
+      env.LOCALAPPDATA, 'Programs', 'Python', 'Launcher', 'py.exe'));
+  }
+  if (env.SystemRoot) launchers.push(path.win32.join(env.SystemRoot, 'py.exe'));
+  for (const launcher of launchers) {
+    for (const v of ['-3.12', '-3.11', '-3.13', '-3.10', '-3']) {
+      add(launcher, [v]);
+    }
+  }
+  return candidates;
+}
+
 function pythonCandidates() {
   if (process.env.CBT_PYTHON) return [[process.env.CBT_PYTHON, []]];
   // The setup script installs into detector/.venv, so that interpreter
@@ -52,6 +92,7 @@ function pythonCandidates() {
   const candidates = [];
   if (fs.existsSync(VENV_PYTHON)) candidates.push([VENV_PYTHON, []]);
   if (process.platform === 'win32') {
+    candidates.push(...windowsKnownPythonCandidates());
     // Prefer versions with published OpenCV wheels; `py -3` alone can
     // pick a brand-new Python with no wheel yet.
     for (const v of ['-3.12', '-3.11', '-3.13', '-3.10', '-3']) {
@@ -503,5 +544,8 @@ module.exports = {
   start, stop, status, startSetup, checkEnvironment, checkEnvironmentCached,
   secret: () => secret,
   MODEL_PATH, DETECTOR_SCRIPT, VENV_PYTHON,
-  _test: { pythonCandidates, probeProblem, redactLogLine, pushLog },
+  _test: {
+    pythonCandidates, windowsKnownPythonCandidates,
+    probeProblem, redactLogLine, pushLog,
+  },
 };

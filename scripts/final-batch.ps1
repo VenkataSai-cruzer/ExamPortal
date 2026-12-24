@@ -48,6 +48,28 @@ function Require-Command([string]$Name, [string]$Hint) {
     throw "$Name not found on PATH. $Hint"
   }
 }
+function Update-PathFromRegistry {
+  # This shell may have been opened before Python/Node was installed;
+  # winget updates the registry PATH, not running shells. Refresh so
+  # CCTV setup and the backend/agent windows started below inherit a
+  # PATH that can actually find python/py.
+  $seen = @{}
+  $merged = @()
+  foreach ($source in @(
+      [Environment]::GetEnvironmentVariable('Path', 'Machine'),
+      [Environment]::GetEnvironmentVariable('Path', 'User'),
+      $env:Path)) {
+    if (-not $source) { continue }
+    foreach ($entry in ($source -split ';')) {
+      $trimmed = $entry.Trim()
+      if ($trimmed -and -not $seen.ContainsKey($trimmed.ToLowerInvariant())) {
+        $seen[$trimmed.ToLowerInvariant()] = $true
+        $merged += $trimmed
+      }
+    }
+  }
+  if ($merged.Count) { $env:Path = $merged -join ';' }
+}
 
 # --- 1. Pull latest main ----------------------------------------------
 Step '1/7 Pull latest main'
@@ -109,6 +131,7 @@ Write-Host 'Builds OK.'
 
 # --- 4. CCTV native detection ------------------------------------------
 Step '4/7 CCTV native detection setup (no Docker)'
+Update-PathFromRegistry
 if ($SkipCctv) {
   Write-Host 'Skipped (-SkipCctv). Teacher page CCTV > Set up detection does the same later.'
 } else {
@@ -120,6 +143,9 @@ if ($SkipCctv) {
 
 # --- 5. Start backend + agent ------------------------------------------
 Step '5/7 Start backend + kiosk agent'
+# CCTV setup may have just installed Python; refresh again so the
+# backend window inherits the new PATH.
+Update-PathFromRegistry
 if ($NoStart) {
   Write-Host 'Skipped (-NoStart). Start manually:'
   Write-Host '  cd services\backend; npm start'

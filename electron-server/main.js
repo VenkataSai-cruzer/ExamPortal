@@ -1,7 +1,7 @@
 'use strict';
 
 // ---------------------------------------------------------------------------
-// ExamPortal Server — Electron main process
+// Proctify Teacher — Electron main process
 // Wraps the Node.js backend as a Windows system-tray application.
 // No terminal is ever needed; everything is managed through the tray icon.
 // ---------------------------------------------------------------------------
@@ -52,7 +52,7 @@ app.on('second-instance', () => {
 const IS_PACKAGED = app.isPackaged;
 
 const RESOURCES_PATH = IS_PACKAGED
-  ? process.resourcesPath                        // e.g. C:\Program Files\ExamPortal Server\resources
+  ? process.resourcesPath                        // e.g. C:\Program Files\Proctify Teacher\resources
   : path.join(__dirname, '..');                  // repo root in dev
 
 const BACKEND_DIR = IS_PACKAGED
@@ -61,9 +61,21 @@ const BACKEND_DIR = IS_PACKAGED
 
 const BACKEND_ENTRY = path.join(BACKEND_DIR, 'src', 'server.js');
 
-// User-data directory:  %APPDATA%\ExamPortal Server\
+// User-data directory:  %APPDATA%\Proctify Teacher\
 // Persistent state: .env, database, certs.
 function userData() { return app.getPath('userData'); }
+// Preserve data from the pre-rename install (%APPDATA%\ExamPortal Server):
+// copy once into the new folder, never overwrite existing Proctify data.
+function migrateLegacyUserData() {
+  try {
+    const dest = userData();
+    if (fs.existsSync(path.join(dest, '.env'))) return;
+    const legacy = path.join(app.getPath('appData'), 'ExamPortal Server');
+    if (!fs.existsSync(path.join(legacy, '.env'))) return;
+    fs.mkdirSync(dest, { recursive: true });
+    fs.cpSync(legacy, dest, { recursive: true, force: false, errorOnExist: false });
+  } catch (e) { console.error('[migrate] legacy data copy failed:', e.message); }
+}
 
 function envFilePath() { return path.join(userData(), '.env'); }
 function dataDir()    { return path.join(userData(), 'data'); }
@@ -191,14 +203,14 @@ function updateTray() {
   if (serverState === 'running') {
     icon    = IMG_GREEN;
     tooltip = updateReady
-      ? `ExamPortal Server — update ready`
-      : `ExamPortal Server — running on port ${serverPort}`;
+      ? `Proctify Teacher — update ready`
+      : `Proctify Teacher — running on port ${serverPort}`;
   } else if (serverState === 'starting') {
     icon    = IMG_YELLOW;
-    tooltip = 'ExamPortal Server — starting…';
+    tooltip = 'Proctify Teacher — starting…';
   } else {
     icon    = IMG_RED;
-    tooltip = 'ExamPortal Server — stopped';
+    tooltip = 'Proctify Teacher — stopped';
   }
 
   tray.setImage(icon);
@@ -353,8 +365,8 @@ function generateSelfSignedCert(outDir) {
 
   // Subject / Issuer DN
   const dn = seq([
-    seq([seq([oid(OID_COMMON_NAME), utf8str('ExamPortal Server')])]),
-    seq([seq([oid(OID_ORG),         utf8str('ExamPortal')])]),
+    seq([seq([oid(OID_COMMON_NAME), utf8str('Proctify Teacher')])]),
+    seq([seq([oid(OID_ORG),         utf8str('Proctify')])]),
   ]);
 
   // Public key info from PEM
@@ -446,6 +458,9 @@ function buildEnvForBackend() {
     CBT_TLS_KEY_FILE:  keyFile(),
     // dotenv in the backend will also load the userData .env if CBT_ENV_FILE is set
     CBT_ENV_FILE:      envFilePath(),
+    CBT_DETECTOR_SCRIPT: path.join(RESOURCES_PATH, 'detector', 'proctify_detector.py'),
+    PROCTIFY_DETECTOR_MODEL: path.join(RESOURCES_PATH, 'detector', 'models', 'yolox_tiny.onnx'),
+    CBT_PYTHON: process.env.CBT_PYTHON || '',
     // Tell dotenv where to find the env file (some versions honour --dotenv-path)
     DOTENV_CONFIG_PATH: envFilePath(),
   };
@@ -459,7 +474,7 @@ function startBackend() {
 
   if (!fs.existsSync(BACKEND_ENTRY)) {
     dialog.showErrorBox(
-      'ExamPortal Server',
+      'Proctify Teacher',
       `Backend entry point not found:\n${BACKEND_ENTRY}\n\nThe installation may be corrupt.`
     );
     return;
@@ -525,7 +540,7 @@ function startBackend() {
     } else {
       console.error('[tray] backend exceeded max restarts — giving up');
       dialog.showErrorBox(
-        'ExamPortal Server',
+        'Proctify Teacher',
         'The server process crashed repeatedly and has been stopped.\nCheck the application logs for details.'
       );
     }
@@ -659,7 +674,7 @@ function setupAutoUpdater() {
       type: 'info',
       title: 'Update Available',
       message: `Update available (v${info.version})`,
-      detail: 'It will install automatically when you quit ExamPortal Server.',
+      detail: 'It will install automatically when you quit Proctify Teacher.',
       buttons: ['OK'],
     });
   });
@@ -801,6 +816,7 @@ async function quitApp() {
 // App lifecycle
 // ---------------------------------------------------------------------------
 app.whenReady().then(() => {
+  migrateLegacyUserData();
   // Suppress the default macOS dock icon — this is a tray-only app.
   if (app.dock) app.dock.hide();
 

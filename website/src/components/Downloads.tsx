@@ -15,7 +15,7 @@ function fmtSize(bytes: number) {
 }
 function label(name: string) {
   const n = name.toLowerCase();
-  if (n.includes('server')) return 'Proctify Server (teacher PC)';
+  if (n.includes('teacher') || n.includes('server')) return 'Proctify Teacher (teacher PC)';
   if (n.includes('kiosk') || n.includes('student')) return 'Student Kiosk (lab PCs)';
   if (n.endsWith('.exe')) return 'Windows installer';
   if (n.endsWith('.dmg')) return 'macOS installer';

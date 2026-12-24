@@ -19,7 +19,7 @@ const DEVICE_ID_FILE = path.join(CFG_DIR, 'device-id.txt');
 const DEVICE_TOKEN_FILE = path.join(CFG_DIR, 'device-token.txt');
 const AGENT_LOCK_FILE = path.join(CFG_DIR, 'agent.lock');
 const LOG_FILE = path.join(CFG_DIR, 'agent.log');
-const DEFAULT_KIOSK_EXE = 'C:\Program Files\CBT Student Kiosk\CBT Student Kiosk.exe';
+const DEFAULT_KIOSK_EXE = 'C:\Program Files\Proctify Student Kiosk\Proctify Student Kiosk.exe';
 
 const ENV_KIOSK_EXE = process.env.CBT_KIOSK_EXE || null;
 
@@ -220,13 +220,20 @@ function deviceAck(commandId, status) {
 
 // ---------------- kiosk process control ----------------
 
+const HOSTED = process.env.CBT_KIOSK_HOSTED === '1';
 function stopKioskProcess() {
+  if (HOSTED) {
+    // Kiosk window lives in the agent host process: ask it to close the
+    // window; never taskkill the host or the agent dies with it.
+    try { spawn(KIOSK_EXE, ['--stop-kiosk'], { detached: true, stdio: 'ignore' }).unref(); } catch (e) {}
+    kioskProcess = null;
+    return;
+  }
   if (kioskProcess) {
     try { kioskProcess.kill(); } catch (e) {}
     kioskProcess = null;
   }
-  // Fallback: terminate any instance of the kiosk executable by name.
-  exec('taskkill /IM "CBT Student Kiosk.exe" /F', () => {});
+  exec('taskkill /IM "Proctify Student Kiosk.exe" /F', () => {});
 }
 
 function resolveKioskLaunch(skipExe) {
@@ -277,6 +284,7 @@ function launchKiosk(payload, isFallbackRetry) {
   kioskProcess.on('exit', (code) => {
     if (generation !== launchGeneration) return; // superseded by a newer launch
     kioskProcess = null;
+    if (HOSTED) return; // launcher exited after handing token to host window
     if (intentionalStop || !activePayload) return;
     // Unexpected exit mid-session (crash or student closed it): relaunch so
     // the student lands back in the locked exam instead of the desktop.

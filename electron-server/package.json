@@ -1,13 +1,15 @@
 {
-  "name": "examportal-server",
+  "name": "proctify-teacher",
   "version": "1.0.0",
-  "description": "ExamPortal Server — offline LAN examination system",
-  "author": "ExamPortal",
+  "description": "Proctify Teacher \u2014 offline LAN examination server",
+  "author": "Proctify",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist:win": "electron-builder --win"
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux",
+    "dist": "electron-builder"
   },
   "devDependencies": {
     "electron": "^31.3.1",
@@ -15,9 +17,12 @@
     "electron-updater": "^6.3.9"
   },
   "build": {
-    "appId": "com.examportal.server",
-    "productName": "ExamPortal Server",
-    "directories": { "output": "../dist-electron-server" },
+    "appId": "com.proctify.teacher",
+    "productName": "Proctify Teacher",
+    "directories": {
+      "output": "../dist-electron-server",
+      "buildResources": "../build-resources"
+    },
     "files": [
       "main.js",
       "preload.js",
@@ -28,29 +33,86 @@
       {
         "from": "../backend",
         "to": "backend",
-        "filter": ["**/*", "!node_modules/**", "!data/**", "!backups/**", "!*.log", "!*.bak*"]
+        "filter": [
+          "**/*",
+          "!data/**",
+          "!backups/**",
+          "!tests/**",
+          "!*.log",
+          "!*.bak*",
+          "!.env",
+          "!.env.*"
+        ]
       },
-      { "from": "../frontend/dist", "to": "frontend/dist" },
-      { "from": "../frontend/dist-student", "to": "frontend/dist-student" },
-      { "from": "../samples", "to": "samples" }
+      {
+        "from": "../frontend/dist",
+        "to": "frontend/dist"
+      },
+      {
+        "from": "../frontend/dist-student",
+        "to": "frontend/dist-student"
+      },
+      {
+        "from": "../detector",
+        "to": "detector",
+        "filter": [
+          "**/*",
+          "!.venv/**",
+          "!__pycache__/**"
+        ]
+      },
+      {
+        "from": "../scripts/setup-native-detection.ps1",
+        "to": "scripts/setup-native-detection.ps1"
+      },
+      {
+        "from": "../scripts/setup-native-detection.sh",
+        "to": "scripts/setup-native-detection.sh"
+      },
+      {
+        "from": "../build-resources/node-bin",
+        "to": "node-bin"
+      },
+      {
+        "from": "../samples",
+        "to": "samples"
+      }
     ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "signAndEditExecutable": false
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": true,
-      "createDesktopShortcut": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "runAfterFinish": true
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "Proctify Teacher"
     },
     "publish": [
       {
         "provider": "github",
-        "owner": "examportal",
-        "repo": "examportal-releases"
+        "owner": "VenkataSai-cruzer",
+        "repo": "ExamPortal"
       }
-    ]
+    ],
+    "artifactName": "Proctify-Teacher-${version}-${os}-${arch}.${ext}",
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Education"
+    }
   }
 }

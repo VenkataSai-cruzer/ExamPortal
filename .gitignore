@@ -112,3 +112,8 @@ detector/models/*.onnx
 detector/models/*.part
 detector/.venv/
 detector/__pycache__/
+
+# Installer staging (bundled Node runtime)
+build-resources/
+dist-electron-server/
+dist-electron-student/

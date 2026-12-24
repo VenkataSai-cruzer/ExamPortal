@@ -16,6 +16,27 @@ let isQuitting = false;
 // opens a normal window (Alt+Tab to admin works, no always-on-top).
 // Production default (env unset) is fullscreen kiosk, unchanged.
 const WINDOWED = process.env.CBT_KIOSK_WINDOWED === '1';
+// Installed lab PCs start hidden with --agent at login: this process hosts
+// the background agent (auto-discovery, registration, launch commands) and
+// no window opens until the teacher starts the kiosk. The agent then
+// launches this same exe; single-instance routing opens the kiosk window.
+const AGENT_MODE = process.argv.includes('--agent');
+let agentProc = null;
+function startBundledAgent() {
+  const { spawn } = require('child_process');
+  const agentScript = app.isPackaged
+    ? path.join(process.resourcesPath, 'kiosk-agent', 'agent.js')
+    : path.join(__dirname, '..', 'kiosk-agent', 'agent.js');
+  if (!fs.existsSync(agentScript)) { console.error('[agent] bundled agent not found:', agentScript); return; }
+  agentProc = spawn(process.execPath, [agentScript], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CBT_KIOSK_EXE: process.execPath, CBT_KIOSK_HOSTED: '1' },
+    stdio: 'ignore', windowsHide: true,
+  });
+  agentProc.on('exit', (code) => {
+    agentProc = null;
+    if (!isQuitting) setTimeout(startBundledAgent, 5000); // keep lab PC reachable
+  });
+}
 
 function getConfigPath() {
   return path.join(app.getPath('userData'), CONFIG_FILE);
@@ -408,6 +429,11 @@ if (!gotLock) {
       }
     }
     if (!newToken && process.env.CBT_ASSIGNMENT_TOKEN) newToken = process.env.CBT_ASSIGNMENT_TOKEN;
+    if (argv.includes('--stop-kiosk')) { if (mainWindow) mainWindow.close(); return; }
+    if (!mainWindow && !setupWindow) {
+      serverUrl = loadConfig();
+      if (serverUrl) createKioskWindow(); else createSetupWindow();
+    }
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
@@ -437,10 +463,11 @@ app.whenReady().then(() => {
     });
   }
 
-  // NOTE: The kiosk must NOT auto-start with Windows. Launch is on-demand via the Background Kiosk Agent.
-  // (No setLoginItemSettings here.)
-
+  // Auto-start only the hidden agent at login; the kiosk window itself is
+  // on-demand from the teacher. Installer also creates a scheduled task.
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--agent'] });
   serverUrl = loadConfig();
+  if (AGENT_MODE) { startBundledAgent(); return; }
   if (!serverUrl) {
     createSetupWindow();
   } else {
@@ -449,6 +476,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  if (AGENT_MODE) return; // hidden agent keeps running between exams
   if (process.platform !== 'darwin') app.quit();
 });
 

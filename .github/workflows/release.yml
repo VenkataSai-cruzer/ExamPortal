@@ -1,0 +1,98 @@
+name: Release installers
+
+# Tag a version (e.g. v1.0.0) to build Teacher + Student Kiosk installers
+# for Windows and Linux and publish them to GitHub Releases. The website
+# downloads page reads the latest release automatically.
+# Optional code signing: set CSC_LINK (base64 .pfx) + CSC_KEY_PASSWORD
+# secrets; without them installers are unsigned (SmartScreen warning).
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install dependencies
+        run: |
+          cd frontend; npm ci; npm run build; npm run build:student; cd ..
+          cd backend; npm ci --omit=dev; cd ..
+          cd kiosk-agent; npm ci --omit=dev; cd ..
+          cd electron-server; npm ci; cd ..
+          cd electron-student; npm ci; cd ..
+      - name: Stage bundled runtime/resources
+        run: node scripts/stage-installers.js
+      - name: Validate installer config
+        run: node scripts/validate-installers.js
+      - name: Build Proctify Teacher (Windows)
+        working-directory: electron-server
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: npx electron-builder --win --publish never
+      - name: Build Proctify Student Kiosk (Windows)
+        working-directory: electron-student
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: |
+            dist-electron-server/*.exe
+            dist-electron-student/*.exe
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install dependencies
+        run: |
+          (cd frontend && npm ci && npm run build && npm run build:student)
+          (cd backend && npm ci --omit=dev)
+          (cd kiosk-agent && npm ci --omit=dev)
+          (cd electron-server && npm ci)
+          (cd electron-student && npm ci)
+      - name: Stage + validate
+        run: node scripts/stage-installers.js && node scripts/validate-installers.js
+      - name: Build Linux installers (AppImage + deb)
+        run: |
+          (cd electron-server && npx electron-builder --linux --publish never)
+          (cd electron-student && npx electron-builder --linux --publish never)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-installers
+          path: |
+            dist-electron-server/*.AppImage
+            dist-electron-server/*.deb
+            dist-electron-student/*.AppImage
+            dist-electron-student/*.deb
+
+  publish:
+    needs: [windows, linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - name: Checksums
+        run: |
+          mkdir -p release
+          find artifacts -type f -exec cp {} release/ \;
+          cd release && sha256sum * > SHA256SUMS.txt && ls -la
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true

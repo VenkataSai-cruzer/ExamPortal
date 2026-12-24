@@ -1,4 +1,8 @@
-require('dotenv').config();
+// Load services/backend/.env regardless of the folder the server is
+// started from (repo root, backend folder, installer) — a cwd-only
+// lookup silently ignored the pairing setup block pasted there.
+require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
+require('dotenv').config(); // cwd .env may add, never override above
 const express = require('express');
 const http = require('http');
 const https = require('https');

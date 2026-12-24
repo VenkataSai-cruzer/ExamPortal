@@ -55,7 +55,11 @@ export default function Certificates() {
       setExams(list);
       // Valid deep-link wins; otherwise latest ended exam with
       // certificate-eligible submissions — not API list order.
-      if (!keepSelection && !list.some((e) => String(e.id) === examId)) setExamId(defaultCertificatesExamId(list));
+      const fallback = defaultCertificatesExamId(list);
+      const linked = list.find((e) => String(e.id) === examId);
+      // A stale ?examId= written by an earlier visit must not pin the
+      // page to an empty exam when an eligible one exists.
+      if (!keepSelection && (!linked || ((linked.certificate_eligible_count ?? 0) === 0 && fallback !== examId))) setExamId(fallback);
       if (list.length === 0) setLoading(false);
     }).catch((err) => { setLoadError(apiErrorMessage(err)); setLoading(false); })
       .finally(() => setExamsLoading(false));

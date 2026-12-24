@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { FACULTY_PORTAL_URL, LEGAL_UPDATED, LEGAL_VERSION, SUPPORT_EMAIL } from '../lib/site';
 import { COOKIE_SETTINGS_EVENT } from './CookieConsent';
@@ -30,17 +30,37 @@ export function FacultyLoginButton({ className = 'btn btn-faculty' }: { classNam
 
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
   useEffect(() => { setOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setOpen(false); toggleRef.current?.focus(); }
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointer);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointer);
+    };
+  }, [open]);
 
   return (
-    <header className="site-header">
+    <header className="site-header" ref={headerRef}>
       <div className="header-inner">
         <Link className="brand" to="/" aria-label="Proctify home">
           <BrandMark />
           <span className="brand-text">Proctify<small>Secure Adaptive Digital Assessment</small></span>
         </Link>
-        <button type="button" className="nav-toggle" aria-expanded={open}
+        <button ref={toggleRef} type="button" className="nav-toggle" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open}
           aria-controls="primary-nav" onClick={() => setOpen((v) => !v)}>
           <span className="sr-only">{open ? 'Close menu' : 'Open menu'}</span>
           <span aria-hidden="true">{open ? '✕' : '☰'}</span>
@@ -49,7 +69,7 @@ export function SiteHeader() {
           aria-label="Primary">
           {NAV.map(([to, label]) => (
             <NavLink key={to} to={to}
-              className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+              className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')} onClick={() => setOpen(false)}>
               {label}
             </NavLink>
           ))}

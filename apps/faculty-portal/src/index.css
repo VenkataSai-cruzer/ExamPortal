@@ -147,3 +147,20 @@ details summary { cursor: pointer; font-weight: 600; margin-top: 8px; }
 .portal-footer a { color: var(--blue); font-weight: 600; text-decoration: none; }
 .portal-footer a:hover { text-decoration: underline; }
 .login-card .portal-footer { flex-direction: column; }
+
+@media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; } }
+
+/* Final audit UI polish */
+.btn,.tab,details>summary{min-height:44px}
+.btn.small{min-height:40px}
+.portal-footer a{min-height:44px;display:inline-flex;align-items:center}
+.login-help{margin-top:18px;padding:14px;border:1px solid var(--border);border-radius:10px;background:#f8fafc}
+.login-help p{margin:6px 0 10px}
+details>summary{display:flex;align-items:center;cursor:pointer}
+@media(max-width:640px){
+  .center-page{padding:12px;place-items:start center}
+  .login-card{padding:16px}
+  .table-wrap{border:1px solid var(--border);border-radius:10px;box-shadow:inset -18px 0 18px -18px rgba(15,23,42,.45)}
+  .table-wrap::before{content:'Scroll sideways →';display:block;position:sticky;left:0;padding:6px 10px;color:var(--muted);font-size:12px;font-weight:700;background:#f8fafc}
+  .tabs{scrollbar-width:none}
+}

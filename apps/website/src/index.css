@@ -291,3 +291,30 @@ a, code { overflow-wrap: anywhere; }
 
 .table-scroll-hint{display:none;color:var(--muted);font-size:13px;font-weight:650;margin:0 0 8px}
 @media(max-width:640px){.table-scroll-hint{display:block}.table-wrap{border:1px solid var(--line);border-radius:10px;background:linear-gradient(90deg,transparent 92%,rgba(15,23,42,.12))}.sticky-mobile-cta{box-shadow:0 -8px 24px rgba(15,23,42,.16)}}
+
+/* Final audit UI polish */
+.nav-toggle{min-width:44px;min-height:44px}
+.primary-nav .nav-link,.footer-col a,.footer-settings{min-height:44px;display:inline-flex;align-items:center}
+.cookie-actions .btn,.faq-actions .btn{min-height:44px}
+.cookie-options label{min-height:44px;display:flex;align-items:center;gap:8px}
+.faq-count{flex-basis:100%;margin:0}
+.faq-question{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:52px}
+.faq-chevron{color:var(--blue);font-size:22px;line-height:1;flex:none}
+.faq-answer{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .25s ease,opacity .25s ease}
+.faq-answer.open{grid-template-rows:1fr;opacity:1}
+.faq-answer p{overflow:hidden;margin:0}
+.faq-answer.open p{padding-bottom:14px}
+details>summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.trouble-item summary,.legal-toc a{min-height:44px}
+@media(max-width:820px){
+  .primary-nav{display:flex;opacity:0;visibility:hidden;transform:translateY(-8px);pointer-events:none;transition:opacity .2s ease,transform .2s ease,visibility .2s}
+  .primary-nav.open{opacity:1;visibility:visible;transform:none;pointer-events:auto}
+  .primary-nav .nav-link,.primary-nav .btn-faculty{width:100%;justify-content:flex-start}
+  .sticky-mobile-cta{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  body{padding-bottom:76px}
+}
+@media(max-width:640px){
+  .table-wrap{position:relative}
+  .table-wrap::before{content:'Scroll sideways →';display:block;position:sticky;left:0;padding:6px 10px;color:var(--muted);font-size:12px;font-weight:700;background:#f8fafc}
+  .guide-table-wrap::before{content:none}
+}

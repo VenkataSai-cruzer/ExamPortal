@@ -348,6 +348,15 @@ function LoginScreen({ onDemo, onGmail, banner }: {
             {DEMO_ALLOWED && <button className="btn wide" onClick={onDemo}>Enter demo mode</button>}
           </>
         )}
+        <div className="login-help">
+          <strong>Need help signing in?</strong>
+          <p className="muted small">Use any faculty Google account. There is no separate Proctify password to reset. If Google sign-in fails, try again or contact support.</p>
+          <div className="row gap wrap">
+            <a className="btn secondary" href={`${WEBSITE_URL}/support`}>Sign-in help</a>
+            <a className="btn secondary" href={`${WEBSITE_URL}/guide`}>How Proctify works</a>
+            <a className="btn secondary" href="mailto:proctify.support@gmail.com">Email support</a>
+          </div>
+        </div>
         <p className="muted small consent-note">
           By continuing, you agree to the <a href={`${WEBSITE_URL}/terms`}>Terms of Service</a> and
           acknowledge the <a href={`${WEBSITE_URL}/privacy`}>Privacy Policy</a>. Your Google account email

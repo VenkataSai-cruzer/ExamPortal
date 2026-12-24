@@ -255,7 +255,7 @@ function resolveKioskLaunch(skipExe) {
     // with ENOENT — fall back to the dev Electron kiosk and say so clearly.
     log(`Configured kiosk exe not found: ${KIOSK_EXE} — falling back to dev Electron kiosk. Remove kioskExe from config.json or install Student Kiosk.`);
   }
-  const devDir = process.env.CBT_KIOSK_DEV_DIR || (cfg && cfg.kioskDevDir) || path.resolve(__dirname, '..', 'electron-student');
+  const devDir = process.env.CBT_KIOSK_DEV_DIR || (cfg && cfg.kioskDevDir) || path.resolve(__dirname, '..', '..', 'apps', 'student-kiosk');
   const electronExe = path.join(devDir, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
   if (fs.existsSync(electronExe) && fs.existsSync(path.join(devDir, 'main.js'))) {
     return { cmd: electronExe, prefixArgs: [devDir], label: `dev Electron kiosk (${devDir})` };
@@ -273,7 +273,7 @@ function launchKiosk(payload, isFallbackRetry) {
   const generation = ++launchGeneration;
   const launch = resolveKioskLaunch(isFallbackRetry);
   if (!launch) {
-    log(`Kiosk app not found at ${KIOSK_EXE} and no dev electron-student found. Install Student Kiosk, or run npm install in electron-student (dev), or set CBT_KIOSK_EXE/CBT_KIOSK_DEV_DIR.`);
+    log(`Kiosk app not found at ${KIOSK_EXE} and no dev student-kiosk found. Install Student Kiosk, or run npm install in apps/student-kiosk (dev), or set CBT_KIOSK_EXE/CBT_KIOSK_DEV_DIR.`);
     if (payload && payload.commandId) deviceAck(payload.commandId, 'failed');
     return;
   }

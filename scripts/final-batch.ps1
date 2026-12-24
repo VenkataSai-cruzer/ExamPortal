@@ -83,7 +83,7 @@ if ($SkipSupabase) {
 Step '3/7 Install dependencies and build Teacher'
 Require-Command 'node' 'Install Node 22 from https://nodejs.org, reopen PowerShell, re-run.'
 Require-Command 'npm'  'Install Node 22 from https://nodejs.org, reopen PowerShell, re-run.'
-$nodeMajor = [int]((& node -p 'process.versions.node.split(".")[0]'))
+$nodeMajor = [int]((& node -p 'process.versions.node.split(String.fromCharCode(46))[0]'))
 if ($nodeMajor -lt 22) { throw "Node $nodeMajor found; Proctify needs Node 22+. Upgrade, reopen PowerShell, re-run." }
 
 Push-Location (Join-Path $root 'services\backend')

@@ -629,3 +629,17 @@ CREATE TABLE IF NOT EXISTS retention_policies (
   enabled INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+
+-- Hybrid sync: faculty prepare online, lab executes offline (no online student mode)
+CREATE TABLE IF NOT EXISTS sync_packages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  package_id TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('exam','results')),
+  direction TEXT NOT NULL CHECK (direction IN ('export','import')),
+  exam_id INTEGER REFERENCES exams(id) ON DELETE SET NULL,
+  checksum TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ready',
+  summary TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

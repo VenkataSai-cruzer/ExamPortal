@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import Landing from './pages/Landing';
 import Guide from './pages/Guide';
+import Security from './pages/Security';
 import DownloadsPage from './pages/DownloadsPage';
 import Setup from './pages/Setup';
 import Support from './pages/Support';
@@ -10,7 +11,7 @@ import FacultyPlaceholder from './pages/FacultyPlaceholder';
 import NotFound from './pages/NotFound';
 import ThankYou from './pages/ThankYou';
 import { Privacy, Terms, Cookies, Licence, AcceptableUse, DataRetention } from './pages/Legal';
-import { SiteFooter, SiteHeader } from './components/SiteChrome';
+import { BackToTop, SiteFooter, SiteHeader } from './components/SiteChrome';
 import CookieConsent from './components/CookieConsent';
 import Analytics from './components/Analytics';
 import StickyMobileCta from './components/StickyMobileCta';
@@ -21,11 +22,12 @@ import { usePageMeta, DEFAULT_META, type PageMeta } from './lib/usePageMeta';
 // "/faculty" placeholder). Students have no online mode anywhere.
 const ROUTE_META: Array<[RegExp, PageMeta]> = [
   [/^\/$/, DEFAULT_META],
-  [/^\/guide/, { title: 'How Proctify works', description: 'Faculty prepare anywhere, publish a package, the lab pulls it (internet only for sync), automatic Normal/Toast seating, readiness checks, fully offline exam, results back. No online student mode.' }],
+  [/^\/guide/, { title: 'How Proctify works', description: 'Faculty prepare exams in the Faculty Portal, publish to the lab, students write offline in locked kiosks, results and certificates come back. Fully offline local exam creation is also supported.' }],
+  [/^\/security/, { title: 'Security', description: 'How Proctify protects lab exams: offline locked kiosks, signed packages with encrypted answer key, 6-digit lab pairing, live monitoring and CCTV alerts reviewed by faculty, audit log and verified downloads.' }],
   [/^\/downloads/, { title: 'Downloads', description: 'Proctify Teacher and Student Kiosk installer availability for college labs, including first-release status.' }],
-  [/^\/setup/, { title: 'Lab Setup Guide', description: 'Install Proctify in your college lab: teacher PC, student kiosks, one-time layout, practice exam and the exam-day routine.' }],
+  [/^\/setup/, { title: 'Lab Setup Guide', description: 'Install Proctify in a Windows or Ubuntu college lab: Teacher on the teacher PC, Student Kiosk on student PCs, pair once, run a practice exam.' }],
   [/^\/support/, { title: 'Support & FAQ', description: 'Help for faculty and lab staff: package pulls, seating, readiness, offline exams, results sync, and frequently asked questions.' }],
-  [/^\/contact/, { title: 'Contact', description: 'Contact the Proctify team about adopting hybrid offline lab exams for your college.' }],
+  [/^\/contact/, { title: 'Contact', description: 'Contact the Proctify team about using Proctify for lab examinations in your college.' }],
   [/^\/faculty/, { title: 'Faculty Portal', description: 'The Faculty Portal is a separate secure workspace for faculty.', noindex: true }],
   [/^\/thank-you/, { title: 'Thank You', description: 'Thank you — your message is ready to send.', noindex: true }],
   [/^\/privacy/, { title: 'Privacy Policy', description: 'Where Proctify data lives: Faculty Portal, lab teacher PC and student kiosks. No online student mode.' }],
@@ -74,9 +76,11 @@ export default function App() {
       <ScrollManager />
       <Analytics />
       <SiteHeader />
+      <div id="main-content" tabIndex={-1}>
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/guide" element={<Guide />} />
+        <Route path="/security" element={<Security />} />
         <Route path="/downloads" element={<DownloadsPage />} />
         <Route path="/setup" element={<Setup />} />
         <Route path="/support" element={<Support />} />
@@ -91,7 +95,9 @@ export default function App() {
         <Route path="/thank-you" element={<ThankYou />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
+      </div>
       <SiteFooter />
+      <BackToTop />
       <StickyMobileCta />
       <CookieConsent />
     </BrowserRouter>

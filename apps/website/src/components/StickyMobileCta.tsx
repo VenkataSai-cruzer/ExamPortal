@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { FACULTY_PORTAL_URL } from '../lib/site';
 
@@ -5,6 +6,10 @@ import { FACULTY_PORTAL_URL } from '../lib/site';
 // come for — faculty sign-in (separate portal) and lab downloads.
 export default function StickyMobileCta() {
   const { pathname } = useLocation();
+  useEffect(() => {
+    document.body.classList.toggle('has-sticky-cta', pathname === '/');
+    return () => document.body.classList.remove('has-sticky-cta');
+  }, [pathname]);
   if (pathname !== '/') return null;
   return (
     <nav className="sticky-mobile-cta" aria-label="Quick actions">

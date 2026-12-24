@@ -42,6 +42,7 @@ const Icon = ({ name, size = 16 }: { name: string; size?: number }) => {
     menu: <><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></>,
     search: <><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></>,
     wifi: <><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></>,
+    'chevron-down': <path d="m6 9 6 6 6-6"/>,
     pencil: <><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></>,
   };
   return (
@@ -65,8 +66,31 @@ export default function AdminLayout() {
   const [serverState, setServerState] = useState<'ok' | 'down' | 'restarted'>('ok');
   const lastUptimeRef = useRef<number | null>(null);
   const wasDownRef = useRef(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem('proctify-sidebar-collapsed') === '1'; } catch { return false; }
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try { localStorage.setItem('proctify-sidebar-collapsed', sidebarCollapsed ? '1' : '0'); } catch { /* private mode */ }
+  }, [sidebarCollapsed]);
+
+  // Account menu: close on outside click / Escape, like real product shells.
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) setAccountMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setAccountMenuOpen(false); };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [accountMenuOpen]);
 
   useEffect(() => {
     let mounted = true;
@@ -114,6 +138,7 @@ export default function AdminLayout() {
     if (!main) return;
     main.scrollTo({ top: 0 });
     setMobileMenuOpen(false);
+    setAccountMenuOpen(false);
     const header = main.querySelector<HTMLElement>('.page-header');
     if (!header) {
       main.style.setProperty('--admin-page-header-h', '0px');
@@ -158,7 +183,7 @@ export default function AdminLayout() {
       {/* ============================================================
           SIDEBAR — clean white/gray, left border only
           ============================================================ */}
-      <aside
+      <aside data-shell="sidebar"
         className={`bg-white border-r border-gray-200 flex-col shrink-0 h-full min-h-0
           transition-all duration-200 ease-out z-50 w-[220px]
           ${sidebarCollapsed ? 'md:w-[56px]' : 'md:w-[220px]'}
@@ -179,7 +204,7 @@ export default function AdminLayout() {
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-3 px-2 space-y-0.5" aria-label="Admin">
+        <nav data-shell="sidebar-nav" className="admin-sidebar-nav flex-1 min-h-0 overflow-y-auto overscroll-contain py-3 px-2 space-y-0.5" aria-label="Admin">
           {mainNav.map((item) => (
             <NavLink
               key={item.to}
@@ -230,27 +255,11 @@ export default function AdminLayout() {
           ))}
         </nav>
 
-        {/* User + logout */}
-        <div className="border-t border-gray-100 px-2 py-3 space-y-0.5 shrink-0">
-          <div className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-            <div className="w-6 h-6 rounded-full bg-gray-900 text-white flex items-center justify-center text-[10px] font-bold shrink-0 select-none">
-              {initials}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-gray-900 truncate leading-tight">{admin?.full_name}</div>
-              <div className="text-[10px] text-gray-400 capitalize leading-tight">{admin?.role || 'admin'}</div>
-            </div>
-          </div>
-          <button
-            onClick={handleLogout}
-            title={sidebarCollapsed ? 'Sign out' : undefined}
-            className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium w-full
-              text-gray-400 hover:bg-gray-100 hover:text-gray-900 transition-colors duration-100
-              ${sidebarCollapsed ? 'md:justify-center md:px-0' : ''}`}
-          >
-            <Icon name="log-out" size={15} />
-            <span className={sidebarCollapsed ? 'md:hidden' : undefined}>Sign out</span>
-          </button>
+        {/* Sidebar footer: product only. Account lives in the top
+            header (top-right), like real product apps. */}
+        <div className={`border-t border-gray-100 px-4 py-3 shrink-0 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+          <div className="text-[11px] text-gray-400">Proctify Teacher</div>
+          <div className="text-[11px] text-gray-400">Lab exam server</div>
         </div>
       </aside>
 
@@ -260,7 +269,7 @@ export default function AdminLayout() {
       <div className="flex-1 min-w-0 min-h-0 h-full flex flex-col overflow-hidden">
 
         {/* Topbar */}
-        <header className="h-14 bg-white border-b border-gray-200 px-4 flex items-center justify-between gap-4 shrink-0 relative z-30">
+        <header data-shell="topbar" className="h-14 bg-white border-b border-gray-200 px-4 flex items-center justify-between gap-4 shrink-0 relative z-30">
           <div className="flex items-center gap-1">
             {/* Mobile */}
             <button
@@ -276,6 +285,8 @@ export default function AdminLayout() {
               className="hidden md:flex btn-ghost btn-icon -ml-1"
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-pressed={sidebarCollapsed}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             >
               <Icon name="panel-left" />
             </button>
@@ -313,9 +324,49 @@ export default function AdminLayout() {
               {connectedCount ?? '—'}<span className="hidden sm:inline">students online</span>
             </div>
 
-            {/* Avatar */}
-            <div className="w-7 h-7 rounded-full bg-gray-900 text-white flex items-center justify-center text-[11px] font-bold select-none">
-              {initials}
+            {/* Account — top-right, like real product apps */}
+            <div className="relative" ref={accountMenuRef}>
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((v) => !v)}
+                aria-haspopup="menu"
+                aria-expanded={accountMenuOpen}
+                aria-label={`Account: ${admin?.full_name || 'Administrator'}`}
+                className="flex items-center gap-2 rounded-lg pl-1 pr-2 py-1 hover:bg-gray-100 transition-colors duration-100"
+              >
+                <span className="w-7 h-7 rounded-full bg-brand-600 text-white flex items-center justify-center text-[11px] font-bold select-none shrink-0">
+                  {initials}
+                </span>
+                <span className="hidden lg:block text-left leading-tight">
+                  <span className="block text-xs font-semibold text-gray-900 max-w-[140px] truncate">{admin?.full_name || 'Administrator'}</span>
+                  <span className="block text-[11px] text-gray-500 capitalize">{admin?.role || 'admin'}</span>
+                </span>
+                <span className="text-gray-400"><Icon name="chevron-down" size={14} /></span>
+              </button>
+              {accountMenuOpen && (
+                <div role="menu" aria-label="Account" className="absolute right-0 top-full mt-2 w-56 bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-50">
+                  <div className="px-3 py-2 border-b border-gray-100">
+                    <div className="text-sm font-semibold text-gray-900 truncate">{admin?.full_name || 'Administrator'}</div>
+                    <div className="text-xs text-gray-500 capitalize">{admin?.role || 'admin'}{admin?.school_name ? ` · ${admin.school_name}` : ''}</div>
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setAccountMenuOpen(false); navigate('/admin/settings'); }}
+                    className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 text-left"
+                  >
+                    <Icon name="settings" size={15} /> Settings
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleLogout}
+                    className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 text-left"
+                  >
+                    <Icon name="log-out" size={15} /> Sign out
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </header>
@@ -325,7 +376,7 @@ export default function AdminLayout() {
             and modals manage their own internal scroll/sticky. */}
         <main
           ref={mainRef}
-          className="admin-main flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain"
+          data-shell="main-scroll" className="admin-main flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain"
         >
           <div className="admin-page">
             {serverState === 'down' && (

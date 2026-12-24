@@ -196,6 +196,17 @@
   .page-header      { @apply mb-6; }
 
   /* ---- Admin shell scroll regions (see AdminLayout) ---- */
+  /* Sidebar navigation scrolls independently only when it overflows;
+     the sidebar frame and topbar never move. Thin, quiet scrollbar. */
+  .admin-sidebar-nav {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .admin-sidebar-nav:hover { scrollbar-color: #c3c8cf transparent; }
+  .admin-sidebar-nav::-webkit-scrollbar { width: 5px; }
+  .admin-sidebar-nav::-webkit-scrollbar-thumb { background: transparent; }
+  .admin-sidebar-nav:hover::-webkit-scrollbar-thumb { background: #c3c8cf; }
+
   .admin-main {
     scrollbar-gutter: stable;
     /* Measured by AdminLayout; used to stack sticky tabs/toolbars

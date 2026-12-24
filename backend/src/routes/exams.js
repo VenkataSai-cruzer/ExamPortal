@@ -6,6 +6,27 @@ const { autoLaunchKiosks, startKiosksForPlan, physicalOrder, isOnline } = requir
 const { ensureSnapshot } = require('../utils/examSnapshot');
 const { assignedSubjectIds, canAccessSubject, requireExamAccess, requireSubjectAccess } = require('../utils/facultyScope');
 const { sanitizeText } = require('../utils/sanitize');
+const labReadiness = require('../services/labReadiness');
+
+// Auto backup around Start/End Exam: fired, never awaited, so a slow or
+// failing backup can never block or break the exam transition. The backup
+// itself logs success/failure to the activity log (see labReadiness).
+function fireAutoBackup(reason, exam, req) {
+  if (!labReadiness.autoBackupEnabled()) {
+    return { attempted: false, status: 'skipped_disabled', reason };
+  }
+  try {
+    const pending = labReadiness.autoBackup({
+      db, dataDir: db.DATA_DIR, reason, examId: exam.id,
+      actor: (req.admin && req.admin.username) || 'admin', ip: req.ip, logActivity,
+    });
+    if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+    return { attempted: true, status: 'started', reason };
+  } catch (e) {
+    console.error('Auto backup could not start:', e.message);
+    return { attempted: true, status: 'failed_to_start', reason };
+  }
+}
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -654,13 +675,14 @@ router.post('/:id/start-exam', (req, res) => {
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (exam.flow_state === 'live') return res.json({ message: 'Exam already started.', flow_state: 'live' });
   if (exam.flow_state !== 'kiosk_lobby') return res.status(409).json({ error: 'Start Kiosk first so students are in the lobby, then Start Exam.' });
+  const autoBackup = fireAutoBackup('before-start-exam', exam, req);
   db.transaction(() => {
     db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now'), scheduled_date = date('now','localtime'), scheduled_time = strftime('%H:%M','now','localtime'), flow_state = 'live', paused_at = NULL, pause_reason = NULL WHERE id = ?`).run(exam.id);
     ensureSnapshot(exam.id);
   })();
   try { const io = req.app.get('io'); if (io) io.to('students').emit('exam:released', { examId: exam.id, title: exam.title }); } catch (e) {}
   logActivity('admin', 'EXAM_STARTED', `${exam.title} (ID ${exam.id})`, req.ip);
-  res.json({ message: 'Exam started. Students can begin now.', flow_state: 'live' });
+  res.json({ message: 'Exam started. Students can begin now.', flow_state: 'live', auto_backup: autoBackup });
 });
 
 // End Exam: finalize answers, auto-generate certificates for eligible
@@ -699,6 +721,9 @@ router.post('/:id/end-exam', async (req, res) => {
       if (io) io.to(`device:${sess.device_id}`).emit('kiosk:stop', { commandId: cmd.lastInsertRowid, examId: exam.id });
     }
   } catch (e) { console.error('Kiosk close on end-exam failed:', e); }
+  const autoBackup = alreadyEnded
+    ? { attempted: false, status: 'skipped_already_ended', reason: 'after-end-exam' }
+    : fireAutoBackup('after-end-exam', exam, req);
   logActivity('admin', 'EXAM_ENDED', `${exam.title} (ID ${exam.id}) finalized=${finalized} certificates=${certificates.generated.length}`, req.ip);
   const pendingMarking = certificates.pendingMarking || 0;
   const certNote = exam.is_practice
@@ -708,7 +733,7 @@ router.post('/:id/end-exam', async (req, res) => {
       : `Certificates: ${certificates.generated.length} generated, ${certificates.skipped.length} already issued.`;
   res.json({
     message: `${alreadyEnded ? 'Exam already ended.' : 'Exam ended. Kiosks closed;'} Results are ready. ${certNote}`,
-    flow_state: 'ended', finalizedCount: finalized,
+    flow_state: 'ended', finalizedCount: finalized, auto_backup: autoBackup,
     certificates: {
       generated: certificates.generated.length,
       skipped: certificates.skipped.length,

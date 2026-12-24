@@ -37,6 +37,7 @@ const releasesRoutes = require('./routes/releases');
 const liveRoutes = require('./routes/live');
 const importRoutes = require('./routes/import');
 const syncRoutes = require('./routes/sync');
+const labReadinessRoutes = require('./routes/labReadiness');
 
 const app = express();
 const { loadTlsOptions } = require('./utils/tls');
@@ -94,6 +95,7 @@ app.use('/api/admin/releases', releasesRoutes);
 app.use('/api/admin/live', liveRoutes);
 app.use('/api/import', importRoutes);
 app.use('/api/sync', syncRoutes);
+app.use('/api/admin/lab-readiness', labReadinessRoutes);
 
 // -------------------- Student import staging cleanup --------------------
 // Runs once after database initialization and then periodically. It only ever

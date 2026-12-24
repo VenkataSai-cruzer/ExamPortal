@@ -369,6 +369,7 @@ CREATE TABLE IF NOT EXISTS kiosk_devices (
   system_number     TEXT,                        -- permanent lab number, e.g. PC-001
   lab_row           INTEGER,                     -- physical row in lab layout
   lab_seat          INTEGER,                     -- physical seat within row
+  mac_address       TEXT,                        -- NIC MAC for Wake-on-LAN (AA:BB:...)
   is_active         INTEGER NOT NULL DEFAULT 1,  -- admin activation
   approved          INTEGER NOT NULL DEFAULT 0,  -- admin approval required for exam eligibility
   registration_status TEXT NOT NULL DEFAULT 'pending'

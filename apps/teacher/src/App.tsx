@@ -1,5 +1,5 @@
 import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 
 const STUDENT_ONLY = import.meta.env.VITE_STUDENT_ONLY === 'true';
 const Router = STUDENT_ONLY ? HashRouter : BrowserRouter;
@@ -16,26 +16,26 @@ import AdminLogin from './pages/AdminLogin';
 import StudentLogin from './pages/StudentLogin';
 
 import Dashboard from './pages/admin/Dashboard';
-import Students from './pages/admin/Students';
-import StudentImport from './pages/admin/StudentImport';
-import Questions from './pages/admin/Questions';
-import Exams from './pages/admin/Exams';
-import Results from './pages/admin/Results';
-import Retention from './pages/admin/Retention';
-import Certificates from './pages/admin/Certificates';
-import Reports from './pages/admin/Reports';
-import Settings from './pages/admin/Settings';
-import CCTV from './pages/admin/CCTV';
-import Kiosks from './pages/admin/Kiosks';
-import Seating from './pages/admin/Seating';
-import SystemUpdates from './pages/admin/SystemUpdates';
-import LiveMonitoring from './pages/admin/LiveMonitoring';
-import Sync from './pages/admin/Sync';
-import LabCompanion from './pages/admin/LabCompanion';
+const Students = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/Students'));
+const StudentImport = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/StudentImport'));
+const Questions = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/Questions'));
+const Exams = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/Exams'));
+const Results = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/Results'));
+const Retention = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/Retention'));
+const Certificates = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/Certificates'));
+const Reports = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/Reports'));
+const Settings = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/Settings'));
+const CCTV = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/CCTV'));
+const Kiosks = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/Kiosks'));
+const Seating = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/Seating'));
+const SystemUpdates = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/SystemUpdates'));
+const LiveMonitoring = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/LiveMonitoring'));
+const Sync = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/Sync'));
+const LabCompanion = lazy(() => STUDENT_ONLY ? Promise.resolve({ default: () => null } as any) : import('./pages/admin/LabCompanion'));
 
-import StudentDashboard from './pages/student/StudentDashboard';
-import ExamTaking from './pages/student/ExamTaking';
-import ResultReview from './pages/student/ResultReview';
+const StudentDashboard = lazy(() => import('./pages/student/StudentDashboard'));
+const ExamTaking = lazy(() => import('./pages/student/ExamTaking'));
+const ResultReview = lazy(() => import('./pages/student/ResultReview'));
 
 // Titles are derived from the path so the student bundle never ships
 // admin section names.
@@ -66,6 +66,7 @@ export default function App() {
         <StudentAuthProvider>
           <Router>
             <DocumentTitle />
+            <Suspense fallback={<div className="min-h-screen grid place-items-center text-sm text-gray-500">Loading…</div>}>
             <Routes>
               {STUDENT_ONLY ? (
                 <>
@@ -111,6 +112,7 @@ export default function App() {
                 </>
               )}
             </Routes>
+            </Suspense>
           </Router>
         </StudentAuthProvider>
       </AdminAuthProvider>

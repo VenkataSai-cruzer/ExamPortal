@@ -17,6 +17,7 @@ const { getLocalIPs, getPrimaryLocalIP } = require('./utils/network');
 const clientTracker = require('./utils/clientTracker');
 const { finalizeExpiredAttempts } = require('./utils/finalizeAttempt');
 const { JWT_SECRET, hashToken } = require('./middleware/auth');
+const { gzipStatic } = require('./utils/staticGzip');
 
 const authRoutes = require('./routes/auth');
 const studentRoutes = require('./routes/students');
@@ -172,6 +173,7 @@ function staticCacheHeaders(res, filePath) {
   }
 }
 if (fs.existsSync(frontendDist)) {
+  app.use(gzipStatic(frontendDist));
   app.use(express.static(frontendDist, { setHeaders: staticCacheHeaders }));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
@@ -185,6 +187,7 @@ if (fs.existsSync(frontendDist)) {
 // Student-only kiosk frontend build (isolated from admin UI).
 const studentDist = path.join(__dirname, '..', '..', '..', 'apps', 'teacher', 'dist-student');
 if (fs.existsSync(studentDist)) {
+  app.use(gzipStatic(studentDist, '/student-app'));
   app.use('/student-app', express.static(studentDist, { setHeaders: staticCacheHeaders }));
   app.get('/student-app/*', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, must-revalidate');

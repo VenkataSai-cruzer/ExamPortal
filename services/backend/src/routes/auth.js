@@ -31,7 +31,7 @@ router.post('/admin/login', adminLoginLimiter, async (req, res) => {
     return res.status(400).json({ error: 'Username and password are required.' });
   }
 
-  const admin = db.prepare('SELECT * FROM admin WHERE username = ?').get(username.trim());
+  const admin = db.prepare('SELECT id, username, password_hash, role, full_name, school_name, active, totp_enabled, totp_secret_enc FROM admin WHERE username = ?').get(username.trim());
   if (!admin || !(await bcrypt.compare(password, admin.password_hash))) {
     logActivity(username || 'unknown', 'ADMIN_LOGIN_FAILED', '', req.ip);
     return res.status(401).json({ error: 'Invalid username or password.' });
@@ -65,7 +65,7 @@ router.post('/admin/login', adminLoginLimiter, async (req, res) => {
       role: admin.role,
       full_name: admin.full_name,
       school_name: admin.school_name,
-      school_logo: admin.school_logo,
+      school_logo: null, // logo loads only in Settings; keeps login fast
     },
   });
 });

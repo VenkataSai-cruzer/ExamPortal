@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client';
 import SetupWizard from '../../components/SetupWizard';
-import { sortExamsByRecency, displayExamTitle } from '../../utils/examSelection';
+import { displayExamTitle } from '../../utils/examSelection';
 
 interface Summary {
   totalStudents: number;
@@ -123,21 +123,21 @@ export default function Dashboard() {
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     const load = () => {
-      let failed = false;
-      const fail = () => { failed = true; setLoadError(true); };
-      api.get('/reports/summary').then((res) => { setSummary(res.data); if (!failed) setLoadError(false); }).catch(fail);
-      api.get('/admin/server-status').then((res) => setStatus(res.data)).catch(fail);
-      api.get('/exams').then((res) => {
-        const list = sortExamsByRecency(res.data.exams || []);
-        const priority = ['live', 'kiosk_lobby', 'seating_published', 'draft', 'ended'];
-        setNextExam(priority.map((st) => list.find((e: any) => (e.flow_state || 'draft') === st)).find(Boolean) || null);
+      if (document.hidden) return;
+      api.get('/reports/dashboard').then((res) => {
+        if (cancelled) return;
+        setSummary(res.data.summary);
+        setStatus(res.data.status);
+        setNextExam(res.data.nextExam || null);
         setExamsLoaded(true);
-      }).catch(fail);
+        setLoadError(false);
+      }).catch(() => { if (!cancelled) setLoadError(true); });
     };
     load();
-    const interval = setInterval(load, 8000);
-    return () => clearInterval(interval);
+    const interval = setInterval(load, 15000);
+    return () => { cancelled = true; clearInterval(interval); };
   }, []);
 
   const serverAddr = status ? `${status.primaryIP}:${status.port}` : '—';

@@ -55,7 +55,69 @@ export default api;
 
 export function apiErrorMessage(err: unknown): string {
   if (axios.isAxiosError(err)) {
-    return err.response?.data?.error || err.message || 'Something went wrong. Please try again.';
+    const data = err.response?.data;
+    if (data && typeof data === 'object' && !(data instanceof Blob) && data.error) return data.error;
+    return err.message || 'Something went wrong. Please try again.';
   }
+  if (err instanceof Error && err.message) return err.message;
   return 'Something went wrong. Please try again.';
+}
+
+function filenameFromContentDisposition(header: unknown, fallback: string): string {
+  const value = typeof header === 'string' ? header : '';
+  const utf8 = value.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8) {
+    try { return decodeURIComponent(utf8[1].trim().replace(/^"|"$/g, '')); } catch { /* use fallback below */ }
+  }
+  const plain = value.match(/filename="?([^";]+)"?/i);
+  return plain ? plain[1].trim() : fallback;
+}
+
+/**
+ * Download a protected file (results PDF/Excel, reports) through the API
+ * client so the Authorization: Bearer header is sent. Opening the export
+ * URL with window.open cannot set that header — the backend correctly
+ * replies "No token provided." — and putting the token in the query
+ * string would leak it into browser history/logs, so never do that.
+ */
+export async function downloadAuthenticated(path: string, fallbackFilename: string): Promise<string> {
+  let res;
+  try {
+    res = await api.get(path, { responseType: 'blob' });
+  } catch (err) {
+    // Error bodies arrive as a Blob too; surface the server's message
+    // instead of a generic failure.
+    if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+      try {
+        const parsed = JSON.parse(await err.response.data.text());
+        if (parsed?.error) throw new Error(parsed.error);
+      } catch (parseErr) {
+        if (parseErr instanceof Error && parseErr.message && !(parseErr instanceof SyntaxError)) throw parseErr;
+      }
+    }
+    throw err;
+  }
+  const blob: Blob = res.data;
+  if (blob.type.includes('application/json')) {
+    try {
+      const parsed = JSON.parse(await blob.text());
+      if (parsed?.error) throw new Error(parsed.error);
+    } catch (parseErr) {
+      if (parseErr instanceof Error && !(parseErr instanceof SyntaxError)) throw parseErr;
+    }
+    throw new Error('Export failed. Please try again.');
+  }
+  const filename = filenameFromContentDisposition(
+    res.headers?.['content-disposition'] ?? res.headers?.['Content-Disposition'],
+    fallbackFilename,
+  );
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return filename;
 }

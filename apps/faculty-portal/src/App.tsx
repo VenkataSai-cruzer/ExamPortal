@@ -14,7 +14,7 @@ import {
   supabaseConfigured, supabaseUrl, upsertProfile,
 } from './lib/supabase';
 import {
-  createLabPairing, getLabPackageKey, isActiveLabPairing, labEnvSnippet,
+  createLabPairing, getLabPackageKey, isActiveLabPairing,
   listLabPairings, revokeLabPairing, type LabPairing,
 } from './lib/labPairing';
 import type {
@@ -405,7 +405,7 @@ function Overview({ ctx, syncNote, profile }: { ctx: Ctx; syncNote: string; prof
           <li>Add your <strong>classes</strong> and <strong>subjects</strong> once (canonical codes, e.g. III-CSE-A, DATA-STRUCTURES).</li>
           <li>Add <strong>students</strong> and <strong>questions</strong> — type them, or import CSV/Excel and review the editable preview before saving.</li>
           <li>Create an <strong>exam draft</strong>: class, subject, duration, questions per student, seating <strong>Normal</strong> (roll-number order) or <strong>Toast</strong> (random).</li>
-          <li>One-time: open <strong>Labs</strong>, create a pairing code for the lab, and give the lab admin the copy-paste setup block. The lab's package key is created automatically — nothing to enter or copy.</li>
+          <li>One-time: open <strong>Labs</strong>, create a pairing code for the lab, and enter the 6-digit code in Teacher Hybrid. Package key is automatic — nothing else to copy.</li>
           <li><strong>Publish</strong>: select the lab (your latest active lab is selected by default), build the signed package, download it or upload it to Supabase for the lab.</li>
           <li>The lab imports the package and runs the exam offline on kiosks. Afterwards, import the signed <strong>results package</strong> here to view scores.</li>
         </ol>
@@ -1014,7 +1014,7 @@ function ExamsSection({ ctx }: { ctx: Ctx }) {
 function LabsSection({ ctx }: { ctx: Ctx }) {
   const [labs, setLabs] = useState<LabPairing[]>([]);
   const [labName, setLabName] = useState('Lab 1');
-  const [fresh, setFresh] = useState<{ labName: string; token: string } | null>(null);
+  const [fresh, setFresh] = useState<{ labName: string; code: string; expiresAt: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -1034,27 +1034,21 @@ function LabsSection({ ctx }: { ctx: Ctx }) {
     setBusy(true); setError('');
     try {
       const name = labName.trim() || 'Lab 1';
-      const token = await createLabPairing(ctx.facultyId, name);
-      setFresh({ labName: name, token });
+      const { code, expiresAt } = await createLabPairing(ctx.facultyId, name);
+      setFresh({ labName: name, code, expiresAt });
       await load();
-      ctx.notify('Pairing code created. Copy the setup block now — the code is shown only once.');
+      ctx.notify('Pairing code created. Enter it in Teacher Hybrid within 10 minutes.');
     } catch (e: any) { setError(e.message || String(e)); }
     finally { setBusy(false); }
   };
-  const snippet = fresh ? labEnvSnippet({
-    supabaseUrl, anonKey: supabaseAnonKey, token: fresh.token, labName: fresh.labName,
-  }) : '';
 
   return (
     <section className="card">
       <h2>Lab pairing</h2>
       <p className="muted small">
-        One-time per lab. Create a pairing code here, give the lab admin the
-        setup block below to paste into <code>services/backend/.env</code> on
-        the lab server, restart Proctify there — done. No SQL, no Supabase
-        dashboard. The code only lets that lab pull your published packages
-        and push results back. The lab's package key is generated
-        automatically with the pairing — you never see, enter, or copy it.
+        One-time per lab. Create a 6-digit code here, enter it in
+        Teacher Hybrid on the lab PC within 10 minutes — done. No env
+        paste, no restart, no manual secret. Package key is automatic.
       </p>
       {error && <p className="alert error">{error}</p>}
       <div className="form-grid">
@@ -1066,19 +1060,10 @@ function LabsSection({ ctx }: { ctx: Ctx }) {
       </div>
       {fresh && (
         <div className="alert warn">
-          <strong>Copy now — shown only once.</strong> Paste into
-          {' '}<code>services/backend/.env</code> on the {fresh.labName} server,
-          then restart Proctify in the lab. There is no package key to add —
-          it was created automatically and is fetched by the portal and the
-          lab. Never share in chat/screenshots.
-          <pre style={{ overflowX: 'auto', whiteSpace: 'pre-wrap' }}>{snippet}</pre>
-          <div className="row gap">
-            <button className="btn" onClick={async () => {
-              await navigator.clipboard.writeText(snippet);
-              ctx.notify('Lab setup block copied.');
-            }}>Copy setup block</button>
-            <button className="btn ghost" onClick={() => setFresh(null)}>I copied it — hide</button>
-          </div>
+          <strong>Enter this code in Teacher Hybrid on the {fresh.labName} PC:</strong>
+          <div style={{ fontSize: 40, letterSpacing: 8, fontWeight: 800 }}>{fresh.code}</div>
+          <p>Valid 10 minutes, one use only (until {new Date(fresh.expiresAt).toLocaleTimeString()}). No env paste or restart.</p>
+          <button className="btn ghost" onClick={() => setFresh(null)}>Hide code</button>
         </div>
       )}
       <div className="table-wrap">
@@ -1108,7 +1093,7 @@ function LabsSection({ ctx }: { ctx: Ctx }) {
           </tbody>
         </table>
       </div>
-      <p className="muted small">Lost a code? It cannot be shown again — revoke it and create a new one.</p>
+      <p className="muted small">Code expired? Create a new one — each code works once for 10 minutes.</p>
     </section>
   );
 }

@@ -135,7 +135,7 @@ test('status: paired lab needs no CBT_SYNC_PACKAGE_KEY; unpaired still does', ()
   assert.deepEqual(s.missing, []);
   assert.equal(JSON.stringify(s).includes('pairing-token-auto-1'), false);
   setEnv({});
-  assert.ok(supabaseSync.status().missing.includes('CBT_SYNC_PACKAGE_KEY'));
+  assert.deepEqual(supabaseSync.status().missing, []); assert.equal(supabaseSync.status().pairing_code_required, true);
 });
 
 test('paired pull without env key: key retrieved, cached, reused for results', async () => {

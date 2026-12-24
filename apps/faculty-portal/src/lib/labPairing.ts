@@ -60,22 +60,35 @@ export function generatePackageKey(): string {
   return hex(crypto.getRandomValues(new Uint8Array(32)));
 }
 
+export function generatePairingCode(): string {
+  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
+  return String(n).padStart(6, '0');
+}
+
 /**
- * Creates a pairing and returns the raw token ONCE (never stored/readable
- * again). The lab's package key is auto-generated here and stored in
- * lab_pairings.package_key; faculty never see, enter, generate, or copy it.
+ * Creates a pairing and returns a 6-digit code valid 10 minutes.
+ * Teacher Hybrid exchanges it once; no env paste or manual secret.
+ * Package key auto-generated and stored owner-only.
  */
-export async function createLabPairing(facultyId: string, labName: string): Promise<string> {
-  const token = generateLabToken();
+export async function createLabPairing(
+  facultyId: string, labName: string,
+): Promise<{ code: string; expiresAt: string }> {
+  const code = generatePairingCode();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  const placeholder = generateLabToken();
   const { error } = await client().from('lab_pairings').insert({
     faculty_id: facultyId,
     lab_name: labName.trim() || 'Lab 1',
-    token_hash: await sha256Hex(token),
-    token_prefix: token.slice(0, 17),
+    token_hash: await sha256Hex(placeholder),
+    token_prefix: 'proctify_lab_',
     package_key: generatePackageKey(),
+    pairing_code_hash: await sha256Hex(code),
+    pairing_code_expires_at: expiresAt,
+    pairing_code_used_at: null,
+    pairing_code_attempts: 0,
   });
   if (error) throw new Error(error.message);
-  return token;
+  return { code, expiresAt };
 }
 
 export async function revokeLabPairing(id: string): Promise<void> {

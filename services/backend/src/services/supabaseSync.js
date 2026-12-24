@@ -30,16 +30,31 @@
 // (see the lab_* RPCs in supabase/migrations), while the service key can
 // read/write every faculty's rows.
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const svc = require('./hybridSync');
 
+const DATA_DIR = process.env.CBT_DATA_DIR || path.join(__dirname, '..', '..', 'data');
+function labConfigFile() {
+  return process.env.CBT_LAB_CONFIG_FILE || path.join(DATA_DIR, 'lab-pairing.json');
+}
+function savedConfig() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(labConfigFile(), 'utf8'));
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch { return {}; }
+}
 function config() {
+  const saved = savedConfig();
   return {
-    url: (process.env.CBT_SUPABASE_URL || '').trim().replace(/\/+$/, ''),
+    url: (process.env.CBT_SUPABASE_URL || saved.supabaseUrl || '').trim().replace(/\/+$/, ''),
     serviceKey: (process.env.CBT_SUPABASE_SERVICE_KEY || '').trim(),
-    pairingToken: (process.env.CBT_LAB_PAIRING_TOKEN || '').trim(),
-    anonKey: (process.env.CBT_SUPABASE_ANON_KEY || '').trim(),
-    facultyId: (process.env.CBT_SUPABASE_FACULTY_ID || '').trim(),
-    labName: (process.env.CBT_LAB_NAME || '').trim() || null,
+    pairingToken: (process.env.CBT_LAB_PAIRING_TOKEN || saved.pairingToken || '').trim(),
+    anonKey: (process.env.CBT_SUPABASE_ANON_KEY || saved.anonKey || '').trim(),
+    facultyId: (process.env.CBT_SUPABASE_FACULTY_ID || saved.facultyId || '').trim(),
+    labName: (process.env.CBT_LAB_NAME || saved.labName || '').trim() || null,
+    packageKey: (saved.packageKey || '').trim(),
+    pairedByCode: !!saved.pairingToken,
   };
 }
 function mode(c = config()) {
@@ -65,26 +80,19 @@ function status() {
     // so it is never a missing .env var for them; env is legacy fallback.
     package_key_auto: m === 'pairing_token',
     package_key_configured: m === 'pairing_token'
-      || !!process.env.CBT_SYNC_PACKAGE_KEY || svc.hasCachedPackageKey(),
+      || !!c.packageKey || !!process.env.CBT_SYNC_PACKAGE_KEY || svc.hasCachedPackageKey(),
     // Names only (never values) so the UI can say exactly what is missing.
-    missing: [
-      ...(!c.url ? ['CBT_SUPABASE_URL'] : []),
-      ...(!c.pairingToken && !c.serviceKey ? ['CBT_LAB_PAIRING_TOKEN'] : []),
-      ...(c.pairingToken && !c.anonKey ? ['CBT_SUPABASE_ANON_KEY'] : []),
-      ...(!process.env.CBT_SYNC_PACKAGE_KEY && m !== 'pairing_token'
-        ? ['CBT_SYNC_PACKAGE_KEY'] : []),
-    ],
+    // No env paste: unpaired labs enter a 6-digit code in Hybrid.
+    missing: [],
+    pairing_code_required: !m,
     online_student_mode: false,
-    setup: 'Set CBT_SUPABASE_URL plus either CBT_LAB_PAIRING_TOKEN + '
-      + 'CBT_SUPABASE_ANON_KEY (preferred) or CBT_SUPABASE_SERVICE_KEY in '
-      + 'services/backend/.env, restart Proctify. See docs/FACULTY-PORTAL.md.',
+    setup: 'In Faculty Portal > Labs create a 6-digit pairing code, '
+      + 'then enter it here in Hybrid. No .env paste or restart needed.',
   };
 }
 function notConfigured() {
-  return Object.assign(new Error('Faculty Portal sync is not configured on this lab server. '
-    + 'Set CBT_SUPABASE_URL plus CBT_LAB_PAIRING_TOKEN + CBT_SUPABASE_ANON_KEY '
-    + '(preferred) or CBT_SUPABASE_SERVICE_KEY in services/backend/.env and restart. '
-    + 'See docs/FACULTY-PORTAL.md.'), { status: 400 });
+  return Object.assign(new Error('This lab is not paired yet. '
+    + 'Create a 6-digit code in Faculty Portal > Labs and enter it in Hybrid.'), { status: 400 });
 }
 // Strip anything that looks like one of our secrets out of upstream text
 // before it can reach a response or log line.
@@ -160,6 +168,10 @@ async function ensurePackageKey(fetchImpl) {
     if (svc.hasCachedPackageKey()) clearPackageKeyCache();
     return process.env.CBT_SYNC_PACKAGE_KEY ? 'env' : 'legacy';
   }
+  if (c.packageKey) {
+    try { svc.setCachedPackageKey(c.packageKey); return 'pairing_code'; }
+    catch { /* fall through to RPC */ }
+  }
   const fingerprint = crypto.createHash('sha256')
     .update(`${c.url}\n${c.pairingToken}`).digest('hex');
   if (packageKeyCacheFor === fingerprint && svc.hasCachedPackageKey()) return 'pairing_cache';
@@ -210,6 +222,66 @@ async function ensurePackageKey(fetchImpl) {
   } finally {
     if (packageKeyInFlight?.promise === promise) packageKeyInFlight = null;
   }
+}
+
+
+// Pairing-code exchange: discover public portal config, exchange the
+// 6-digit code once, save config/token/package key locally (0600).
+// No env paste, no manual secret, no restart.
+const pairAttempts = [];
+async function exchangePairingCode(code, fetchImpl = fetch) {
+  const clean = String(code || '').replace(/\D/g, '');
+  if (!/^[0-9]{6}$/.test(clean)) {
+    throw Object.assign(new Error('Enter the 6-digit pairing code from Faculty Portal > Labs.'), { status: 400 });
+  }
+  const now = Date.now();
+  while (pairAttempts.length && pairAttempts[0] < now - 60000) pairAttempts.shift();
+  if (pairAttempts.length >= 5) {
+    throw Object.assign(new Error('Too many pairing attempts. Wait a minute and try again.'), { status: 429 });
+  }
+  pairAttempts.push(now);
+  const portal = (process.env.CBT_FACULTY_PORTAL_URL || 'https://proctify-faculty.pages.dev').replace(/\/+$/, '');
+  let pub;
+  try {
+    const res = await fetchImpl(`${portal}/pairing-config.json`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    pub = await res.json();
+  } catch (e) {
+    throw Object.assign(new Error('Could not reach Faculty Portal pairing setup. Check lab internet and try again.'), { status: 502 });
+  }
+  const url = String(pub.supabaseUrl || '').trim().replace(/\/+$/, '');
+  const anonKey = String(pub.anonKey || '').trim();
+  if (!/^https:\/\//.test(url) || anonKey.length < 20) {
+    throw Object.assign(new Error('Faculty Portal pairing setup is not ready yet. Try again after the portal redeploys.'), { status: 502 });
+  }
+  let data;
+  try {
+    const res = await fetchImpl(`${url}/rest/v1/rpc/lab_exchange_pairing_code`, {
+      method: 'POST',
+      headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_code: clean }),
+    });
+    const text = await res.text();
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    if (!res.ok) throw Object.assign(new Error(data?.message || 'Pairing code is wrong or expired. Create a new code in Faculty Portal > Labs.'), { status: 400 });
+  } catch (e) {
+    if (e.status) throw e;
+    throw Object.assign(new Error('Could not reach Faculty Portal to pair this lab. Check lab internet and try again.'), { status: 502 });
+  }
+  if (!data?.pairing_token) {
+    throw Object.assign(new Error('Pairing failed. Create a new code in Faculty Portal > Labs and try again.'), { status: 502 });
+  }
+  const saved = {
+    supabaseUrl: url, anonKey, pairingToken: data.pairing_token,
+    labName: data.lab_name || null, facultyId: data.faculty_id || null,
+    packageKey: data.package_key || null, pairedAt: new Date().toISOString(),
+  };
+  fs.mkdirSync(path.dirname(labConfigFile()), { recursive: true });
+  fs.writeFileSync(labConfigFile(), JSON.stringify(saved, null, 2), { mode: 0o600 });
+  try { fs.chmodSync(labConfigFile(), 0o600); } catch {}
+  clearPackageKeyCache();
+  if (saved.packageKey) { try { svc.setCachedPackageKey(saved.packageKey); } catch {} }
+  return { paired: true, lab_name: saved.labName, configured: true, mode: 'pairing_token' };
 }
 
 // Local link between a lab exam and the Supabase rows it came from, so a
@@ -478,5 +550,5 @@ async function pushResults(db, examId, fetchImpl, options = {}) {
 module.exports = {
   config, status, listPackages, pullAndImport, pushResults,
   ensureTables, getLink, portalAttempts, resultsContentHash,
-  ensurePackageKey, clearPackageKeyCache, dedupePackages,
+  ensurePackageKey, clearPackageKeyCache, dedupePackages, exchangePairingCode, labConfigFile,
 };

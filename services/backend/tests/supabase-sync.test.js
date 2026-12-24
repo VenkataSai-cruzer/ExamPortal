@@ -63,9 +63,9 @@ test('unconfigured: status is booleans only, pull/push refuse', async () => {
   assert.equal(s.mode, null);
   assert.equal(s.online_student_mode, false);
   await assert.rejects(() => supabaseSync.pullAndImport(db, null, async () => jsonRes([])),
-    /not configured/);
+    /not paired yet/);
   await assert.rejects(() => supabaseSync.pushResults(db, ex, async () => jsonRes([])),
-    /not configured/);
+    /not paired yet/);
 });
 
 test('status never exposes secrets; pairing token wins over service key', () => {
@@ -292,7 +292,7 @@ test('migration + docs carry the Faculty Portal contract', () => {
   }
   const docs = fs.readFileSync(path.join(root, 'docs/FACULTY-PORTAL.md'), 'utf8');
   for (const needle of ['CBT_SUPABASE_URL', 'CBT_SUPABASE_SERVICE_KEY',
-    'CBT_LAB_PAIRING_TOKEN', 'CBT_SUPABASE_ANON_KEY', 'CBT_SYNC_PACKAGE_KEY',
+    '6-digit pairing code', 'CBT_SYNC_PACKAGE_KEY',
     'VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'VITE_FACULTY_PORTAL_URL',
     'Google', '/api/sync/supabase/pull', '/api/sync/supabase/push-results']) {
     assert.ok(docs.includes(needle), needle);

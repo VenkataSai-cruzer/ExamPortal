@@ -197,6 +197,17 @@ export default function Sync() {
   const readySystems = ready?.counts?.ready_systems;
   const onlineUnassigned = ready?.counts?.online_unassigned ?? preview?.online_unassigned_systems ?? 0;
 
+  const pairForm = (buttonLabel: string) => (
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="label" htmlFor="sync-pair-code">6-digit pairing code
+        <input id="sync-pair-code" className="input" inputMode="numeric" autoComplete="one-time-code"
+          maxLength={6} placeholder="123456" value={pairCode}
+          onChange={(e) => setPairCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
+      </label>
+      <button className="btn-secondary" disabled={busy || pairCode.length !== 6} onClick={pairLab}>{buttonLabel}</button>
+    </div>
+  );
+
   return (
     <div className="page-section">
       <div className="page-header">
@@ -260,6 +271,10 @@ export default function Sync() {
                 <input type="file" accept=".json,application/json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
               </label>
             </div>
+            <div className="space-y-2 border-t border-gray-100 pt-3 text-sm text-gray-600">
+              <p><strong>Re-pair this lab:</strong> Faculty Portal → Labs → Create pairing code, then enter the new 6-digit code. This replaces the current pairing.</p>
+              {pairForm('Re-pair / replace pairing')}
+            </div>
           </>
         )}
 
@@ -286,14 +301,7 @@ export default function Sync() {
             </p>
             <div className="space-y-2 text-sm text-gray-600">
               <p><strong>One-time setup:</strong> Faculty Portal → Labs → Create pairing code, then enter the 6-digit code here. No env paste, no restart.</p>
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="label" htmlFor="sync-pair-code">6-digit pairing code
-                  <input id="sync-pair-code" className="input" inputMode="numeric" autoComplete="one-time-code"
-                    maxLength={6} placeholder="123456" value={pairCode}
-                    onChange={(e) => setPairCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
-                </label>
-                <button className="btn-primary" disabled={busy || pairCode.length !== 6} onClick={pairLab}>Pair this lab</button>
-              </div>
+              {pairForm('Pair this lab')}
             </div>
             <div className="flex flex-wrap gap-2">
               <label className="btn-primary cursor-pointer">Import exam file

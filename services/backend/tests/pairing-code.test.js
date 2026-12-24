@@ -62,5 +62,26 @@ test('portal shows code, teacher enters code, no env paste UI', () => {
   assert.doesNotMatch(portal, /Copy setup block/);
   assert.match(teacher, /6-digit pairing code/);
   assert.match(teacher, /Pair this lab/);
+  assert.match(teacher, /Re-pair this lab/);
+  assert.match(teacher, /Re-pair \/ replace pairing/);
+  assert.match(teacher, /replaces the current pairing/);
   assert.doesNotMatch(teacher, /Paste the whole block/);
+});
+
+test('re-pair replaces saved pairing and wins over legacy env', async () => {
+  process.env.CBT_SUPABASE_URL = 'https://old.supabase.co';
+  process.env.CBT_LAB_PAIRING_TOKEN = 'old-env-token';
+  process.env.CBT_SUPABASE_ANON_KEY = 'old-anon';
+  const fetchImpl = async (url) => url.endsWith('/pairing-config.json')
+    ? jsonRes({ supabaseUrl: 'https://new.supabase.co', anonKey: 'new-anon-public-value' })
+    : jsonRes({ pairing_token: 'new-token', lab_name: 'New Lab', faculty_id: 'fac-2', package_key: 'cd'.repeat(32) });
+  await sync.exchangePairingCode('654321', fetchImpl);
+  let seen;
+  await sync.listPackages(async (url, opts) => { seen = { url, body: JSON.parse(opts.body) }; return jsonRes([]); });
+  assert.match(seen.url, /^https:\/\/new\.supabase\.co\//);
+  assert.equal(seen.body.p_token, 'new-token');
+  assert.equal(sync.status().lab_name, 'New Lab');
+  delete process.env.CBT_SUPABASE_URL;
+  delete process.env.CBT_LAB_PAIRING_TOKEN;
+  delete process.env.CBT_SUPABASE_ANON_KEY;
 });

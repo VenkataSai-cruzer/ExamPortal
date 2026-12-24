@@ -1,4 +1,5 @@
 const testSpawnEnv = require('./helpers/spawnEnv');
+const { writeFakePython } = require('./helpers/fakePython');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const axios = require('axios');
@@ -15,11 +16,13 @@ let adminHeaders;
 
 before(async () => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true });
+  const fakePython = writeFakePython(DATA_DIR);
   serverProc = spawn('node', ['src/server.js'], {
     cwd: path.join(__dirname, '..'),
     env: {
       ...testSpawnEnv(), CBT_DATA_DIR: DATA_DIR, PORT: String(PORT),
       CBT_ADMIN_PASSWORD: 'admin123', CBT_CCTV_WEBHOOK_SECRET: 'native-test-secret',
+      CBT_PYTHON: fakePython,
     },
     stdio: 'ignore',
   });
@@ -48,6 +51,75 @@ test('native start without saved camera gives clear error', async () => {
     axios.post(`${BASE}/api/cctv/native/start`, {}, { headers: adminHeaders }),
     (err) => err.response.status === 400 && /Save Camera/.test(err.response.data.error)
   );
+});
+
+test('native start with saved phone root URL: /video, heartbeat health, stop', async () => {
+  // Teacher pastes the IP Webcam root URL (with a password): the
+  // detector must receive the /video MJPEG path, and the password must
+  // never come back in status/logs.
+  await axios.put(`${BASE}/api/cctv/setup/1`, {
+    name: 'Camera 1', zone_preset: 'rows',
+    stream_url: 'http://user:secretpw@192.168.1.50:8080',
+  }, { headers: adminHeaders });
+
+  const started = await axios.post(`${BASE}/api/cctv/native/start`, {},
+    { headers: adminHeaders });
+  assert.match(started.data.message, /waiting for first camera frames/);
+
+  let status;
+  for (let i = 0; i < 40; i++) {
+    const res = await axios.get(`${BASE}/api/cctv/native/status`,
+      { headers: adminHeaders });
+    status = res.data.native;
+    if (status.health && status.health.framesFlowing) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  assert.strictEqual(status.running, true);
+  assert.strictEqual(status.health.framesFlowing, true);
+  assert.strictEqual(status.health.personCount, 1);
+  assert.ok(status.health.cameras[0].fps_actual > 0);
+  assert.ok(status.logs.some((l) => l.includes('192.168.1.50:8080/video')),
+    `detector should get /video, logs: ${status.logs.join(' | ')}`);
+  assert.ok(!JSON.stringify(status).includes('secretpw'));
+
+  const setup = await axios.get(`${BASE}/api/cctv/setup`, { headers: adminHeaders });
+  assert.strictEqual(setup.data.detection.status, 'native_running');
+  assert.strictEqual(setup.data.detection.reachable, true);
+  assert.strictEqual(
+    setup.data.checklist.find((c) => c.key === 'detection').done, true);
+
+  await axios.post(`${BASE}/api/cctv/native/stop`, {}, { headers: adminHeaders });
+  const stopped = await axios.get(`${BASE}/api/cctv/native/status`,
+    { headers: adminHeaders });
+  assert.strictEqual(stopped.data.native.running, false);
+  assert.strictEqual(stopped.data.native.lastExit.stoppedByTeacher, true);
+});
+
+test('detector --mock posts real events to the server webhook', async (t) => {
+  const python = process.platform === 'win32' ? 'python' : 'python3';
+  const detector = path.join(__dirname, '..', '..', 'detector', 'proctify_detector.py');
+  const result = await new Promise((resolve) => {
+    const proc = spawn(python, [detector, '--mock'], {
+      env: {
+        ...process.env, PROCTIFY_API: BASE,
+        PROCTIFY_CCTV_SECRET: 'native-test-secret',
+      },
+    });
+    let out = '';
+    proc.stdout.on('data', (d) => { out += d; });
+    proc.stderr.on('data', (d) => { out += d; });
+    proc.on('error', (err) => resolve({ code: null, out: String(err) }));
+    proc.on('close', (code) => resolve({ code, out }));
+  });
+  if (result.code === null) { t.skip('python3 not available'); return; }
+  assert.strictEqual(result.code, 0, result.out);
+  const list = await axios.get(`${BASE}/api/cctv/events?limit=50`,
+    { headers: adminHeaders });
+  const mockEvents = list.data.events
+    .filter((e) => e.camera === 'Camera 1 (native mock)');
+  const types = mockEvents.map((e) => e.alert_type);
+  assert.ok(types.includes('phone'), `mock types: ${types.join(',')}`);
+  assert.ok(types.includes('standing_leaving'), `mock types: ${types.join(',')}`);
 });
 
 test('native webhook alert_type + snapshot stored and served', async () => {

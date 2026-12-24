@@ -1,11 +1,65 @@
 #!/usr/bin/env bash
-# One-time native CCTV detection setup (no Docker): OpenCV/numpy +
-# YOLOX-Tiny model (~20 MB, Apache-2.0) downloaded once.
+# One-time native CCTV detection setup (no Docker).
+#
+#   ./scripts/setup-native-detection.sh
+#
+# Finds Python 3.10-3.13 (prefer 3.12), creates detector/.venv and
+# installs OpenCV + numpy INTO IT (system pip on Mint/Ubuntu is
+# externally-managed and refuses plain `pip install`), downloads the
+# YOLOX-Tiny model (~20 MB, Apache-2.0, resumed + SHA256-verified),
+# then proves the install with detector --check --load-model.
+# Re-running is safe.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PY="${CBT_PYTHON:-python3}"
-command -v "$PY" >/dev/null || { echo "Python 3 not found. Install python3 + pip, then re-run."; exit 1; }
-"$PY" -m pip install -r detector/requirements.txt
-"$PY" detector/proctify_detector.py --download-model
-"$PY" detector/proctify_detector.py --check
-echo 'Native detection ready. Open Proctify CCTV and press "Start detection (no Docker)".'
+ROOT="$(pwd)"
+VENV="$ROOT/detector/.venv"
+VENV_PY="$VENV/bin/python"
+
+usable_python() {
+  # $1 = command; succeeds only for Python 3.10-3.13.
+  "$1" -c 'import sys; raise SystemExit(0 if (3,10) <= sys.version_info[:2] <= (3,13) else 1)' 2>/dev/null
+}
+
+PY=""
+for candidate in "${CBT_PYTHON:-}" python3.12 python3.11 python3.13 python3.10 python3 python; do
+  [ -n "$candidate" ] || continue
+  if command -v "$candidate" >/dev/null 2>&1 && usable_python "$candidate"; then
+    PY="$candidate"
+    break
+  fi
+done
+if [ -z "$PY" ]; then
+  echo "No usable Python 3.10-3.13 found. Install Python 3.12 (python.org or your distro), then re-run this script." >&2
+  exit 1
+fi
+echo "Using Python: $("$PY" -c 'import sys; print(sys.executable, sys.version.split()[0])')"
+
+if [ -x "$VENV_PY" ] && ! usable_python "$VENV_PY"; then
+  echo "Existing detector/.venv is broken; recreating it."
+  rm -rf "$VENV"
+fi
+if [ ! -x "$VENV_PY" ]; then
+  echo "Creating detector/.venv ..."
+  if ! "$PY" -m venv "$VENV"; then
+    echo "Could not create the venv. On Mint/Ubuntu install it once:" >&2
+    echo "  sudo apt install python3-venv" >&2
+    echo "then re-run this script." >&2
+    exit 1
+  fi
+fi
+
+echo "Installing OpenCV + numpy into detector/.venv (one-time, ~110 MB download) ..."
+"$VENV_PY" -m ensurepip --upgrade >/dev/null 2>&1 || true
+"$VENV_PY" -m pip install --disable-pip-version-check -r detector/requirements.txt
+
+echo "Downloading/verifying the detection model (~20 MB, resumes if interrupted) ..."
+"$VENV_PY" detector/proctify_detector.py --download-model
+echo "Verifying the detector environment and that the model loads ..."
+"$VENV_PY" detector/proctify_detector.py --check --load-model
+
+echo
+echo "Native detection ready. Next, in order:"
+echo "  1. Start Proctify and open the CCTV page."
+echo "  2. Save Camera 1 (phone IP Webcam: http://<phone-ip>:8080/video)."
+echo "  3. Press \"Start detection (no Docker)\" and watch the panel: it must"
+echo "     show frames flowing, fps and persons - not just \"running\"."

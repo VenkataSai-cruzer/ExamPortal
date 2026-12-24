@@ -109,4 +109,6 @@ deployment/cctv/config/*.bak-*
 
 # Native CCTV detector model (downloaded once, bundled by installer)
 detector/models/*.onnx
+detector/models/*.part
+detector/.venv/
 detector/__pycache__/

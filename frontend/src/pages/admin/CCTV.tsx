@@ -20,10 +20,24 @@ interface Settings {
   sound_enabled: boolean; popup_enabled: boolean;
   expected_people_override: number | null; native_fps?: number;
 }
+interface NativeCameraHealth {
+  slot: number; name: string; state: string; frames_processed: number;
+  fps_actual: number; fps_target: number; person_count: number;
+  phone_count: number; reconnects: number; last_error: string | null;
+  lastFrameAgeSeconds: number | null; lastDetectionAgeSeconds: number | null;
+  framesFlowing: boolean;
+}
 interface NativeStatus {
-  running: boolean; pid: number | null; startedAt: string | null;
-  lastExit: { code: number | null } | null; modelExists: boolean;
+  running: boolean; stopping?: boolean; pid: number | null;
+  startedAt: string | null;
+  lastExit: { code: number | null; signal?: string | null; error?: string | null;
+    stoppedByTeacher?: boolean; at?: string } | null;
+  restartCount?: number; nextRestartAt?: string | null;
+  modelExists: boolean;
   logs: string[];
+  health?: { cameras: NativeCameraHealth[]; framesFlowing: boolean;
+    personCount: number; lastFrameAt: string | null;
+    lastDetectionAt: string | null; lastHeartbeatAt: string | null };
   environment?: { ready: boolean; python: string | null; opencv: string | null;
     model_exists: boolean; error?: string };
 }
@@ -248,7 +262,7 @@ export default function CCTV() {
           </p>
         </div>
         <span className={frigateConfigured ? 'badge-success' : 'badge-neutral'}>
-          {!loaded ? 'Checking detection…' : frigateConfigured ? (native?.running ? 'Detection ON — native (no Docker)' : 'Detection ON — Frigate connected') : 'Detection OFF'}
+          {!loaded ? 'Checking detection…' : frigateConfigured ? (native?.running ? 'Detection ON — native, frames flowing' : 'Detection ON — Frigate connected') : native?.running ? 'Detector running — no frames yet' : 'Detection OFF'}
         </span>
       </div>
 
@@ -278,20 +292,44 @@ export default function CCTV() {
       </div>
 
 
-      <div className={`card p-3 text-sm ${native?.running ? 'bg-emerald-50 text-emerald-900' : 'bg-blue-50 text-blue-900'}`} role="status">
+      <div className={`card p-3 text-sm ${native?.health?.framesFlowing ? 'bg-emerald-50 text-emerald-900' : native?.running ? 'bg-amber-50 text-amber-900' : 'bg-blue-50 text-blue-900'}`} role="status">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="font-semibold">
-              Native detection — no Docker {native?.running ? '(running)' : '(stopped)'}
+              Native detection — no Docker{' '}
+              {native?.health?.framesFlowing
+                ? '(ON — frames flowing)'
+                : native?.running
+                  ? '(running — waiting for camera frames)'
+                  : native?.nextRestartAt
+                    ? '(crashed — auto-restarting)'
+                    : '(stopped)'}
             </div>
             <p className="mt-1">
               Person / phone / movement detection runs on this PC
               (Python + OpenCV + YOLOX-Tiny). Save Camera 1/2, then Start.
               {native?.environment && !native.environment.ready && !native.running
-                ? ` Setup needed: ${native.environment.error || 'run scripts\\setup-native-detection.ps1 once.'}`
+                ? ` Setup needed: ${native.environment.error || 'run the one-time setup below.'}`
                 : ''}
               {native?.running && native.pid ? ` PID ${native.pid}.` : ''}
             </p>
+            {native?.running && !native.health?.framesFlowing && (
+              <p className="mt-1 font-medium">
+                Process is running but no frames yet — this is not detection yet.
+                Check the phone/camera app is streaming, same Wi-Fi, the saved IP
+                has not changed (hotspot IPs change), path is /video for IP Webcam,
+                and Windows Firewall allows python.exe on Private networks.
+              </p>
+            )}
+            {!native?.running && native?.lastExit && !native.lastExit.stoppedByTeacher && (
+              <p className="mt-1 font-medium">
+                Detector exited with code {native.lastExit.code ?? '?'}
+                {native.lastExit.at ? ` at ${new Date(native.lastExit.at).toLocaleTimeString()}` : ''}
+                {native.nextRestartAt
+                  ? ` — auto-restarting at ${new Date(native.nextRestartAt).toLocaleTimeString()} (attempt ${native.restartCount || 1}).`
+                  : '. Fix the error in the log below, then press Start.'}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2">
@@ -316,16 +354,41 @@ export default function CCTV() {
             )}
           </div>
         </div>
+        {native?.health && native.health.cameras.length > 0 && (
+          <ul className="mt-2 grid sm:grid-cols-2 gap-1 text-xs">
+            {native.health.cameras.map((cam) => (
+              <li key={cam.slot} className="bg-white/60 rounded-lg px-2 py-1">
+                <b>{cam.name || `Camera ${cam.slot}`}</b>: {cam.state}
+                {cam.framesFlowing
+                  ? ` · ${cam.fps_actual} fps · ${cam.person_count} person(s) now`
+                    + (cam.phone_count ? ` · ${cam.phone_count} phone(s)` : '')
+                    + ` · last frame ${cam.lastFrameAgeSeconds ?? '?'}s ago`
+                  : cam.lastFrameAgeSeconds !== null
+                    ? ` · no frames for ${cam.lastFrameAgeSeconds}s`
+                    : ' · no frames yet'}
+                {cam.lastDetectionAgeSeconds !== null
+                  ? ` · last detection ${cam.lastDetectionAgeSeconds}s ago`
+                  : ' · no detection yet'}
+                {cam.reconnects ? ` · reconnects ${cam.reconnects}` : ''}
+                {cam.last_error ? <span className="block">{cam.last_error}</span> : null}
+              </li>
+            ))}
+          </ul>
+        )}
         <p className="text-xs mt-2 opacity-80">
-          One-time setup on this PC: install Python 3, then run
-          <code> .\scripts\setup-native-detection.ps1</code> once (installs OpenCV,
-          downloads ~20 MB model). The Teacher installer will bundle this later —
-          faculty will not run scripts. Accuracy honesty: small CPU model;
-          phones at distance/under desks can be missed. Teacher review only.
+          One-time setup on this PC: install Python 3.12 (tick “Add python.exe to
+          PATH”), then in PowerShell from the repo folder run{' '}
+          <code>powershell -ExecutionPolicy Bypass -File .\scripts\setup-native-detection.ps1</code>{' '}
+          once (creates detector\.venv, installs OpenCV, downloads + verifies the
+          ~20 MB model). The Teacher installer will bundle this later — faculty
+          will not run scripts. Accuracy honesty: small CPU model; phones at
+          distance/under desks can be missed. Teacher review only.
         </p>
         {native?.logs && native.logs.length > 0 && (
-          <details className="mt-2">
-            <summary className="cursor-pointer text-xs font-medium">Detector log</summary>
+          <details className="mt-2" open={!native.running}>
+            <summary className="cursor-pointer text-xs font-medium">
+              Detector log (last {Math.min(native.logs.length, 30)} lines)
+            </summary>
             <pre className="mt-1 bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto text-xs whitespace-pre-wrap">
               {native.logs.join('\n')}
             </pre>

@@ -382,10 +382,24 @@ router.get('/setup', async (req, res) => {
   const frigate = await frigateStatus();
   const native = { ...nativeDetector.status(),
     environment: await nativeDetector.checkEnvironment() };
-  const detection = native.running
-    ? { configured: true, reachable: true, status: 'native_running', kind: 'native',
-        message: 'Detection ON: native detector running on this PC (no Docker). Person/phone/movement alerts will appear below and in Live Monitor.' }
-    : frigate;
+  // Honest states: a spawned process with no frames is NOT detection
+  // ON (wrong/changed camera IP is the common home failure), and a
+  // crash must say so instead of falling back to a Frigate message.
+  let detection;
+  if (native.running && native.health && native.health.framesFlowing) {
+    detection = { configured: true, reachable: true, status: 'native_running', kind: 'native',
+      message: `Detection ON: native detector is receiving frames on this PC (no Docker), ${native.health.personCount} person(s) in view now. Person/phone/movement alerts will appear below and in Live Monitor.` };
+  } else if (native.running) {
+    detection = { configured: true, reachable: false, status: 'native_waiting_frames', kind: 'native',
+      message: 'Detector process is running but NO camera frames yet. Check: phone/camera app is streaming, same Wi-Fi/LAN, the saved IP has not changed (hotspot IPs change — re-save the URL the app shows now), IP Webcam path is /video, and Windows Firewall allows python.exe on Private networks. See detector log below.' };
+  } else if (native.nextRestartAt || (native.lastExit && !native.lastExit.stoppedByTeacher)) {
+    detection = { configured: true, reachable: false, status: 'native_crashed', kind: 'native',
+      message: `Detection OFF: native detector exited (code ${native.lastExit ? native.lastExit.code : '?'})`
+        + (native.nextRestartAt ? ` and will auto-restart at ${new Date(native.nextRestartAt).toLocaleTimeString()}.` : '.')
+        + ' See the detector log below for the error, fix it, then press Start detection.' };
+  } else {
+    detection = frigate;
+  }
   const frigateConfigured = detection.reachable;
   res.json({
     detection,
@@ -476,7 +490,7 @@ router.post('/test-url', requireFacultyScope, async (req, res) => {
     preview_path: parsed.protocol === 'rtsp' ? null : paths.stream,
     snapshot_path: parsed.protocol === 'rtsp' ? null : paths.snapshot,
     message: result.ok && parsed.protocol !== 'rtsp'
-      ? `${result.message} Live preview is shown below — save to keep it. Detection still needs Frigate.`
+      ? `${result.message} Live preview is shown below — save to keep it, then press Start detection (no Docker). Preview alone is not detection.`
       : result.message });
 });
 
@@ -505,7 +519,8 @@ function nativeCameraList() {
     'SELECT * FROM cctv_cameras WHERE slot IN (1, 2) AND enabled = 1 ORDER BY slot ASC'
   ).all();
   return rows.map((cam) => {
-    const scheme = cam.protocol === 'rtsp' ? 'rtsp' : 'http';
+    const scheme = cam.protocol === 'rtsp' ? 'rtsp'
+      : cam.port === 443 ? 'https' : 'http';
     const paths = previewPaths(cam);
     const urlPath = cam.protocol === 'rtsp'
       ? (cam.path || '')
@@ -528,15 +543,20 @@ router.get('/native/status', async (req, res) => {
 
 router.post('/native/start', requireFacultyScope, async (req, res) => {
   const port = process.env.PORT || 3000;
+  // Match the server's actual scheme: with LAN TLS enabled the plain
+  // http:// loopback URL is refused and every alert would be lost.
+  // The detector accepts the self-signed cert on loopback only.
+  const tlsOn = process.env.CBT_TLS !== '0'
+    && process.env.CBT_TLS_CERT_FILE && process.env.CBT_TLS_KEY_FILE;
   const result = await nativeDetector.start({
     cameras: nativeCameraList(),
     fps: getSettings().native_fps,
     expectedPeople: expectedPeopleCount(),
-    apiBase: `http://127.0.0.1:${port}`,
+    apiBase: `${tlsOn ? 'https' : 'http'}://127.0.0.1:${port}`,
   });
   if (!result.ok) return res.status(400).json({ error: result.error, native: result });
   logActivity('admin', 'CCTV_NATIVE_STARTED', `pid=${result.status.pid}`, req.ip);
-  res.json({ message: 'Native detection started (no Docker). Alerts will appear below and in Live Monitor.',
+  res.json({ message: 'Detector started (no Docker) — waiting for first camera frames. The panel below shows fps/persons once frames flow.',
     native: result });
 });
 

@@ -58,6 +58,13 @@ function status() {
     anon_key_configured: !!c.anonKey,
     faculty_id_configured: !!c.facultyId,
     lab_name: c.labName,
+    // Names only (never values) so the UI can say exactly what is missing.
+    missing: [
+      ...(!c.url ? ['CBT_SUPABASE_URL'] : []),
+      ...(!c.pairingToken && !c.serviceKey ? ['CBT_LAB_PAIRING_TOKEN'] : []),
+      ...(c.pairingToken && !c.anonKey ? ['CBT_SUPABASE_ANON_KEY'] : []),
+      ...(!process.env.CBT_SYNC_PACKAGE_KEY ? ['CBT_SYNC_PACKAGE_KEY'] : []),
+    ],
     online_student_mode: false,
     setup: 'Set CBT_SUPABASE_URL plus either CBT_LAB_PAIRING_TOKEN + '
       + 'CBT_SUPABASE_ANON_KEY (preferred) or CBT_SUPABASE_SERVICE_KEY in '
@@ -311,6 +318,13 @@ async function pushResults(db, examId, fetchImpl, options = {}) {
     // checksum/signature on the stored package before trusting rows.
     verified: 'Signed by lab server (Ed25519); portal re-verifies checksum/signature.',
     lab_name: c.labName,
+    // Names only (never values) so the UI can say exactly what is missing.
+    missing: [
+      ...(!c.url ? ['CBT_SUPABASE_URL'] : []),
+      ...(!c.pairingToken && !c.serviceKey ? ['CBT_LAB_PAIRING_TOKEN'] : []),
+      ...(c.pairingToken && !c.anonKey ? ['CBT_SUPABASE_ANON_KEY'] : []),
+      ...(!process.env.CBT_SYNC_PACKAGE_KEY ? ['CBT_SYNC_PACKAGE_KEY'] : []),
+    ],
   };
   let remote;
   if (m === 'pairing_token') {

@@ -55,6 +55,7 @@ export default function Sync() {
   // is never shown, revealed or copied here — only a masked mark.
   const [pairing, setPairing] = useState<'checking' | 'paired' | 'unpaired' | 'error'>('checking');
   const [supaPkgs, setSupaPkgs] = useState<SupaPkg[]>([]);
+  const [missingEnv, setMissingEnv] = useState<string[]>([]);
   const [supaPkgId, setSupaPkgId] = useState('');
   const [seatingMode, setSeatingMode] = useState<'normal' | 'toast'>('normal');
   // Monotonic request id: a slow readiness reply for a previously
@@ -79,6 +80,7 @@ export default function Sync() {
       const st = await api.get('/sync/supabase/status');
       const configured = st.data?.configured === true;
       setPairing(configured ? 'paired' : 'unpaired');
+      setMissingEnv(Array.isArray(st.data?.missing) ? st.data.missing : []);
       if (configured) {
         const r = await api.get('/sync/supabase/packages');
         const pkgs: SupaPkg[] = r.data.packages || [];
@@ -272,7 +274,8 @@ export default function Sync() {
               <p><strong>One-time setup:</strong></p>
               <p>a. In the Faculty Portal → <strong>Labs</strong>, choose <strong>Create pairing code</strong>.</p>
               <p>b. Give the setup block to the lab admin to add on this teacher PC. Treat the pairing code like a password — do not post it, message it, or show it on screen.</p>
-              <p>c. Restart Proctify on this PC, then choose Refresh below. No SQL and no Supabase dashboard needed.</p>
+              <p>c. Paste the whole block into <code>services/backend/.env</code>, restart Proctify on this PC, then choose Refresh below. No SQL and no Supabase dashboard needed.</p>
+              {missingEnv.length > 0 && <p>Still missing on this PC: <code>{missingEnv.join(', ')}</code></p>}
             </div>
             <div className="flex flex-wrap gap-2">
               <label className="btn-primary cursor-pointer">Import exam file

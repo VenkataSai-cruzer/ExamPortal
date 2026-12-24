@@ -24,6 +24,12 @@ const AGENT_MODE = process.argv.includes('--agent');
 let agentProc = null;
 let autoUpdater = null;
 try { autoUpdater = require('electron-updater').autoUpdater; } catch (_) {}
+const { ensureLinuxAutostart, launchPath } = require('./linux-autostart');
+// electron-updater supports Windows/macOS and Linux AppImage only. A .deb
+// install (the recommended Linux lab package) cannot self-update without
+// admin rights, so never start the updater there — no error loop; the
+// lab installs the new .deb like the first one.
+const CAN_AUTO_UPDATE = process.platform !== 'linux' || !!process.env.APPIMAGE;
 let updateDownloaded = false;
 async function examActive() {
   if (!serverUrl || !deviceToken) return !!mainWindow;
@@ -34,7 +40,7 @@ async function examActive() {
   } catch (_) { return true; }
 }
 function setupAutoUpdater() {
-  if (!autoUpdater || !app.isPackaged) return;
+  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) return;
   autoUpdater.channel = 'student';
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -47,7 +53,7 @@ function setupAutoUpdater() {
   autoUpdater.on('error', (e) => console.error('[updater]', e.message));
 }
 async function checkReleaseUpdate() {
-  if (!autoUpdater || !app.isPackaged || mainWindow || await examActive()) return;
+  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE || mainWindow || await examActive()) return;
   await autoUpdater.checkForUpdates().catch(() => {});
 }
 function startBundledAgent() {
@@ -57,7 +63,7 @@ function startBundledAgent() {
     : path.join(__dirname, '..', '..', 'services', 'kiosk-agent', 'agent.js');
   if (!fs.existsSync(agentScript)) { console.error('[agent] bundled agent not found:', agentScript); return; }
   agentProc = spawn(process.execPath, [agentScript], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CBT_KIOSK_EXE: process.execPath, CBT_KIOSK_HOSTED: '1' },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CBT_KIOSK_EXE: launchPath(), CBT_KIOSK_HOSTED: '1' },
     stdio: 'ignore', windowsHide: true,
   });
   agentProc.on('exit', (code) => {
@@ -196,11 +202,15 @@ async function deviceHeartbeat() {
 }
 
 async function checkForUpdates() {
+  // Teacher-hosted LAN update silently runs a Windows .exe (/S). On Linux
+  // a .deb needs admin rights and an AppImage updates via electron-updater,
+  // so never download an installer we cannot install (no retry loop).
+  if (process.platform !== 'win32') return;
   if (!serverUrl || !deviceToken) return;
   try {
     // Don't update during active exams
     if (await examActive()) return;
-    const res = await fetch(`${serverUrl}/api/kiosk/updates/latest?version=${encodeURIComponent(app.getVersion())}`, {
+    const res = await fetch(`${serverUrl}/api/kiosk/updates/latest?version=${encodeURIComponent(app.getVersion())}&platform=${process.platform}`, {
       headers: { Authorization: `Bearer ${deviceToken}` },
     });
     if (!res.ok) return;
@@ -366,6 +376,19 @@ function createKioskWindow() {
     mainWindow.webContents.closeDevTools();
   });
 
+  // Lockdown hardening (matters most on Linux, where the window manager
+  // owns Super/Alt+Tab and Electron cannot block them): if focus or
+  // fullscreen is lost, take it straight back. The 5s interval below is
+  // the backstop.
+  if (!WINDOWED) {
+    mainWindow.on('blur', () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
+    });
+    mainWindow.on('leave-full-screen', () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setFullScreen(true);
+    });
+  }
+
   mainWindow.webContents.on('did-navigate', (_event, url) => {
     try {
       const u = new URL(url);
@@ -508,8 +531,21 @@ app.whenReady().then(() => {
   }
 
   // Auto-start only the hidden agent at login; the kiosk window itself is
-  // on-demand from the teacher. Installer also creates a scheduled task.
-  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--agent'] });
+  // on-demand from the teacher. Windows: login item + installer scheduled
+  // task. Linux: setLoginItemSettings is a no-op, so write the freedesktop
+  // autostart entry ourselves (refreshed every launch).
+  if (app.isPackaged && process.platform === 'linux') {
+    try {
+      ensureLinuxAutostart({
+        fileName: 'proctify-student-kiosk-agent.desktop',
+        name: 'Proctify Student Kiosk Agent',
+        comment: 'Starts the hidden Proctify agent so the teacher can open the exam kiosk',
+        args: ['--agent'],
+      });
+    } catch (e) { console.error('[autostart]', e.message); }
+  } else if (app.isPackaged) {
+    app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--agent'] });
+  }
   serverUrl = loadConfig();
   setupAutoUpdater();
   if (AGENT_MODE) {

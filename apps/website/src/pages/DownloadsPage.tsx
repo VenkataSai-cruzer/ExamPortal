@@ -11,8 +11,9 @@ export default function DownloadsPage() {
         <p className="eyebrow">Downloads</p>
         <h1>Lab downloads</h1>
         <p className="muted lead">
-          When the first release is published, two installers are installed once: Proctify Teacher on the lab teacher PC
-          and Student Kiosk on every student PC. Faculty preparation needs no
+          When the first release is published, install once per lab: Proctify Teacher on the lab teacher PC
+          and Student Kiosk on every student PC — the Windows (.exe) pair for a Windows lab,
+          or the Linux (.deb) pair for a Linux lab. The same exam package works in either lab. Faculty preparation needs no
           installation — sign in to the Faculty Portal from any browser.
         </p>
         <div className="hero-actions">
@@ -51,11 +52,11 @@ export default function DownloadsPage() {
           <table className="legal-table">
             <thead><tr><th>Item</th><th>What you need</th></tr></thead>
             <tbody>
-              <tr><td>Teacher PC</td><td>One wired PC in the lab on the same network as student PCs.</td></tr>
-              <tr><td>Student PCs</td><td>Existing lab systems; install the kiosk once and approve each PC.</td></tr>
+              <tr><td>Teacher PC</td><td>One wired PC in the lab on the same network as student PCs — Windows, or Linux (Ubuntu/Debian/Mint family for the .deb).</td></tr>
+              <tr><td>Student PCs</td><td>Existing lab systems with the same system as the teacher PC; install the kiosk once and approve each PC.</td></tr>
               <tr><td>Network</td><td>Your existing lab LAN. Internet only on the teacher PC, briefly, to pull packages and return results.</td></tr>
               <tr><td>Extra components</td><td>None for faculty to install by hand — no databases, containers or detection tooling.</td></tr>
-              <tr><td>Updates</td><td>Automatic. Installed apps check for new versions and update themselves, never during an exam.</td></tr>
+              <tr><td>Updates</td><td>Windows and Linux AppImage installs update automatically, never during an exam. Linux .deb installs update by installing the new .deb — exam data is kept.</td></tr>
               <tr><td>Cost</td><td>No licence fee for colleges for educational use. The first public installer release is still pending.</td></tr>
             </tbody>
           </table>

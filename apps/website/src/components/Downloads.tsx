@@ -34,13 +34,26 @@ function label(name: string) {
   return 'Proctify installer';
 }
 
+// Release assets are named Proctify-Teacher-<version>-<os>-<arch>.<ext>
+// and Proctify-Student-Kiosk-<version>-<os>-<arch>.<ext>. Labs are
+// homogeneous: a Windows lab installs the two .exe files, a Linux lab
+// installs the two .deb files (AppImage is the alternative for Linux
+// systems that are not Ubuntu/Debian/Mint family).
+function platformOf(name: string): 'windows' | 'linux-deb' | 'linux-appimage' | 'other' {
+  const n = name.toLowerCase();
+  if (n.endsWith('.exe')) return 'windows';
+  if (n.endsWith('.deb')) return 'linux-deb';
+  if (n.endsWith('.appimage')) return 'linux-appimage';
+  return 'other';
+}
+
 function detail(name: string) {
   const n = name.toLowerCase();
   const where = kind(name) === 0 ? 'Install on the lab teacher PC'
     : kind(name) === 1 ? 'Install on every student lab PC' : 'Installer';
-  const platform = n.endsWith('.exe') || n.includes('win') ? 'Windows'
-    : n.endsWith('.dmg') || n.includes('mac') ? 'macOS'
-    : n.endsWith('.appimage') || n.endsWith('.deb') || n.includes('linux') ? 'Linux' : '';
+  const platform = platformOf(name) === 'windows' ? 'Windows (.exe)'
+    : platformOf(name) === 'linux-deb' ? 'Linux — Ubuntu/Debian/Mint (.deb)'
+    : platformOf(name) === 'linux-appimage' ? 'Linux — other systems (.AppImage)' : '';
   const arch = n.includes('arm64') ? 'ARM64' : n.includes('x64') || n.includes('amd64') ? '64-bit' : '';
   return [where, platform, arch].filter(Boolean).join(' · ');
 }
@@ -98,8 +111,15 @@ export default function Downloads() {
   }
 
   const installers = release.assets
-    .filter((a) => /\.(exe|dmg|appimage|deb)$/i.test(a.name))
+    .filter((a) => /\.(exe|appimage|deb)$/i.test(a.name))
     .sort((a, b) => kind(a.name) - kind(b.name) || a.name.localeCompare(b.name));
+  const groups = [
+    { title: 'Windows Lab', note: 'Teacher PC and student PCs are Windows: install these two.',
+      assets: installers.filter((a) => platformOf(a.name) === 'windows') },
+    { title: 'Linux Lab', note: 'Teacher PC and student PCs are Linux (Ubuntu/Debian/Mint): install these two .deb files — double-click each one, no terminal needed.',
+      assets: installers.filter((a) => platformOf(a.name) === 'linux-deb') },
+  ].filter((g) => g.assets.length > 0);
+  const appImages = installers.filter((a) => platformOf(a.name) === 'linux-appimage');
   const version = (release.tag_name || release.name || '').replace(/^v/i, '');
 
   return (
@@ -118,20 +138,48 @@ export default function Downloads() {
             as they are published. Email{' '}
             <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> to ask about first-release availability.</p>
         : (
-          <ul className="download-list">
-            {installers.map((a) => (
-              <li key={a.name}>
-                <div>
-                  <strong>{label(a.name)}</strong>
-                  <span className="muted download-detail">{detail(a.name)} · {fmtSize(a.size)}</span>
-                </div>
-                <a className="btn" href={a.browser_download_url}
-                  aria-label={`Download ${label(a.name)} (${fmtSize(a.size)})`}>
-                  Download {label(a.name)}
-                </a>
-              </li>
+          <>
+            {groups.map((g) => (
+              <div key={g.title}>
+                <h3>{g.title}</h3>
+                <p className="muted">{g.note}</p>
+                <ul className="download-list">
+                  {g.assets.map((a) => (
+                    <li key={a.name}>
+                      <div>
+                        <strong>{label(a.name)}</strong>
+                        <span className="muted download-detail">{detail(a.name)} · {fmtSize(a.size)}</span>
+                      </div>
+                      <a className="btn" href={a.browser_download_url}
+                        aria-label={`Download ${label(a.name)} for ${g.title} (${fmtSize(a.size)})`}>
+                        Download {label(a.name)}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+            {appImages.length > 0 && (
+              <details>
+                <summary className="muted">Advanced — Linux AppImage (only if your Linux is not Ubuntu/Debian/Mint)</summary>
+                <p className="muted">Same apps as a single file. After downloading, allow it to run as a program (right-click → Properties → Permissions → Allow executing), then double-click. The .deb above is simpler for most college Linux labs.</p>
+                <ul className="download-list">
+                  {appImages.map((a) => (
+                    <li key={a.name}>
+                      <div>
+                        <strong>{label(a.name)}</strong>
+                        <span className="muted download-detail">{detail(a.name)} · {fmtSize(a.size)}</span>
+                      </div>
+                      <a className="btn secondary" href={a.browser_download_url}
+                        aria-label={`Download ${label(a.name)} AppImage (${fmtSize(a.size)})`}>
+                        Download {label(a.name)}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
         )}
       {release.assets.find((a)=>/sha256/i.test(a.name)) && <details><summary className="muted">Advanced — verify download</summary><p className="muted"><a href={release.assets.find((a)=>/sha256/i.test(a.name))!.browser_download_url}>SHA256 checksums</a>. Windows may show a warning for a new installer: More info → Run anyway.</p></details>}
     </div>

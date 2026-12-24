@@ -2,8 +2,9 @@
 
 // ---------------------------------------------------------------------------
 // Proctify Teacher — Electron main process
-// Wraps the Node.js backend as a Windows system-tray application.
-// No terminal is ever needed; everything is managed through the tray icon.
+// Wraps the Node.js backend as a system-tray application (Windows and
+// Linux labs). No terminal is ever needed; everything is managed
+// through the tray icon / dashboard.
 // ---------------------------------------------------------------------------
 
 const {
@@ -31,6 +32,34 @@ try {
   autoUpdater = require('electron-updater').autoUpdater;
 } catch (_) {
   // Running without update support (development without devDependencies).
+}
+const { ensureLinuxAutostart } = require('./linux-autostart');
+// electron-updater supports Windows/macOS and Linux AppImage only. A .deb
+// install (the recommended Linux lab package) cannot self-update without
+// admin rights, so never start the updater there — no error loop; the
+// lab installs the new .deb like the first one.
+const CAN_AUTO_UPDATE = process.platform !== 'linux' || !!process.env.APPIMAGE;
+// Autostart launches pass --hidden so login stays quiet; a manual launch
+// on Linux opens the dashboard (many Linux desktops show no tray icon,
+// so a double-click must visibly do something).
+const HIDDEN_LAUNCH = process.argv.includes('--hidden');
+
+function ensureAutostart() {
+  if (!app.isPackaged) return;
+  if (process.platform === 'linux') {
+    // setLoginItemSettings is a no-op on Linux: write the freedesktop
+    // autostart entry ourselves, refreshed on every launch.
+    try {
+      ensureLinuxAutostart({
+        fileName: 'proctify-teacher.desktop',
+        name: 'Proctify Teacher',
+        comment: 'Starts the Proctify lab exam server at login',
+        args: ['--hidden'],
+      });
+    } catch (e) { console.error('[autostart]', e.message); }
+  } else {
+    app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--hidden'] });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -458,6 +487,9 @@ function buildEnvForBackend() {
     CBT_TLS_KEY_FILE:  keyFile(),
     // dotenv in the backend will also load the userData .env if CBT_ENV_FILE is set
     CBT_ENV_FILE:      envFilePath(),
+    CBT_FRONTEND_DIST: path.join(RESOURCES_PATH, 'frontend', 'dist'),
+    CBT_STUDENT_DIST: path.join(RESOURCES_PATH, 'frontend', 'dist-student'),
+    CBT_SAMPLES_DIR: path.join(RESOURCES_PATH, 'samples'),
     CBT_DETECTOR_SCRIPT: path.join(RESOURCES_PATH, 'detector', 'proctify_detector.py'),
     CBT_DETECTOR_HOME: path.join(dataDir(), 'detector-runtime'),
     CBT_DETECTOR_SETUP_SCRIPT: path.join(RESOURCES_PATH, 'scripts', process.platform === 'win32' ? 'setup-native-detection.ps1' : 'setup-native-detection.sh'),
@@ -589,7 +621,12 @@ function stopBackend(waitForExit = true) {
  */
 function resolveBackendRuntime() {
   const exe = process.execPath;
-  const isElectron = /electron(\.exe)?$/i.test(path.basename(exe));
+  // Packaged, execPath is "Proctify Teacher(.exe)" — still Electron, even
+  // though the name is not "electron". Spawning it without
+  // ELECTRON_RUN_AS_NODE would just relaunch this app (single-instance
+  // lock) and the backend would never start.
+  const isElectron = !!process.versions.electron
+    || /electron(\.exe)?$/i.test(path.basename(exe));
   if (!isElectron) {
     return { bin: exe, env: {} }; // already plain node (dev: `node main.js`)
   }
@@ -668,7 +705,7 @@ function pollHealth() {
 // Auto-updater
 // ---------------------------------------------------------------------------
 function setupAutoUpdater() {
-  if (!autoUpdater || !app.isPackaged) return;
+  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) return;
   autoUpdater.channel = 'teacher';
 
   autoUpdater.autoDownload         = true;
@@ -695,12 +732,14 @@ function setupAutoUpdater() {
 }
 
 function checkForUpdates(manual = false) {
-  if (!autoUpdater) {
+  if (!autoUpdater || !CAN_AUTO_UPDATE) {
     if (manual) {
       dialog.showMessageBox({
         type: 'info',
         title: 'Updates',
-        message: 'Auto-update is not available in this build.',
+        message: process.platform === 'linux'
+          ? 'This Linux (.deb) install updates by installing the new Proctify Teacher .deb from the Downloads page — your exam data is kept.'
+          : 'Auto-update is not available in this build.',
         buttons: ['OK'],
       });
     }
@@ -784,11 +823,8 @@ ipcMain.handle('first-run-submit', async (_event, data) => {
     // 3. Create the data directory
     fs.mkdirSync(dataDir(), { recursive: true });
 
-    // 4. Register as a login item so server starts on boot
-    app.setLoginItemSettings({
-      openAtLogin:  true,
-      openAsHidden: true,
-    });
+    // 4. Start at login so the server is ready before the exam
+    ensureAutostart();
 
     // 5. Close the wizard and launch the backend
     if (firstRunWin) {
@@ -829,10 +865,18 @@ app.whenReady().then(() => {
   // The tray icon is the only persistent UI.
   app.on('window-all-closed', (e) => { e.preventDefault?.(); });
 
-  // ---- Create the tray ----
-  tray = new Tray(IMG_YELLOW);
-  tray.on('click', () => openDashboard());
+  // ---- Create the tray (best-effort: some Linux desktops have none) ----
+  try {
+    tray = new Tray(IMG_YELLOW);
+    tray.on('click', () => openDashboard());
+  } catch (e) {
+    console.error('[tray] unavailable on this desktop:', e.message);
+    tray = null;
+  }
   updateTray(); // sets initial menu + tooltip
+
+  // Keep login autostart registered (self-healing after update/move).
+  if (!needsFirstRun()) ensureAutostart();
 
   // ---- First run or normal start ----
   if (needsFirstRun()) {
@@ -842,6 +886,11 @@ app.whenReady().then(() => {
     primaryIP  = getLocalIPs()[0] || '—';
     startBackend();
     startHealthPoll();
+    // Manual launch on Linux: show the dashboard (tray may not exist).
+    // Autostart passes --hidden and stays quiet.
+    if (process.platform === 'linux' && !HIDDEN_LAUNCH) {
+      setTimeout(openDashboard, 2500);
+    }
   }
 
   // ---- Auto-updater ----

@@ -146,8 +146,11 @@ app.get('/api/health', (req, res) => {
 });
 
 // -------------------- Sample import templates (downloadable from the UI) --------------------
-const samplesDir = path.join(__dirname, '..', '..', 'samples');
-if (fs.existsSync(samplesDir)) {
+const samplesDir = [process.env.CBT_SAMPLES_DIR,
+  path.join(__dirname, '..', '..', 'samples'), // packaged: resources/samples
+  path.join(__dirname, '..', '..', '..', 'samples'), // repo root samples/
+].find((d) => d && fs.existsSync(d));
+if (samplesDir) {
   app.use('/samples', express.static(samplesDir));
 }
 
@@ -157,7 +160,17 @@ if (fs.existsSync(samplesDir)) {
 // the old export code) after a rebuild. Fix: index.html is never
 // cached, hashed assets are immutable, and /api/health reports the
 // exact frontend build being served so stale UI is visible at once.
-const frontendDist = path.join(__dirname, '..', '..', '..', 'apps', 'teacher', 'dist');
+// Repo layout: apps/teacher/dist. Packaged Teacher: resources/frontend/dist
+// (backend lives in resources/backend). Without this the installed app
+// served the API only and the dashboard was a 404.
+function resolveDist(envValue, packagedRel, repoRel) {
+  const candidates = [envValue,
+    path.join(__dirname, '..', '..', packagedRel),
+    path.join(__dirname, '..', '..', '..', repoRel)];
+  return candidates.find((d) => d && fs.existsSync(path.join(d, 'index.html'))) || candidates[1];
+}
+const frontendDist = resolveDist(process.env.CBT_FRONTEND_DIST,
+  path.join('frontend', 'dist'), path.join('apps', 'teacher', 'dist'));
 function frontendBuildId() {
   try {
     const html = fs.readFileSync(path.join(frontendDist, 'index.html'), 'utf8');
@@ -185,7 +198,8 @@ if (fs.existsSync(frontendDist)) {
 }
 
 // Student-only kiosk frontend build (isolated from admin UI).
-const studentDist = path.join(__dirname, '..', '..', '..', 'apps', 'teacher', 'dist-student');
+const studentDist = resolveDist(process.env.CBT_STUDENT_DIST,
+  path.join('frontend', 'dist-student'), path.join('apps', 'teacher', 'dist-student'));
 if (fs.existsSync(studentDist)) {
   app.use(gzipStatic(studentDist, '/student-app'));
   app.use('/student-app', express.static(studentDist, { setHeaders: staticCacheHeaders }));

@@ -2,7 +2,10 @@
   "name": "proctify-student-kiosk",
   "version": "1.0.0",
   "description": "Proctify Student Kiosk for lab PCs",
-  "author": "Proctify",
+  "author": {
+    "name": "Proctify",
+    "email": "proctify.support@gmail.com"
+  },
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -23,6 +26,7 @@
     },
     "files": [
       "main.js",
+      "linux-autostart.js",
       "preload.js",
       "discover.js",
       "setup.html",
@@ -66,10 +70,15 @@
     ],
     "linux": {
       "target": [
-        "AppImage",
-        "deb"
+        "deb",
+        "AppImage"
       ],
-      "category": "Education"
+      "category": "Education",
+      "executableName": "proctify-student-kiosk",
+      "synopsis": "Proctify Student Kiosk for lab PCs",
+      "description": "Proctify Student Kiosk for lab PCs",
+      "maintainer": "Proctify <proctify.support@gmail.com>",
+      "icon": "../../apps/website/public/icon-512.png"
     },
     "publish": [
       {
@@ -78,9 +87,23 @@
         "repo": "ExamPortal",
         "channel": "student"
       }
-    ]
+    ],
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0"
+      ]
+    }
   },
   "dependencies": {
     "electron-updater": "^6.3.9"
-  }
+  },
+  "homepage": "https://proctify.pages.dev"
 }

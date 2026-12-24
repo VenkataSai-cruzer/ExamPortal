@@ -12,14 +12,24 @@ const os = require('os');
 const crypto = require('crypto');
 const { spawn, exec } = require('child_process');
 
-const APPDATA = process.env.APPDATA || os.homedir();
-const CFG_DIR = path.join(APPDATA, 'cbt-agent');
+// Config/identity home per OS: %APPDATA%\cbt-agent on Windows,
+// ~/.config/cbt-agent on Linux (XDG), ~/cbt-agent elsewhere.
+const CFG_DIR = process.env.CBT_AGENT_HOME || (process.platform === 'win32'
+  ? path.join(process.env.APPDATA || os.homedir(), 'cbt-agent')
+  : process.platform === 'linux'
+    ? path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'cbt-agent')
+    : path.join(os.homedir(), 'cbt-agent'));
 const CONFIG_FILE = path.join(CFG_DIR, 'config.json');
 const DEVICE_ID_FILE = path.join(CFG_DIR, 'device-id.txt');
 const DEVICE_TOKEN_FILE = path.join(CFG_DIR, 'device-token.txt');
 const AGENT_LOCK_FILE = path.join(CFG_DIR, 'agent.lock');
 const LOG_FILE = path.join(CFG_DIR, 'agent.log');
-const DEFAULT_KIOSK_EXE = 'C:\Program Files\Proctify Student Kiosk\Proctify Student Kiosk.exe';
+// Hosted mode passes the real path via CBT_KIOSK_EXE; this default only
+// matters for a standalone agent. Linux .deb installs to /opt/<Product>/
+// with linux.executableName from apps/student-kiosk/package.json.
+const DEFAULT_KIOSK_EXE = process.platform === 'win32'
+  ? 'C:\\Program Files\\Proctify Student Kiosk\\Proctify Student Kiosk.exe'
+  : '/opt/Proctify Student Kiosk/proctify-student-kiosk';
 
 const ENV_KIOSK_EXE = process.env.CBT_KIOSK_EXE || null;
 
@@ -242,10 +252,17 @@ function stopKioskProcess() {
     return;
   }
   if (kioskProcess) {
-    try { kioskProcess.kill(); } catch (e) {}
+    // POSIX: detached spawn = own process group, kill the group so no
+    // Electron helper processes survive. Windows: taskkill below.
+    try {
+      if (process.platform !== 'win32' && kioskProcess.pid) process.kill(-kioskProcess.pid, 'SIGTERM');
+      else kioskProcess.kill();
+    } catch (e) { try { kioskProcess.kill(); } catch (_) {} }
     kioskProcess = null;
   }
-  exec('taskkill /IM "Proctify Student Kiosk.exe" /F', () => {});
+  if (process.platform === 'win32') {
+    exec('taskkill /IM "Proctify Student Kiosk.exe" /F', () => {});
+  }
 }
 
 function resolveKioskLaunch(skipExe) {

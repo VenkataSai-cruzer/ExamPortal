@@ -25,9 +25,11 @@ export default function Setup() {
       <section className="card download-card" id="download">
         <h2>1. Install (one time)</h2>
         <Downloads />
+        <p className="muted">Pick your lab type above — the steps are the same, only the files differ. The same exam package works in either lab.</p>
         <ol className="steps">
-          <li><strong>Teacher PC:</strong> install <strong>Proctify Teacher</strong> on one wired lab PC and finish first-run setup. Everything it needs is included — no database, terminal or extra components to install by hand.</li>
-          <li><strong>Student PCs:</strong> install <strong>Student Kiosk</strong> on each lab PC. It finds the teacher PC automatically.</li>
+          <li><strong>Windows Lab:</strong> download the two <strong>Windows (.exe)</strong> installers. <strong>Linux Lab</strong> (Ubuntu/Debian/Mint): download the two <strong>Linux (.deb)</strong> installers and double-click each one — no terminal needed.</li>
+          <li><strong>Teacher PC:</strong> install <strong>Proctify Teacher</strong> on one wired lab PC and finish first-run setup. Everything it needs is included — no database, terminal or extra components to install by hand. It starts automatically at login.</li>
+          <li><strong>Student PCs:</strong> install <strong>Student Kiosk</strong> on each lab PC. It starts hidden at login and finds the teacher PC automatically — students do nothing until the teacher starts the kiosk.</li>
           <li>In Teacher → <strong>Laboratory</strong>, approve each PC and set its permanent number (PC-001) and row/seat once. Mark spare PCs. Seating uses this layout automatically for every exam.</li>
         </ol>
       </section>

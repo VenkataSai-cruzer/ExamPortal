@@ -140,7 +140,16 @@ router.get('/exam-active', requireDevice, (req, res) => {
 // Latest approved update
 router.get('/updates/latest', requireDevice, (req, res) => {
   const current = (req.query.version || req.device.app_version || '').trim();
-  const release = db.prepare(`SELECT * FROM kiosk_releases WHERE is_approved = 1 ORDER BY uploaded_at DESC LIMIT 1`).get();
+  // Only offer an installer this PC's OS can use: Windows lab .exe,
+  // Linux lab .deb/.AppImage. Platform comes from the kiosk, falling
+  // back to the OS recorded at registration.
+  const platform = String(req.query.platform || req.device.os_info || '').toLowerCase();
+  const exts = platform.includes('linux') ? ['.deb', '.appimage']
+    : platform.includes('win') ? ['.exe'] : null;
+  const releases = db.prepare(`SELECT * FROM kiosk_releases WHERE is_approved = 1 ORDER BY uploaded_at DESC`).all();
+  const release = exts
+    ? releases.find((r) => exts.some((e) => r.filename.toLowerCase().endsWith(e)))
+    : releases[0];
   if (!release) return res.json({ available: false });
   if (current && current === release.version) return res.json({ available: false, current: release.version });
   // Serve download URL relative to server

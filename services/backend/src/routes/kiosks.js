@@ -103,7 +103,15 @@ router.post('/releases', requireFacultyScope, upload.single('installer'), (req, 
   }
   const notes = req.body.notes || null;
   const checksum = sha256Buffer(req.file.buffer);
-  const filename = `CBT-Kiosk-${version}.exe`;
+  // Keep the real installer type: Windows lab .exe, Linux lab .deb/.AppImage.
+  // (Previously every upload was renamed .exe, so a Linux installer could
+  // never be served to Linux kiosks.)
+  const extMatch = /\.(exe|deb|appimage)$/i.exec(req.file.originalname || '');
+  if (!extMatch) {
+    return res.status(400).json({ error: 'Installer must be a Windows .exe or Linux .deb/.AppImage file.' });
+  }
+  const ext = extMatch[1].toLowerCase() === 'appimage' ? 'AppImage' : extMatch[1].toLowerCase();
+  const filename = `CBT-Kiosk-${version}.${ext}`;
   const filepath = path.join(RELEASES_DIR, filename);
   try {
     fs.writeFileSync(filepath, req.file.buffer);

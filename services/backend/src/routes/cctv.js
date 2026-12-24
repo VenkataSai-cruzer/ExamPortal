@@ -392,7 +392,7 @@ router.get('/setup', async (req, res) => {
       message: `Detection ON: native detector is receiving frames on this PC (no Docker), ${native.health.personCount} person(s) in view now. Person/phone/movement alerts will appear below and in Live Monitor.` };
   } else if (native.running) {
     detection = { configured: true, reachable: false, status: 'native_waiting_frames', kind: 'native',
-      message: 'Detector process is running but NO camera frames yet. Check: phone/camera app is streaming, same Wi-Fi/LAN, the saved IP has not changed (hotspot IPs change — re-save the URL the app shows now), IP Webcam path is /video, and Windows Firewall allows python.exe on Private networks. See detector log below.' };
+      message: 'Detector process is running but NO camera frames yet. Check: phone/camera app is streaming, same Wi-Fi/LAN, the saved IP has not changed (hotspot IPs change — re-save the URL the app shows now), IP Webcam path is /video, and the firewall on this PC allows the detector (Python) on the lab/private network. See detector log below.' };
   } else if (native.nextRestartAt || (native.lastExit && !native.lastExit.stoppedByTeacher)) {
     detection = { configured: true, reachable: false, status: 'native_crashed', kind: 'native',
       message: `Detection OFF: native detector exited (code ${native.lastExit ? native.lastExit.code : '?'})`

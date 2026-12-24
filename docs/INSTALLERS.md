@@ -1,7 +1,27 @@
 # Proctify installers
 
-Two installers. Faculty and students install nothing else — no Node,
-Python or Docker by hand.
+One repo, one codebase (`apps/` + `services/`), two apps — Proctify
+Teacher and Student Kiosk — each built for Windows and Linux from the
+same source. No separate Windows/Linux folders or repos. Labs are
+homogeneous: a Windows lab installs the two Windows `.exe` files, a
+Linux lab installs the two Linux `.deb` files (Ubuntu/Debian/Mint
+family; AppImage is the alternative for other Linux systems). The same
+exam package works in either lab. Faculty and students install nothing
+else — no Node, Python or Docker by hand.
+
+## Windows Lab vs Linux Lab (simple install)
+- **Windows Lab:** download Teacher `.exe` + Student Kiosk `.exe`,
+  install Teacher on the teacher PC, Student Kiosk on every student PC.
+- **Linux Lab:** download Teacher `.deb` + Student Kiosk `.deb`,
+  double-click each file to install (the software installer resolves
+  dependencies, including Python for CCTV on the Teacher PC) — no
+  terminal. `.deb` is primary because it installs like a normal app,
+  appears in the menu, and needs no "allow executing" step; AppImage
+  needs that permission step, so it is Advanced/alternative only.
+- Both: finish Teacher first-run once, approve each student PC once in
+  Laboratory. Teacher and the hidden student agent then start
+  automatically at login (Windows login item/scheduled task; Linux
+  `~/.config/autostart` entry written by the app itself).
 
 ## Proctify Teacher (one teacher/server PC)
 - Bundles backend + production dependencies, admin/student web apps,
@@ -10,21 +30,27 @@ Python or Docker by hand.
   (database, `.env`, certificates) lives in the app-data folder and is
   **preserved on uninstall/reinstall**; data from the old
   "ExamPortal Server" install is copied over automatically.
-- Starts at login (tray icon), dashboard opens from tray/shortcut.
-- CCTV detection: verified model is downloaded and bundled at packaging
-  time. CCTV page Start detection sets up automatically on first start: it creates the
+- Starts at login (tray icon where the desktop has one; on Linux a
+  manual launch opens the dashboard), dashboard opens from tray/shortcut.
+- CCTV detection: verified model is bundled at packaging time. CCTV page
+  Start detection sets up automatically on first start: it creates the
   detector environment in writable app data (installing Python 3.12 via
-  winget on Windows if missing), installs OpenCV and verifies the model.
-  No terminal/Docker/manual Python steps; exams never depend on it.
+  winget on Windows if missing; on Linux the `.deb` already depends on
+  `python3` + `python3-venv`, so they arrive with the install), installs
+  OpenCV and verifies the model. No terminal/Docker/manual Python
+  steps; exams never depend on it.
 
 ## Proctify Student Kiosk (every lab PC)
 - Bundles the kiosk + background agent and its dependencies.
-- Installs a login scheduled task running the hidden agent (`--agent`);
-  the agent auto-discovers the teacher server on the LAN, registers the
+- Starts the hidden agent (`--agent`) at login — Windows scheduled
+  task/login item, Linux autostart entry the app writes itself; the
+  agent auto-discovers the teacher server on the LAN, registers the
   PC, and opens the fullscreen kiosk only when the teacher starts it.
 - Share the single installer file over the LAN/USB to all lab PCs;
   approve each PC once in the teacher's Laboratory page.
-- Uninstall removes the task, preserves device identity data.
+- Uninstall removes the Windows task and preserves device identity
+  data. On Linux the leftover autostart entry is skipped automatically
+  (`TryExec` points at the removed binary) and is refreshed on reinstall.
 
 ## Building / releasing
 ```text
@@ -37,10 +63,16 @@ npm run installers:validate
 npm run dist:teacher
 npm run dist:student
 ```
-Release: push a tag `vX.Y.Z`. GitHub Actions builds Windows (.exe) and
-Linux (AppImage/.deb) Teacher + Student installers, adds SHA256SUMS,
-and publishes a GitHub Release; the website downloads page then shows
-them automatically.
+Release: push ONE tag `vX.Y.Z`. GitHub Actions runs the Windows and
+Linux jobs from this one repo and publishes ONE GitHub Release with
+Teacher Windows `.exe`, Student Windows `.exe`, Teacher Linux `.deb` +
+`.AppImage`, Student Linux `.deb` + `.AppImage`, update metadata
+(`teacher.yml`/`student.yml` + blockmaps) and `SHA256SUMS.txt`. Asset
+names are `Proctify-Teacher-<version>-<os>-<arch>.<ext>` and
+`Proctify-Student-Kiosk-<version>-<os>-<arch>.<ext>`; the website
+Downloads page groups them as **Windows Lab** / **Linux Lab**
+automatically, with AppImage under Advanced. No tag is created until
+the owner approves the first release.
 
 ## Signing (optional, paid)
 Unsigned installers work but Windows SmartScreen warns. For public
@@ -54,4 +86,11 @@ Teacher and Student Kiosk use separate electron-updater channels
 never collides. Release workflow publishes installers, channel YAML,
 blockmaps and SHA256SUMS. Kiosk checks only when no exam is active
 (fail-closed on unknown state) and installs from the hidden agent when
-idle; LAN-approved installer update remains an offline fallback.
+idle; LAN-approved installer update remains an offline fallback on
+Windows. Honest Linux limit: electron-updater supports AppImage only,
+so a `.deb` install never starts the updater (no error loop) — it
+updates by installing the new `.deb`, data preserved. The kiosk LAN
+update likewise only auto-installs the Windows `.exe`; a Linux kiosk is
+never offered a Windows installer.
+
+Lab day checklist: [LAB-HANDOVER.md](LAB-HANDOVER.md).

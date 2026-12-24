@@ -14,6 +14,13 @@ test('teacher sidebar is one simple flow, advanced features kept via links/palet
   for (const clutter of ['Lab Companion', 'Seating Plans', 'Hybrid Sync', 'Certificates']) {
     assert.doesNotMatch(layout, new RegExp(`label: '${clutter}'`), clutter);
   }
+  // Every nav group must actually render: a group/filter name mismatch
+  // once hid Students/Questions/Laboratory/Settings under an empty
+  // "Prepare & lab" heading (caught by Linux visual screenshot check).
+  const groups = [...layout.matchAll(/group: '(\w+)'/g)].map((m) => m[1]);
+  for (const g of new Set(groups)) {
+    assert.match(layout, new RegExp(`n\\.group === '${g}'`), `nav group ${g} is filtered/rendered`);
+  }
   // Features kept: routes + context links + command palette.
   const app = read('apps/teacher/src/App.tsx');
   for (const route of ['certificates', 'seating', 'cctv', 'lab-companion', 'reports', 'retention', 'system-updates']) {

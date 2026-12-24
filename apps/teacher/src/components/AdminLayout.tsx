@@ -137,8 +137,8 @@ export default function AdminLayout() {
   }, [mobileMenuOpen]);
 
   const handleLogout = () => { logout(); navigate('/admin/login'); };
-  const mainNav   = navItems.filter((n) => n.group === 'main');
-  const systemNav = navItems.filter((n) => n.group === 'system');
+  const mainNav    = navItems.filter((n) => n.group === 'main');
+  const prepareNav = navItems.filter((n) => n.group === 'prepare');
 
   const initials = admin?.full_name
     ? admin.full_name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
@@ -208,7 +208,7 @@ export default function AdminLayout() {
             Prepare & lab
           </div>
 
-          {systemNav.map((item) => (
+          {prepareNav.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

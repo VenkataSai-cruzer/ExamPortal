@@ -20,7 +20,9 @@ interface LiveExam {
   title: string;
   attempt_count: number;
   in_progress_count: number;
-  flow_state?: string;
+  flow_state?: string | null;
+  is_published?: number;
+  is_released?: number;
 }
 interface SpareDevice {
   device_id: string;
@@ -99,6 +101,17 @@ const EVENT_LABELS: Record<string, string> = {
   marked_absent: 'Marked absent by faculty',
   absent_undone: 'Absent mark removed by faculty',
 };
+
+// Older exams may have no flow_state: released = live, published =
+// seating published, otherwise draft (same rule as the backend).
+function flowOf(e: { flow_state?: string | null; is_published?: number; is_released?: number }): string {
+  return e.flow_state || (e.is_released ? 'live' : e.is_published ? 'seating_published' : 'draft');
+}
+const FLOW_LABELS: Record<string, string> = {
+  live: 'Live', kiosk_lobby: 'Kiosk lobby', seating_published: 'Seating published',
+  ended: 'Ended', draft: 'Draft — not started',
+};
+const isMockAlert = (e: any) => e?.source === 'mock';
 
 function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -229,10 +242,15 @@ export default function LiveMonitoring() {
       setExams(list);
       if (list.length && examId === null) {
         const requested = Number(searchParams.get('examId'));
+        // Default to the exam actually in the lab. A draft is never
+        // auto-selected — it would look like monitoring with nobody there.
         const active = list.find((e) => e.id === requested)
-          || list.find((e) => e.flow_state === 'live' || e.flow_state === 'kiosk_lobby')
-          || list.find((e) => e.in_progress_count > 0) || list[0];
-        setExamId(active.id);
+          || list.find((e) => flowOf(e) === 'live')
+          || list.find((e) => flowOf(e) === 'kiosk_lobby')
+          || list.find((e) => e.in_progress_count > 0)
+          || list.find((e) => flowOf(e) === 'seating_published')
+          || list.find((e) => flowOf(e) === 'ended');
+        if (active) setExamId(active.id);
       }
     }).catch(() => setError('Could not load exams. Refresh the page to retry.'))
       .finally(() => setExamsLoading(false));
@@ -383,15 +401,20 @@ export default function LiveMonitoring() {
         </div>
         <div className="flex gap-2 items-center">
           <select
-            className="input"
+            className="input max-w-xs"
             value={examId ?? ''}
             onChange={(e) => { setSnapshot(null); setNotice(''); setExamId(Number(e.target.value)); }}
             aria-label="Select exam"
+            disabled={examsLoading || exams.length === 0}
           >
-            {exams.length === 0 && <option value="">No published exams</option>}
+            {examsLoading && <option value="">Loading exams…</option>}
+            {!examsLoading && exams.length === 0 && <option value="">No published exams</option>}
+            {!examsLoading && exams.length > 0 && examId === null && (
+              <option value="">Select an exam…</option>
+            )}
             {exams.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.title} ({e.in_progress_count} writing)
+                {e.title} — {FLOW_LABELS[flowOf(e)] || flowOf(e)} ({e.in_progress_count} writing)
               </option>
             ))}
           </select>
@@ -431,10 +454,20 @@ export default function LiveMonitoring() {
         </div>
       )}
       {examsLoading && <SkeletonRows rows={4} />}
-      {!examsLoading && exams.length === 0 && (
+      {!examsLoading && !error && exams.length === 0 && (
         <EmptyState title="No exams to monitor" description="Publish seating and start the kiosk lobby from the Exams page; the exam will appear here." actionLabel="Open Exams" actionTo="/admin/exams" />
       )}
-      {!examsLoading && exams.length > 0 && !snapshot && !error && <SkeletonRows rows={4} />}
+      {!examsLoading && exams.length > 0 && examId === null && (
+        <EmptyState title="No live or lobby exam right now" description="Only draft exams exist, so nothing was auto-selected. Publish seating and start the kiosk lobby from the Exams page, or pick an exam above to inspect it." actionLabel="Open Exams" actionTo="/admin/exams" />
+      )}
+      {!examsLoading && examId !== null && !snapshot && !error && <SkeletonRows rows={4} />}
+      {snapshot && !['live', 'kiosk_lobby'].includes(snapshot.exam.flow_state || '') && (
+        <div className="card p-3 text-sm text-amber-800 bg-amber-50 border-amber-200/30" role="status">
+          This exam is <b>{FLOW_LABELS[snapshot.exam.flow_state || 'draft'] || snapshot.exam.flow_state}</b>, not
+          live. Counts below are its saved state, not students writing now. Start the kiosk lobby / exam
+          from the Exams page, or select the live exam above.
+        </div>
+      )}
 
       {summary && summary.total > 0 && summary.in_progress === 0 && (summary.expected_present ?? summary.total) > 0 && summary.submitted >= (summary.expected_present ?? summary.total) && examId !== null && (
         <div className="card p-3 flex flex-wrap items-center justify-between gap-3 bg-emerald-50 border-emerald-200/30">
@@ -448,11 +481,15 @@ export default function LiveMonitoring() {
       )}
 
       {cctvPopup && (
-        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 bg-amber-50 border-amber-300" role="alert">
-          <div className="text-amber-900 font-medium">
-            CCTV alert: {cctvPopup.detail || cctvPopup.label} ({cctvPopup.camera || 'camera'})
-            <span className="block text-xs font-normal text-amber-700">
-              Evidence for teacher review only — look before acting. No automatic punishment.
+        <div className={`card p-3 flex flex-wrap items-center justify-between gap-3 ${isMockAlert(cctvPopup) ? 'bg-blue-50 border-blue-300' : 'bg-amber-50 border-amber-300'}`} role="alert">
+          <div className={`${isMockAlert(cctvPopup) ? 'text-blue-900' : 'text-amber-900'} font-medium min-w-0 break-words`}>
+            {isMockAlert(cctvPopup) && <span className="badge-primary mr-2">TEST — mock alert</span>}
+            {isMockAlert(cctvPopup) ? 'Mock CCTV alert (test only, no camera saw this): ' : 'CCTV alert: '}
+            {cctvPopup.detail || cctvPopup.label} ({cctvPopup.camera || 'camera'})
+            <span className={`block text-xs font-normal ${isMockAlert(cctvPopup) ? 'text-blue-700' : 'text-amber-700'}`}>
+              {isMockAlert(cctvPopup)
+                ? 'Sent from the CCTV page test buttons to prove pop-up/sound. Not a real detection.'
+                : 'Evidence for teacher review only — look before acting. No automatic punishment.'}
             </span>
           </div>
           <div className="flex gap-2">
@@ -474,9 +511,10 @@ export default function LiveMonitoring() {
           <ul className="divide-y divide-gray-100 text-sm">
             {cctvAlerts.slice(0, 5).map((e: any) => (
               <li key={e.id} className="py-2 flex items-center justify-between gap-3">
-                <span className={e.acknowledged_at ? 'text-gray-400' : 'text-amber-800 font-medium'}>
+                <span className={`min-w-0 break-words ${e.acknowledged_at ? 'text-gray-400' : isMockAlert(e) ? 'text-blue-800' : 'text-amber-800 font-medium'}`}>
+                  {isMockAlert(e) && <span className="badge-primary mr-2">TEST</span>}
                   {e.detail || e.label} · {e.camera || 'camera'}
-                  {e.source === 'mock' ? ' (TEST)' : ''}
+                  {isMockAlert(e) ? ' — mock test, not a real detection' : ''}
                 </span>
                 <span className="text-xs text-gray-400 shrink-0">
                   {new Date(e.created_at.replace(' ', 'T') + 'Z').toLocaleTimeString()}
@@ -530,6 +568,7 @@ export default function LiveMonitoring() {
         </div>
       )}
 
+      {snapshot && (
       <div className="grid lg:grid-cols-3 gap-3 items-start">
         {/* Student grid — one card per seat, colour-coded by state.
             Colour is never the only signal: every state also has a text label. */}
@@ -558,10 +597,10 @@ export default function LiveMonitoring() {
               <div key={s.student_id} className={cardClass}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="font-semibold text-gray-900 truncate">{s.name}</div>
+                    <div className="font-semibold text-gray-900 truncate" title={s.name}>{s.name}</div>
                     <div className="text-gray-400 font-mono">{s.admission_number}</div>
                   </div>
-                  <span className="badge-neutral shrink-0">
+                  <span className="badge-neutral shrink-0 whitespace-nowrap">
                     <span className={dot} aria-hidden="true" />{statusText}
                   </span>
                 </div>
@@ -615,15 +654,20 @@ export default function LiveMonitoring() {
         <div className="card p-2">
           <h2 className="font-semibold px-2 pt-2 pb-2">Live feed</h2>
           <ul className="divide-y divide-gray-100 border-t border-gray-100 text-sm">
-            {(snapshot?.events || []).slice(0, 30).map((e) => (
-              <li key={e.id} className={`px-2 py-2.5 ${e.type === 'tab_switch' || e.type.startsWith('cctv_') ? 'text-amber-700' : 'text-gray-600'}`}>
+            {(snapshot?.events || []).slice(0, 30).map((e) => {
+              const isTest = /^TEST\b/.test(e.detail || '');
+              return (
+              <li key={e.id} className={`px-2 py-2.5 break-words ${isTest ? 'text-blue-700' : e.type === 'tab_switch' || e.type.startsWith('cctv_') ? 'text-amber-700' : 'text-gray-600'}`}>
+                {isTest && <span className="badge-primary mr-2">TEST</span>}
                 <span className="font-medium">
-                  {[e.surname, e.first_name].filter(Boolean).join(' ') || e.admission_number || 'Student'}
+                  {[e.surname, e.first_name].filter(Boolean).join(' ') || e.admission_number || (e.type.startsWith('cctv_') ? 'CCTV' : 'Student')}
                 </span>{' '}
                 — {EVENT_LABELS[e.type] || e.type}
+                {e.detail && <div className="text-xs mt-1">{e.detail}</div>}
                 <div className="text-gray-500 text-xs mt-1">{e.created_at}</div>
               </li>
-            ))}
+              );
+            })}
             {snapshot && snapshot.events.length === 0 && (
               <li className="px-2 py-3 text-gray-400">Events will appear here as students start, submit or leave the exam window.</li>
             )}
@@ -633,6 +677,7 @@ export default function LiveMonitoring() {
           </p>
         </div>
       </div>
+      )}
 
       <Modal
         open={!!control}

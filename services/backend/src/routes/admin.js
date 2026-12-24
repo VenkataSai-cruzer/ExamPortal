@@ -15,13 +15,14 @@ router.use(requireAdmin);
 
 // -------------------- Server / Network status --------------------
 router.get('/server-status', (req, res) => {
+  const clients = clientTracker.getUniqueClients();
   res.json({
     status: 'online',
     localIPs: getLocalIPs(),
     primaryIP: getPrimaryLocalIP(),
     port: process.env.PORT || 3000,
-    connectedClients: clientTracker.getCount(),
-    clients: clientTracker.getAllClients(),
+    connectedClients: clients.length,
+    clients,
     uptimeSeconds: Math.floor(process.uptime()),
   });
 });

@@ -56,6 +56,10 @@ export default function Students() {
   const maxPage = Math.max(1, Math.ceil(students.length / 50));
   const safePage = Math.min(page, maxPage);
   const pageStudents = students.slice((safePage - 1) * 50, safePage * 50);
+  // Dashboard and seating count active students only; show both numbers
+  // here so the totals never look like they disagree.
+  const activeCount = students.filter((s) => s.active !== false).length;
+  const inactiveCount = students.length - activeCount;
 
   const openAdd = () => {
     setEditingId(null); setForm(emptyForm); setFormError(''); setModalOpen(true);
@@ -117,7 +121,11 @@ export default function Students() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Students</h1>
-          <p className="page-subtitle">{(search || classFilter) ? `${students.length} matching student${students.length !== 1 ? 's' : ''}` : `${students.length} registered`}</p>
+          <p className="page-subtitle">
+            {(search || classFilter)
+              ? `${students.length} matching student${students.length !== 1 ? 's' : ''} · ${activeCount} active`
+              : `${students.length} registered · ${activeCount} active${inactiveCount ? ` · ${inactiveCount} inactive (not seated)` : ''}`}
+          </p>
         </div>
         <div className="flex gap-2">
           <button className="btn-secondary" aria-expanded={importOpen} onClick={() => setImportOpen((open) => !open)}>
@@ -169,7 +177,10 @@ export default function Students() {
             ) : pageStudents.map((s) => (
               <tr key={s.id}>
                 <td className="font-mono text-gray-700 text-xs">{s.admission_number}</td>
-                <td className="font-medium text-gray-900">{s.surname} {s.first_name}{s.other_name ? ` ${s.other_name}` : ''}</td>
+                <td className="font-medium text-gray-900">
+                  {s.surname} {s.first_name}{s.other_name ? ` ${s.other_name}` : ''}
+                  {s.active === false && <span className="badge badge-neutral ml-2" title="Inactive students are excluded from seating and Dashboard counts">Inactive</span>}
+                </td>
                 <td className="text-gray-500">{s.class_name || <span className="text-gray-300">—</span>}</td>
                 <td className="text-right">
                   <div className="flex justify-end gap-1">

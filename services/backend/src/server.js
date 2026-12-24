@@ -191,7 +191,7 @@ io.on('connection', (socket) => {
 
       io.to('admins').emit('admin:clientsUpdated', {
         count: clientTracker.getCount(),
-        clients: clientTracker.getAllClients(),
+        clients: clientTracker.getUniqueClients(),
       });
     } catch (err) {
       // invalid token - ignore silently, REST auth still governs real actions
@@ -200,7 +200,7 @@ io.on('connection', (socket) => {
 
   socket.on('student:examStarted', (payload) => {
     clientTracker.updateClient(socket.id, { examId: payload.examId, examTitle: payload.examTitle });
-    io.to('admins').emit('admin:clientsUpdated', { count: clientTracker.getCount(), clients: clientTracker.getAllClients() });
+    io.to('admins').emit('admin:clientsUpdated', { count: clientTracker.getCount(), clients: clientTracker.getUniqueClients() });
   });
 
   socket.on('admin:identify', (payload) => {
@@ -217,7 +217,7 @@ io.on('connection', (socket) => {
       const staff = db.prepare('SELECT active FROM admin WHERE id = ?').get(decoded.id);
       if (!staff || !staff.active) return;
       socket.join('admins');
-      socket.emit('admin:clientsUpdated', { count: clientTracker.getCount(), clients: clientTracker.getAllClients() });
+      socket.emit('admin:clientsUpdated', { count: clientTracker.getCount(), clients: clientTracker.getUniqueClients() });
     } catch (err) {
       // ignore invalid token; REST auth still governs real actions
     }
@@ -304,7 +304,7 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     clientTracker.removeClient(socket.id);
-    io.to('admins').emit('admin:clientsUpdated', { count: clientTracker.getCount(), clients: clientTracker.getAllClients() });
+    io.to('admins').emit('admin:clientsUpdated', { count: clientTracker.getCount(), clients: clientTracker.getUniqueClients() });
   });
 });
 

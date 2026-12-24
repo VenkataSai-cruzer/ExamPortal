@@ -20,12 +20,19 @@ router.get('/exams', (req, res) => {
             (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id AND a.status = 'in_progress') AS in_progress_count
      FROM exams e
      WHERE e.flow_state IN ('seating_published','kiosk_lobby','live','ended') OR e.is_published = 1 OR EXISTS (SELECT 1 FROM exam_attempts a WHERE a.exam_id = e.id)
-     ORDER BY CASE e.flow_state WHEN 'live' THEN 0 WHEN 'kiosk_lobby' THEN 1 WHEN 'seating_published' THEN 2 ELSE 3 END, e.id DESC
+     ORDER BY CASE COALESCE(e.flow_state, CASE WHEN e.is_released = 1 THEN 'live' WHEN e.is_published = 1 THEN 'seating_published' ELSE 'draft' END)
+       WHEN 'live' THEN 0 WHEN 'kiosk_lobby' THEN 1 WHEN 'seating_published' THEN 2 WHEN 'ended' THEN 3 ELSE 4 END, e.id DESC
      LIMIT 50`
   ).all();
   const scope = assignedSubjectIds(req.admin);
   const visible = scope === null ? rows : rows.filter((e) => scope.includes(e.subject_id));
-  res.json({ exams: visible.map((e) => ({ ...e, is_paused: !!e.paused_at })) });
+  // Normalise legacy rows (no flow_state) so the page can default to
+  // the live/lobby exam instead of a newer draft.
+  res.json({ exams: visible.map((e) => ({
+    ...e,
+    flow_state: e.flow_state || (e.is_released ? 'live' : e.is_published ? 'seating_published' : 'draft'),
+    is_paused: !!e.paused_at,
+  })) });
 });
 
 // Full live snapshot for one exam. Includes every seated student (even

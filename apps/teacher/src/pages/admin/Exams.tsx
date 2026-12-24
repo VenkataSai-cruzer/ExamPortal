@@ -8,6 +8,8 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useToast } from '../../context/ToastContext';
 import ExamCreationWizard from './ExamCreationWizard';
 
+type ExamRow = Exam & { submitted_attempt_count?: number };
+
 const emptyForm = {
   title: '', subject_id: '', class_id: '',
   duration_minutes: 60, num_questions: 20, pass_mark_percent: 40,
@@ -18,7 +20,7 @@ const emptyForm = {
 export default function Exams() {
   const { showToast } = useToast();
   const navigate = useNavigate();
-  const [exams, setExams] = useState<Exam[]>([]);
+  const [exams, setExams] = useState<ExamRow[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -145,18 +147,18 @@ export default function Exams() {
 
   // PDF-spec flow: one primary button per state.
   const FLOW: Record<string, { label: string; endpoint: string; confirm: string }> = {
-    draft: { label: 'Publish Seating', endpoint: 'publish-seating', confirm: 'Publish seating? Normal seating (roll order by physical PC order) is locked automatically if no plan exists. Kiosks do not open yet.' },
+    draft: { label: 'Publish Seating', endpoint: 'publish-seating', confirm: 'Publish seating? Normal = roll-number order to systems in physical row/seat order (created automatically if no plan exists). Toast = random systems; make that plan first in Seating Plans and download the faculty PDF to announce systems. Kiosks do not open yet.' },
     seating_published: { label: 'Start Kiosk', endpoint: 'start-kiosk', confirm: 'Start Kiosk on all assigned systems? Students see their assigned identity lobby and wait.' },
     kiosk_lobby: { label: 'Start Exam', endpoint: 'start-exam', confirm: 'Start the exam now? Waiting students can begin immediately.' },
     live: { label: 'End Exam', endpoint: 'end-exam', confirm: 'End exam for everyone? Answers are finalized, kiosks close, results/certificates stay saved.' },
   };
   const flowOf = (exam: Exam) => exam.flow_state || (exam.is_released ? 'live' : exam.is_published ? 'seating_published' : 'draft');
   const flowLabel = (exam: Exam) => exam.is_paused ? 'Live — Paused'
-    : ({ draft: 'Draft', seating_published: 'Seating Published', kiosk_lobby: 'Kiosk Lobby — Waiting', live: 'Live', ended: 'Ended' } as Record<string, string>)[flowOf(exam)];
+    : ({ draft: 'Draft — not started', seating_published: 'Seating published — kiosks closed', kiosk_lobby: 'Kiosk lobby — students waiting', live: 'Live — exam running', ended: 'Ended — exam finished' } as Record<string, string>)[flowOf(exam)];
   // Necessary secondary (back) action per state — exact flow, no duplicates.
   const SECONDARY: Record<string, { label: string; endpoint: string; confirm: string }> = {
     seating_published: { label: 'Unpublish Seating', endpoint: 'unpublish-seating', confirm: 'Unpublish seating and return to Draft? You can edit the exam/seating, then Publish Seating again.' },
-    kiosk_lobby: { label: 'Stop Kiosk', endpoint: 'stop-kiosk', confirm: 'Stop kiosk on all systems and return to Seating Published? Students leave the lobby; no answers exist yet.' },
+    kiosk_lobby: { label: 'Stop Kiosk', endpoint: 'stop-kiosk', confirm: 'Stop kiosk on all systems and return to “Seating published — kiosks closed”? Students leave the lobby; no answers exist yet.' },
   };
   const runFlow = async () => {
     if (!flowTarget || busyAction) return;
@@ -180,7 +182,10 @@ export default function Exams() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Exams</h1>
-          <p className="page-subtitle">Flow: Create exam (draft) → Seating Normal/Toast → Publish Seating → Start Kiosk (lobby) → Start Exam → End Exam → Results PDF/Excel + Certificates.</p>
+          <p className="page-subtitle">
+            Flow: Create exam (draft) → Seating → Publish Seating → Start Kiosk (lobby) → Start Exam → End Exam → Results PDF/Excel + Certificates.
+            <span className="block mt-1">Seating — <strong>Normal:</strong> roll-number order to systems in physical row/seat order. <strong>Toast:</strong> random systems; download the faculty PDF to announce each student’s system.</span>
+          </p>
         </div>
         <button className="btn-primary" onClick={openAdd}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -192,11 +197,11 @@ export default function Exams() {
         <input className="input max-w-xs" placeholder="Search exams…" aria-label="Search exams" value={search} onChange={(e) => setSearch(e.target.value)} />
         <select className="input w-48" aria-label="Filter by exam stage" value={flowFilter} onChange={(e) => setFlowFilter(e.target.value)}>
           <option value="">All stages</option>
-          <option value="draft">Draft</option>
-          <option value="seating_published">Seating Published</option>
-          <option value="kiosk_lobby">Kiosk Lobby — Waiting</option>
-          <option value="live">Live</option>
-          <option value="ended">Ended</option>
+          <option value="draft">Draft — not started</option>
+          <option value="seating_published">Seating published — kiosks closed</option>
+          <option value="kiosk_lobby">Kiosk lobby — students waiting</option>
+          <option value="live">Live — exam running</option>
+          <option value="ended">Ended — exam finished</option>
         </select>
         {(search || flowFilter) && (
           <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); setFlowFilter(''); }}>Clear filters</button>
@@ -231,7 +236,12 @@ export default function Exams() {
                   <span>{exam.duration_minutes} min</span>
                   <span>{exam.question_delivery === 'random' ? `Random ${exam.num_questions} per student (${exam.pool_size} pool)` : `${exam.num_questions} questions, same for all`}</span>
                   <span>Pass mark {exam.pass_mark_percent}%</span>
-                  <span>{exam.attempt_count} attempt{exam.attempt_count !== 1 ? 's' : ''}</span>
+                  <span>
+                    {exam.submitted_attempt_count ?? 0} submitted attempt{(exam.submitted_attempt_count ?? 0) !== 1 ? 's' : ''}
+                    {(exam.attempt_count ?? 0) > (exam.submitted_attempt_count ?? 0)
+                      ? ` · ${(exam.attempt_count ?? 0) - (exam.submitted_attempt_count ?? 0)} in progress`
+                      : ''}
+                  </span>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 shrink-0">
@@ -265,13 +275,26 @@ export default function Exams() {
                   <Link to={`/admin/results?examId=${exam.id}`} className="btn-primary btn-sm">Results</Link>
                   <Link to={`/admin/certificates?examId=${exam.id}`} className="btn-secondary btn-sm">Certificates</Link>
                   {exam.results_visibility === 'manual' && (
-                    <button className="btn-ghost btn-sm" onClick={() => setResultsPublishTarget(exam)}>
+                    <button
+                      className="btn-ghost btn-sm"
+                      disabled={!exam.results_published && (exam.submitted_attempt_count ?? 0) === 0}
+                      title={!exam.results_published && (exam.submitted_attempt_count ?? 0) === 0
+                        ? 'No submitted attempts — there are no results to publish yet'
+                        : undefined}
+                      onClick={() => setResultsPublishTarget(exam)}
+                    >
                       {exam.results_published ? 'Hide Results' : 'Publish Results'}
                     </button>
                   )}
                 </>}
               </div>
               </div>
+              {flowOf(exam) === 'ended' && exam.results_visibility === 'manual' && !exam.results_published
+                && (exam.submitted_attempt_count ?? 0) === 0 && (
+                <p className="px-2 pb-2 text-xs text-gray-400">
+                  No submitted attempts for this exam, so there are no results to publish.
+                </p>
+              )}
             </div>
           ))
         )}

@@ -5,9 +5,12 @@ import SetupWizard from '../../components/SetupWizard';
 
 interface Summary {
   totalStudents: number;
+  inactiveStudents?: number;
+  registeredStudents?: number;
   totalQuestions: number;
   totalExams: number;
   publishedExams: number;
+  draftExams?: number;
   totalAttempts: number;
   inProgress: number;
   averageScore: number;
@@ -170,9 +173,9 @@ export default function Dashboard() {
           <CopyButton text={serverAddr} disabled={!status} />
           <div className="text-right">
             <div className="text-2xl font-bold text-gray-900 tabular-nums">{status ? status.connectedClients : '—'}</div>
-            <div className="flex items-center gap-1.5 justify-end">
+            <div className="flex items-center gap-1.5 justify-end" title="Each connected student is counted once">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span className="text-xs text-gray-500">connected</span>
+              <span className="text-xs text-gray-500">students online</span>
             </div>
           </div>
         </div>
@@ -187,7 +190,7 @@ export default function Dashboard() {
         <div className="divide-y divide-gray-100">
           {[
             { label: '1. Create exam (draft)', detail: 'Details → Questions → Save draft. No date/time needed.', to: '/admin/exams', state: 'draft' },
-            { label: '2. Seating — Normal or Toast', detail: 'Automatic assignment. Download faculty PDF for Toast.', to: nextExam ? `/admin/seating?examId=${nextExam.id}` : '/admin/seating', state: 'draft' },
+            { label: '2. Seating — Normal or Toast', detail: 'Normal: roll-number order to systems in physical order. Toast: random systems — download the faculty PDF to announce each student’s system.', to: nextExam ? `/admin/seating?examId=${nextExam.id}` : '/admin/seating', state: 'draft' },
             { label: '3. Publish Seating', detail: 'Locks seating. Kiosks do not open yet.', to: '/admin/exams', state: 'seating_published' },
             { label: '4. Start Kiosk', detail: 'All PCs open lobby with assigned student identity.', to: '/admin/exams', state: 'kiosk_lobby' },
             { label: '5. Start Exam', detail: 'Students begin. Watch Live Monitor.', to: '/admin/exams', state: 'live' },
@@ -220,24 +223,36 @@ export default function Dashboard() {
 
       {/* ── Stats ── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-        <StatCard label="Students"          value={summary?.totalStudents}  to="/admin/students" />
+        <StatCard
+          label="Active students"
+          value={summary?.totalStudents}
+          sub={summary?.inactiveStudents ? `${summary.registeredStudents ?? summary.totalStudents + summary.inactiveStudents} registered · ${summary.inactiveStudents} inactive` : 'Registered and eligible for seating'}
+          to="/admin/students"
+        />
         <StatCard label="Questions"         value={summary?.totalQuestions} to="/admin/questions" />
         <StatCard
-          label="Published exams"
+          label="Exams beyond draft"
           value={summary?.publishedExams}
-          sub={`${summary?.totalExams ?? 0} total`}
+          sub={summary ? `${summary.totalExams} total · ${summary.draftExams ?? summary.totalExams - summary.publishedExams} draft` : undefined}
           to="/admin/exams"
         />
-        <StatCard label="Completed attempts" value={summary?.totalAttempts} to="/admin/results" />
+        <StatCard
+          label="Submitted attempts"
+          value={summary?.totalAttempts}
+          sub="Across all exams — matches Results"
+          to="/admin/results"
+        />
         <StatCard
           label="In progress now"
           value={summary?.inProgress}
+          sub="Started, not yet submitted"
           to="/admin/live"
           live
         />
         <StatCard
           label="Average score"
           value={summary ? `${summary.averageScore}%` : undefined}
+          sub="Submitted attempts, all exams"
           to="/admin/results"
         />
       </div>
@@ -248,8 +263,8 @@ export default function Dashboard() {
           <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <h2 className="text-sm font-semibold text-gray-900">Active connections</h2>
-              <span className="text-xs text-gray-400 ml-1">({status.clients.length})</span>
+              <h2 className="text-sm font-semibold text-gray-900">Students online</h2>
+              <span className="text-xs text-gray-400 ml-1">({status.connectedClients})</span>
             </div>
             <Link
               to="/admin/live"

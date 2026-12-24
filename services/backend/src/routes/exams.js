@@ -151,7 +151,9 @@ router.get('/', (req, res) => {
     .prepare(
       `SELECT e.*, s.name as subject_name, c.name as class_name,
         (SELECT COUNT(*) FROM exam_questions eq WHERE eq.exam_id = e.id) as pool_size,
-        (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id) as attempt_count
+        (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id) as attempt_count,
+        (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id
+          AND a.status IN ('submitted','auto_submitted')) as submitted_attempt_count
        FROM exams e
        LEFT JOIN subjects s ON s.id = e.subject_id
        LEFT JOIN classes c ON c.id = e.class_id
@@ -870,6 +872,16 @@ router.post('/:id/publish-results', (req, res) => {
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   // Descriptive answers must be marked first: publishing now would show
   // provisional scores as if they were final.
+  const submitted = db.prepare(
+    `SELECT COUNT(*) AS c FROM exam_attempts
+     WHERE exam_id = ? AND status IN ('submitted','auto_submitted')`
+  ).get(exam.id).c;
+  if (submitted === 0) {
+    return res.status(409).json({
+      error: 'No submitted attempts yet — there are no results to publish for this exam.',
+      submittedAttempts: 0,
+    });
+  }
   const pending = db.prepare(
     `SELECT COUNT(*) AS c FROM exam_attempts WHERE exam_id = ? AND marking_status = 'pending'`
   ).get(exam.id).c;

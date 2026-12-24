@@ -34,11 +34,11 @@ function requireFaculty(req, res, next) {
       return res.status(403).json({ error: 'Faculty access required.' });
     }
     // Check active status in database
-    const staff = _getDb().prepare('SELECT active FROM admin WHERE id = ?').get(decoded.id);
+    const staff = _getDb().prepare('SELECT active, role FROM admin WHERE id = ?').get(decoded.id);
     if (!staff || !staff.active) {
       return res.status(403).json({ error: 'Account is deactivated.' });
     }
-    req.admin = decoded;
+    req.admin = { ...decoded, role: staff.role };
     next();
   } catch (err) {
     return res.status(401).json({ error: 'Invalid or expired session. Please log in again.' });

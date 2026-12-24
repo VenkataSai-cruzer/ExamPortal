@@ -50,8 +50,7 @@ p { margin: 0 0 12px; }
 .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0 8px; align-items: center; }
 
 /* Header */
-.site-header { position: sticky; top: 0; z-index: 60; background: rgba(255,255,255,.94);
-  backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.site-header { position: sticky; top: 0; z-index: 60; background: #fff; border-bottom: 1px solid var(--line); }
 .header-inner { max-width: 1160px; margin: 0 auto; padding: 12px 20px;
   display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
@@ -280,3 +279,8 @@ a, code { overflow-wrap: anywhere; }
   .cookie-actions .btn { flex: 1 1 auto; }
   .legal-toc ol { columns: 1; }
 }
+
+.faq-question{width:100%;text-align:left;background:none;border:0;padding:14px 0;font:inherit;font-weight:650;color:var(--ink);cursor:pointer}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.table-wrap .legal-table{min-width:560px}
+@media(max-width:640px){.table-wrap{box-shadow:inset -18px 0 18px -18px rgba(15,23,42,.45)}}

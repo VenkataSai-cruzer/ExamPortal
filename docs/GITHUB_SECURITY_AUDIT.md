@@ -5,11 +5,11 @@
 - No remote, branch, or commit history is available to audit.
 
 ## Exposed local secrets found
-- `backend/.env` contains a live `JWT_SECRET` and an admin password (`admin123` in local/test usage).
+- `services/backend/.env` contains a live `JWT_SECRET` and an admin password (value redacted).
 - Local SQLite databases, WAL/SHM files, backups, logs, and test-result JSON files exist and must not be committed.
 
 ## Required actions before publishing
-1. Do not commit `backend/.env`.
+1. Do not commit `services/backend/.env`.
 2. Rotate the JWT secret if it has ever been shared or committed elsewhere.
 3. Replace weak/default admin passwords before deployment.
 4. Initialize Git only after reviewing the file inclusion summary.

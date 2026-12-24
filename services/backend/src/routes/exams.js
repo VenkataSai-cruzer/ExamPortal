@@ -474,6 +474,7 @@ router.get('/:id/preflight', (req, res) => {
 router.post('/:id/publish', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!['draft','seating_published','kiosk_lobby'].includes(exam.flow_state||'draft')) return res.status(409).json({error:'Exam already live/ended. Use the conduct flow (Start Kiosk → Start Exam → End Exam).'});
   if (rejectIfLabBusy(req, res, exam.id)) return;
 
   const poolSize = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(req.params.id).c;
@@ -521,6 +522,8 @@ router.post('/:id/release', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (rejectIfLabBusy(req, res, exam.id)) return;
+  if (exam.flow_state === 'live' || exam.is_released) return res.json({ message: 'Exam already released. Students can begin.' });
+  if (exam.flow_state !== 'kiosk_lobby') return res.status(409).json({ error: 'Start Kiosk first — exam must be in Kiosk Lobby before Start Exam.' });
   if (!exam.is_published) return res.status(400).json({ error: 'Publish the exam before releasing it.' });
   if (exam.is_released) return res.json({ message: 'Exam already released. Students can begin.' });
 
@@ -548,6 +551,7 @@ router.post('/:id/release', (req, res) => {
 router.post('/:id/unrelease', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (exam.flow_state !== 'live') return res.status(409).json({error:'Exam is not live.'});
   // Only allow un-release if no attempts have been started
   const attemptCount = db.prepare('SELECT COUNT(*) as c FROM exam_attempts WHERE exam_id = ?').get(req.params.id).c;
   if (attemptCount > 0) {
@@ -870,6 +874,7 @@ router.post('/:id/resume', (req, res) => {
 router.post('/:id/publish-results', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (exam.flow_state !== 'ended') return res.status(409).json({error:'End the exam before publishing results.'});
   // Descriptive answers must be marked first: publishing now would show
   // provisional scores as if they were final.
   const submitted = db.prepare(

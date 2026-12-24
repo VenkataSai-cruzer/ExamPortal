@@ -95,11 +95,12 @@ function signPackage(payload) {
   const checksum = sha(payload);
   const s = signing();
   const signature = crypto.sign(null, Buffer.from(canonical({ ...payload, checksum })), s.priv).toString('base64url');
-  return { ...payload, checksum, signature, signing_key_id: s.keyId, signing_public_key: s.pub };
+  const hmac_signature = process.env.CBT_SYNC_PACKAGE_KEY ? crypto.createHmac('sha256', packageKey()).update(canonical({ ...payload, checksum })).digest('base64url') : undefined;
+  return { ...payload, checksum, signature, signing_key_id: s.keyId, signing_public_key: s.pub, ...(hmac_signature?{hmac_signature}:{}) };
 }
 function verifyPackage(pkg) {
   if (!pkg || pkg.format !== 'proctify-sync-v1') throw new Error('Not a Proctify sync package.');
-  const { checksum, signature, signing_public_key, signing_key_id, signature_alg, ...rest } = pkg;
+  const { checksum, signature, signing_public_key, signing_key_id, signature_alg, hmac_signature, ...rest } = pkg;
   if (sha(rest) !== checksum) throw new Error('Package checksum mismatch — file was changed or corrupted.');
   const trusted = process.env.CBT_SYNC_TRUSTED_PUBLIC_KEY;
   if (trusted && trusted.trim() !== String(signing_public_key || '').trim()) {
@@ -380,8 +381,7 @@ function importExamPackage(db, pkg) {
       const studentClassId = classIdForStudent(s);
       let row = db.prepare('SELECT id FROM students WHERE admission_number=?').get(s.admission_number);
       if (row) {
-        db.prepare('UPDATE students SET surname=?,first_name=?,other_name=?,class_id=?,active=? WHERE id=?')
-          .run(s.surname, s.first_name, s.other_name || null, studentClassId, s.active ?? 1, row.id);
+        db.prepare('UPDATE students SET surname=?,first_name=?,other_name=? WHERE id=?').run(s.surname, s.first_name, s.other_name || null, row.id);
       } else {
         row = {
           id: db.prepare(`INSERT INTO students
@@ -432,6 +432,7 @@ function importExamPackage(db, pkg) {
     }
 
     db.prepare('DELETE FROM exam_questions WHERE exam_id=?').run(exam.id);
+    try{db.prepare('DELETE FROM exam_snapshots WHERE exam_id=?').run(exam.id);}catch{}
     const qids = new Map();
     const questionRegistryCache = new Map();
     const registryIdFor = (kind, name, code, aliases, fallbackId, fallbackCode) => {
@@ -466,8 +467,8 @@ function importExamPackage(db, pkg) {
               k.model_answer || null, q.difficulty || 'medium', q.image_path || null).lastInsertRowid,
         };
       } else {
-        db.prepare('UPDATE questions SET class_id=?,correct_option=?,model_answer=? WHERE id=?')
-          .run(qClassId, k.correct_option || 'A', k.model_answer || null, row.id);
+        db.prepare('UPDATE questions SET class_id=?,option_a=?,option_b=?,option_c=?,option_d=?,correct_option=?,question_type=?,model_answer=?,difficulty=?,image_path=? WHERE id=?')
+          .run(qClassId,q.option_a,q.option_b,q.option_c,q.option_d,k.correct_option||'A',q.question_type||'mcq',k.model_answer||null,q.difficulty||'medium',q.image_path||null,row.id);
       }
       qids.set(q.external_id, row.id);
       db.prepare('INSERT OR IGNORE INTO exam_questions(exam_id,question_id,marks) VALUES(?,?,?)')
@@ -713,7 +714,7 @@ function readiness(db, examId) {
         : 'Exam file created on this lab PC',
     },
     {
-      key: 'questions', label: 'Questions ready', ok: q > 0 && q >= Math.min(exam.num_questions, q),
+      key: 'questions', label: 'Questions ready', ok: q >= exam.num_questions,
       detail: `${q} question(s) available · ${exam.num_questions} per student`,
     },
     {

@@ -70,14 +70,17 @@ const REMOTE_TABLE: Record<TableName,string> = { classes:'classes', subjects:'su
 /** Fetch all of this faculty's rows. Throws with the first table error. */
 export async function fetchRemote(facultyId: string): Promise<PortalData> {
   if (!supabase) throw new Error('Supabase is not configured.');
+  const sb = supabase;
   const data = emptyData();
-  for (const table of TABLES) {
-    const { data: rows, error } = await supabase
-      .from(REMOTE_TABLE[table]).select('*').eq('faculty_id', facultyId)
-      .order('created_at', { ascending: true });
-    if (error) throw new Error(`${table}: ${error.message}`);
-    (data as any)[table] = (rows || []).map((r: any) => normalizeRow(table, r));
-  }
+  await Promise.all(TABLES.map(async (table) => {
+    const rows:any[]=[]; const page=1000;
+    for(let from=0;;from+=page){
+      const { data: chunk, error } = await sb.from(REMOTE_TABLE[table]).select('*').eq('faculty_id', facultyId).order('created_at',{ascending:true}).range(from,from+page-1);
+      if (error) throw new Error(`${table}: ${error.message}`);
+      rows.push(...(chunk||[])); if(!chunk || chunk.length<page) break;
+    }
+    (data as any)[table]=rows.map((r:any)=>normalizeRow(table,r));
+  }));
   return data;
 }
 
@@ -106,8 +109,13 @@ export async function deleteRemote(table: TableName, id: string, facultyId: stri
 
 /** Push a whole local dataset up (first login with existing local work). */
 export async function pushAllRemote(data: PortalData): Promise<void> {
+  if(!supabase) return;
   for (const table of TABLES) {
-    for (const row of (data as any)[table]) await upsertRemote(table, row);
+    const rows=(data as any)[table].map((r:any)=>remoteRow(table,r));
+    for(let i=0;i<rows.length;i+=200){
+      const {error}=await supabase.from(REMOTE_TABLE[table]).upsert(rows.slice(i,i+200),{onConflict:'id'});
+      if(error) throw new Error(`${table}: ${error.message}`);
+    }
   }
 }
 

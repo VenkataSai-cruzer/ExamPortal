@@ -222,14 +222,19 @@ export async function verifyPackage(pkg: any, packageKey?: string): Promise<Veri
   if (!pkg || pkg.format !== 'proctify-sync-v1') {
     return { ok: false, detail: 'Not a Proctify sync package (format is not proctify-sync-v1).' };
   }
-  const { checksum, signature, signing_public_key, signing_key_id, signature_alg, ...rest } = pkg;
+  const { checksum, signature, signing_public_key, signing_key_id, signature_alg, hmac_signature, ...rest } = pkg;
   if (!checksum || (await sha256Hex(canonical(rest))) !== checksum) {
     return { ok: false, detail: 'Checksum mismatch — file was changed or corrupted.' };
   }
   const signedText = enc.encode(canonical({ ...rest, checksum }));
+  if (hmac_signature) {
+    if (!packageKey || !isValidPackageKey(packageKey)) return { ok:false, detail:'Enter the lab package key in Publish first — HMAC signature must be verified.' };
+    const expected = b64url(await hmac(parsePackageKey(packageKey), [signedText]));
+    return expected===hmac_signature ? {ok:true,detail:'Checksum + lab HMAC-SHA256 signature verified.'} : {ok:false,detail:'Lab HMAC verification failed — wrong package key or tampered package.'};
+  }
   if (signature_alg === 'HMAC-SHA256') {
     if (!packageKey || !isValidPackageKey(packageKey)) {
-      return { ok: true, detail: 'Checksum OK. HMAC signature not checked (no package key entered).' };
+      return { ok: false, detail: 'Enter the lab package key in Publish first — HMAC signature must be verified.' };
     }
     const expected = b64url(await hmac(parsePackageKey(packageKey), [signedText]));
     return expected === signature
@@ -247,10 +252,10 @@ export async function verifyPackage(pkg: any, packageKey?: string): Promise<Veri
         ? { ok: true, detail: 'Checksum + Ed25519 lab signature verified.' }
         : { ok: false, detail: 'Ed25519 signature verification failed.' };
     } catch {
-      return { ok: true, detail: 'Checksum OK. Ed25519 signature not checked (browser has no Ed25519 support).' };
+      return { ok: false, detail: 'Ed25519 signature cannot be trusted from the file alone. Use package-key HMAC or Supabase push.' };
     }
   }
-  return { ok: true, detail: 'Checksum OK. No signature present to check.' };
+  return { ok: false, detail: 'No signature present — unsigned packages are not accepted.' };
 }
 
 export function downloadJson(filename: string, data: unknown): void {

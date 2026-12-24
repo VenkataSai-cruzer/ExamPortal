@@ -150,6 +150,7 @@ router.post('/plans/:id/regenerate', (req, res) => {
 router.delete('/plans/:id', (req, res) => {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(req.params.id);
   if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+  if (!planAllowed(req, res, plan)) return;
   if (plan.status !== 'draft') {
     return res.status(400).json({ error: 'Only draft plans can be deleted. Locked plans are kept as exam history.' });
   }

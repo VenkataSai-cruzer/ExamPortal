@@ -316,6 +316,7 @@ try { finalizeExpiredAttempts(); } catch (err) { console.error(err); }
 
 // Graceful shutdown for service managers / restarts.
 function gracefulShutdown(signal) {
+  try { require('./utils/nativeDetector').stop(); } catch (e) {}
   console.log(`Received ${signal}; shutting down gracefully...`);
   try { finalizeExpiredAttempts(); } catch (e) {}
   server.close(() => {

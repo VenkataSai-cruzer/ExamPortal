@@ -39,8 +39,7 @@ interface Ctx {
 }
 
 const now = () => new Date().toISOString();
-const byCode = (rows: RegistryRow[], code: string) =>
-  rows.find((r) => r.code === normalizeCode(code));
+const byCode = (rows: RegistryRow[], code: string) => { const n=normalizeCode(code); return rows.find((r)=>r.code===n || (r.aliases||[]).some((a)=>normalizeCode(a)===n)); };
 
 /* ------------------------------------------------------------------ */
 /* App shell: Gmail login (Supabase) or clearly-labelled demo mode     */
@@ -83,10 +82,9 @@ export default function App() {
           (merged as any)[t] = [...(merged[t] as any[]), ...localOnly];
         });
         setData(merged);
-        if (!isEmptyData(merged) && isEmptyData(remoteData)) {
-          await pushAllRemote(merged);
-          setSyncNote('Local work uploaded to Supabase.');
-        } else setSyncNote('Loaded from Supabase; local cache updated.');
+        const localOnlyCount = (Object.keys(merged) as TableName[]).reduce((n,t)=>n+((merged[t] as any[]).length-(remoteData[t] as any[]).length),0);
+        if (localOnlyCount>0) { await pushAllRemote(merged); setSyncNote(`Loaded from Supabase; ${localOnlyCount} local-only row(s) uploaded.`); }
+        else setSyncNote('Loaded from Supabase; local cache updated.');
       } else {
         setData(remoteData);
         setSyncNote('Loaded from Supabase; local cache updated.');
@@ -114,12 +112,17 @@ export default function App() {
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
-    supabase.auth.getSession().then(({ data: s }) => {
-      if (s.session?.user) void enterSupabaseUser(s.session.user);
+    const oauthError = new URLSearchParams(window.location.search).get('error_description') || new URLSearchParams(window.location.hash.slice(1)).get('error_description');
+    if (oauthError) setBanner(`Gmail sign-in failed: ${oauthError}`);
+    supabase.auth.getSession().then(({ data: s, error }) => {
+      if (error) { setBanner(error.message); setLoading(false); }
+      else if (s.session?.user) void enterSupabaseUser(s.session.user);
       else setLoading(false);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) void enterSupabaseUser(session.user);
+    }).catch((e:any)=>{ setBanner(e.message||String(e)); setLoading(false); });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event==='SIGNED_OUT' || !session?.user) { loadedFor.current=''; setMode(null); setProfile(null); setData(emptyData()); setLoading(false); return; }
+      if (loadedFor.current && loadedFor.current!==session.user.id) loadedFor.current='';
+      void enterSupabaseUser(session.user);
     });
     return () => sub.subscription.unsubscribe();
   }, [enterSupabaseUser]);
@@ -139,6 +142,7 @@ export default function App() {
 
   const leave = async () => {
     if (mode === 'supabase') await signOut();
+    try{localStorage.removeItem(`proctify-faculty-portal:${facultyId}`);sessionStorage.removeItem('proctify-package-key');}catch{}
     loadedFor.current = '';
     setMode(null); setProfile(null); setData(emptyData()); setBanner(''); setSyncNote('');
   };
@@ -159,7 +163,7 @@ export default function App() {
         for (const [table, row] of entries) await upsertRemote(table, row);
         setSyncNote(`Synced to Supabase · ${new Date().toLocaleTimeString()}`);
       } catch (e: any) {
-        setBanner(`Saved locally, but Supabase sync failed: ${e.message}`);
+        setBanner(`Saved locally, but Supabase sync failed: ${e.message}`); throw e;
       }
     }
   }, [mode]);
@@ -168,7 +172,7 @@ export default function App() {
     setData((prev) => ({ ...prev, [table]: (prev[table] as any[]).filter((r) => r.id !== id) }));
     if (mode === 'supabase') {
       try { await deleteRemote(table, id, facultyId); }
-      catch (e: any) { setBanner(`Deleted locally, but Supabase delete failed: ${e.message}`); }
+      catch (e: any) { setBanner(`Deleted locally, but Supabase delete failed: ${e.message}`); throw e; }
     }
   }, [mode, facultyId]);
 
@@ -849,7 +853,7 @@ function ExamsSection({ ctx }: { ctx: Ctx }) {
   const matching = useMemo(() => data.questions.filter((q) =>
     q.subject_code === form.subject_code && (!q.class_code || q.class_code === form.class_code)),
   [data.questions, form.subject_code, form.class_code]);
-  const classStudents = data.students.filter((s) => s.class_code === form.class_code).length;
+  const classStudents = data.students.filter((s) => s.class_code === form.class_code && s.active!==false).length;
 
   const save = async () => {
     const sub = byCode(data.subjects, form.subject_code);
@@ -857,9 +861,10 @@ function ExamsSection({ ctx }: { ctx: Ctx }) {
     if (!form.title.trim() || !sub || !cls) {
       return ctx.notify('Title, subject and class are required (add them in Subjects/Classes first).');
     }
-    if (!(Number(form.duration_minutes) > 0) || !(Number(form.questions_per_student) > 0)) {
-      return ctx.notify('Duration and questions per student must be positive.');
+    if (!Number.isInteger(Number(form.duration_minutes)) || Number(form.duration_minutes)<1 || Number(form.duration_minutes)>600 || !Number.isInteger(Number(form.questions_per_student)) || Number(form.questions_per_student)<1) {
+      return ctx.notify('Duration (1-600 whole minutes) and questions per student (whole number) are invalid.');
     }
+    if (!(Number(form.pass_mark_percent)>=0 && Number(form.pass_mark_percent)<=100)) return ctx.notify('Pass mark must be 0-100%.');
     const existing = data.exam_drafts.find((d) => d.id === editing);
     await ctx.applyUpserts([['exam_drafts', {
       id: editing || uid(), faculty_id: ctx.facultyId, title: form.title.trim(),
@@ -867,9 +872,9 @@ function ExamsSection({ ctx }: { ctx: Ctx }) {
       duration_minutes: Number(form.duration_minutes),
       questions_per_student: Number(form.questions_per_student),
       question_delivery: form.question_delivery, seating_mode: form.seating_mode,
-      pass_mark_percent: Number(form.pass_mark_percent) || 40,
+      pass_mark_percent: Number(form.pass_mark_percent),
       instructions: form.instructions.trim(), question_ids: form.question_ids,
-      status: existing?.status || 'draft', updated_at: now(),
+      status: 'draft', updated_at: now(),
     }]]);
     setForm({ ...blankDraft }); setEditing(null);
     ctx.notify('Exam draft saved. Publish it from “Publish package”.');
@@ -1111,7 +1116,7 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
-  const draft = data.exam_drafts.find((d) => d.id === draftId) || data.exam_drafts[0] || null;
+  const draft = data.exam_drafts.find((d) => d.id === draftId) || [...data.exam_drafts].sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')))[0] || null;
   const questions = draft ? draftQuestions(data, draft) : [];
   const students = draft ? draftStudents(data, draft) : [];
   const classRow = draft ? byCode(data.classes, draft.class_code) : undefined;
@@ -1140,7 +1145,7 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
     else sessionStorage.removeItem(KEY_STORAGE);
   };
 
-  const generateKey = () => {
+  const generateKey = () => { if (packageKey && !window.confirm('Replace the current package key? Paired labs using the old key will stop importing packages.')) return;
     const bytes = crypto.getRandomValues(new Uint8Array(32));
     setKey([...bytes].map((b) => b.toString(16).padStart(2, '0')).join(''));
     setShowKey(true);
@@ -1163,7 +1168,7 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
 
   const recordPackage = async (pkg: Record<string, any>): Promise<PackageRow> => {
     const row: PackageRow = {
-      id: uid(), faculty_id: ctx.facultyId, package_id: pkg.package_id, kind: 'exam',
+      id: data.packages.find((p)=>p.package_id===pkg.package_id)?.id || uid(), faculty_id: ctx.facultyId, package_id: pkg.package_id, kind: 'exam',
       exam_draft_id: draft?.id || null, title: pkg.exam.title,
       class_code: pkg.summary.class_code, subject_code: pkg.summary.subject_code,
       checksum: pkg.checksum, summary: pkg.summary, package: pkg, created_at: now(),
@@ -1310,7 +1315,7 @@ function normalizeAttempts(pkg: any): ResultAttempt[] {
       score: a.score != null ? Number(a.score) : null,
       total: total != null ? Number(total) : null,
       percentage,
-      passed: a.passed == null ? null : Boolean(a.passed),
+      passed: a.passed==null?null:(a.passed===true||a.passed===1||String(a.passed).toLowerCase()==='true'||String(a.passed)==='1'),
       status: String(a.status || ''),
       submitted_at: String(a.submitted_at || ''),
     };
@@ -1338,6 +1343,7 @@ function ResultsSection({ ctx, refresh }: { ctx: Ctx; refresh: () => Promise<voi
       if (!check.ok) throw new Error(check.detail);
       const attempts = normalizeAttempts(pkg);
       const existing = data.results.find((r) => r.package_id === pkg.package_id);
+      if (existing && !window.confirm('Results for this package already exist. Replace them?')) return;
       const row: ResultRow = {
         id: existing?.id || uid(), faculty_id: ctx.facultyId,
         package_id: pkg.package_id,
@@ -1357,7 +1363,7 @@ function ResultsSection({ ctx, refresh }: { ctx: Ctx; refresh: () => Promise<voi
 
   const exportCsv = (row: ResultRow) => {
     const lines = ['registration_number,name,class_code,subject_code,exam_title,score,total,percentage,passed,status,submitted_at'];
-    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const esc = (v: any) => { const t=String(v ?? ''); return `"${(/^[=+\-@]/.test(t)?"'"+t:t).replace(/"/g,'""')}"`; };
     row.attempts.forEach((a) => lines.push([
       a.admission_number, a.name, row.class_code, row.subject_code, row.exam_title,
       a.score ?? '', a.total ?? '', a.percentage ?? '',

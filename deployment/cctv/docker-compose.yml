@@ -16,7 +16,7 @@ services:
     container_name: examportal-frigate
     image: ghcr.io/blakeblackshear/frigate:stable
     restart: unless-stopped
-    privileged: true # required for hardware acceleration device access
+    privileged: false # required for hardware acceleration device access
     shm_size: "256mb"
     devices:
       # Intel iGPU (OpenVINO) — remove if your server has no Intel GPU.
@@ -32,8 +32,8 @@ services:
         tmpfs:
           size: 1000000000
     ports:
-      - "5000:5000"   # Frigate API/UI (keep on LAN only)
-      - "8554:8554"   # RTSP restream (go2rtc)
+      - "127.0.0.1:5000:5000"   # Frigate API/UI (keep on LAN only)
+      - "127.0.0.1:8554:8554"   # RTSP restream (go2rtc)
       - "8555:8555/tcp" # WebRTC
       - "8555:8555/udp"
     environment:
@@ -45,6 +45,6 @@ services:
     image: eclipse-mosquitto:2
     restart: unless-stopped
     ports:
-      - "1883:1883"
+      - "127.0.0.1:1883:1883"
     volumes:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro

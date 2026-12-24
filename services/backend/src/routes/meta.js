@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../db/db');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { sanitizeText } = require('../utils/sanitize');
 const { assignedSubjectIds } = require('../utils/facultyScope');
@@ -60,7 +60,9 @@ router.get('/classes', (req, res) => {
   }))});
 });
 router.post('/classes', (req, res) => createRegistryEntry('class', req, res));
-router.delete('/classes/:id', (req, res) => {
+router.delete('/classes/:id', requireFacultyScope, (req, res) => {
+  const refs=db.prepare('SELECT (SELECT COUNT(*) FROM students WHERE class_id=?) s,(SELECT COUNT(*) FROM exams WHERE class_id=?) e,(SELECT COUNT(*) FROM questions WHERE class_id=?) q').get(req.params.id,req.params.id,req.params.id);
+  if(refs.s||refs.e||refs.q) return res.status(409).json({error:`Class is in use (${refs.s} students, ${refs.e} exams, ${refs.q} questions). Remove/reassign them first.`});
   db.prepare('DELETE FROM classes WHERE id = ?').run(req.params.id);
   res.json({ message: 'Class deleted.' });
 });
@@ -74,7 +76,9 @@ router.get('/subjects', (req, res) => {
   res.json({ subjects: scope === null ? all : all.filter((sub) => scope.includes(sub.id)) });
 });
 router.post('/subjects', (req, res) => createRegistryEntry('subject', req, res));
-router.delete('/subjects/:id', (req, res) => {
+router.delete('/subjects/:id', requireFacultyScope, (req, res) => {
+  const refs=db.prepare('SELECT (SELECT COUNT(*) FROM exams WHERE subject_id=?) e,(SELECT COUNT(*) FROM questions WHERE subject_id=?) q').get(req.params.id,req.params.id);
+  if(refs.e||refs.q) return res.status(409).json({error:`Subject is in use (${refs.e} exams, ${refs.q} questions). Remove/reassign them first.`});
   db.prepare('DELETE FROM subjects WHERE id = ?').run(req.params.id);
   res.json({ message: 'Subject deleted.' });
 });
@@ -83,7 +87,7 @@ router.delete('/subjects/:id', (req, res) => {
 router.get('/sessions', (req, res) => {
   res.json({ sessions: db.prepare('SELECT * FROM academic_sessions ORDER BY created_at DESC').all() });
 });
-router.post('/sessions', (req, res) => {
+router.post('/sessions', requireFacultyScope, (req, res) => {
   const name = sanitizeText(req.body.name);
   const term = sanitizeText(req.body.term);
   const is_active = req.body.is_active;
@@ -102,7 +106,7 @@ router.post('/sessions', (req, res) => {
   logActivity('admin', 'SESSION_CREATED', name, req.ip);
   res.status(201).json({ id });
 });
-router.post('/sessions/:id/activate', (req, res) => {
+router.post('/sessions/:id/activate', requireFacultyScope, (req, res) => {
   const tx = db.transaction(() => {
     db.prepare('UPDATE academic_sessions SET is_active = 0').run();
     db.prepare('UPDATE academic_sessions SET is_active = 1 WHERE id = ?').run(req.params.id);
@@ -110,7 +114,7 @@ router.post('/sessions/:id/activate', (req, res) => {
   tx();
   res.json({ message: 'Session activated.' });
 });
-router.delete('/sessions/:id', (req, res) => {
+router.delete('/sessions/:id', requireFacultyScope, (req, res) => {
   db.prepare('DELETE FROM academic_sessions WHERE id = ?').run(req.params.id);
   res.json({ message: 'Session deleted.' });
 });

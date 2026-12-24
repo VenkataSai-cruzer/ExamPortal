@@ -8,7 +8,7 @@
 # What it does, once:
 #   1. Finds a real Python 3.10-3.13 (prefer 3.12). The Microsoft Store
 #      python.exe stub is detected and rejected.
-#   2. Creates detector\.venv and installs OpenCV + numpy INTO IT, so
+#   2. Creates services\detector\.venv and installs OpenCV + numpy INTO IT, so
 #      no admin rights, no pip --user confusion, and Proctify always
 #      spawns exactly this interpreter.
 #   3. Downloads the YOLOX-Tiny model (~20 MB, Apache-2.0), resuming a
@@ -18,7 +18,8 @@
 # later so faculty never run scripts.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$detectorDir = Join-Path $root 'detector'
+$detectorDir = Join-Path $root 'services\detector'
+if (-not (Test-Path $detectorDir)) { $detectorDir = Join-Path $root 'detector' }
 $venvDir = Join-Path $detectorDir '.venv'
 $venvPython = Join-Path $venvDir 'Scripts\python.exe'
 $detectorScript = Join-Path $detectorDir 'proctify_detector.py'
@@ -96,7 +97,7 @@ Write-Host "Using Python $($py.Version): $($py.Executable)"
 if (Test-Path $venvPython) {
   $existing = Test-PythonCandidate -Exe $venvPython -Prefix @()
   if (-not $existing) {
-    Write-Host 'Existing detector\.venv is broken; recreating it.'
+    Write-Host 'Existing services\detector\.venv is broken; recreating it.'
     # Guarded: only ever delete the exact venv folder under detector\.
     if ($venvDir -eq (Join-Path $detectorDir '.venv')) {
       Remove-Item -Recurse -Force $venvDir
@@ -104,17 +105,17 @@ if (Test-Path $venvPython) {
   }
 }
 if (-not (Test-Path $venvPython)) {
-  Write-Host 'Creating detector\.venv ...'
-  Invoke-Checked -Exe $py.Exe -Arguments (@($py.Prefix) + @('-m', 'venv', $venvDir)) -What 'creating detector\.venv'
+  Write-Host 'Creating services\detector\.venv ...'
+  Invoke-Checked -Exe $py.Exe -Arguments (@($py.Prefix) + @('-m', 'venv', $venvDir)) -What 'creating services\detector\.venv'
 }
 if (-not (Test-Path $venvPython)) {
-  Write-Host "FAILED: $venvPython was not created. Re-run this script; if it persists, delete detector\.venv and retry."
+  Write-Host "FAILED: $venvPython was not created. Re-run this script; if it persists, delete services\detector\.venv and retry."
   exit 1
 }
 
 # --- 3. Packages (into the venv only) ---------------------------------
-Write-Host 'Installing OpenCV + numpy into detector\.venv (one-time, ~110 MB download) ...'
-Invoke-Checked -Exe $venvPython -Arguments @('-m', 'ensurepip', '--upgrade') -What 'ensuring pip in detector\.venv'
+Write-Host 'Installing OpenCV + numpy into services\detector\.venv (one-time, ~110 MB download) ...'
+Invoke-Checked -Exe $venvPython -Arguments @('-m', 'ensurepip', '--upgrade') -What 'ensuring pip in services\detector\.venv'
 Invoke-Checked -Exe $venvPython -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', '-r', $requirements) -What 'pip install detector\requirements.txt'
 
 # --- 4. Model + proof --------------------------------------------------

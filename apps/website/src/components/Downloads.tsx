@@ -49,19 +49,18 @@ export default function Downloads() {
   const [release, setRelease] = useState<Release | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'none' | 'error'>('loading');
 
-  const load = useCallback(() => {
-    setState('loading');
+  const load = useCallback(() => { try{const c=sessionStorage.getItem('proctify-release'); if(c){setRelease(JSON.parse(c));setState('ready');return;}}catch{} setState('loading');
     fetch(RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } })
       .then((r) => {
         // No release yet, or the release host rate-limited us: show the
         // graceful release-pending note, never a scary error.
-        if (r.status === 404 || r.status === 403 || r.status === 429) {
+        if (r.status === 404) {
           setState('none'); return null;
         }
         if (!r.ok) throw new Error(String(r.status));
         return r.json() as Promise<Release>;
       })
-      .then((data) => { if (data) { setRelease(data); setState('ready'); } })
+      .then((data) => { if (data) { try{sessionStorage.setItem('proctify-release',JSON.stringify(data));}catch{} setRelease(data); setState('ready'); } })
       .catch(() => setState('error'));
   }, []);
 
@@ -96,7 +95,7 @@ export default function Downloads() {
   }
 
   const installers = release.assets
-    .filter((a) => !/\.ya?ml$|\.blockmap$|\.txt$|\.json$/i.test(a.name))
+    .filter((a) => /\.(exe|dmg|appimage|deb)$/i.test(a.name))
     .sort((a, b) => kind(a.name) - kind(b.name) || a.name.localeCompare(b.name));
   const version = (release.tag_name || release.name || '').replace(/^v/i, '');
 
@@ -131,9 +130,7 @@ export default function Downloads() {
             ))}
           </ul>
         )}
-      <p className="muted">Already installed? You do not need to come back here — Proctify
-        Teacher and Student Kiosk check for updates and update themselves automatically,
-        never during an exam.</p>
+      {release.assets.find((a)=>/sha256/i.test(a.name)) && <p className="muted"><a href={release.assets.find((a)=>/sha256/i.test(a.name))!.browser_download_url}>SHA256 checksums</a> — verify before installing. Unsigned Windows installers may show SmartScreen: More info → Run anyway.</p>}
     </div>
   );
 }

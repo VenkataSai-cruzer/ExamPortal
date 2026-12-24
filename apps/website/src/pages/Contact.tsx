@@ -1,12 +1,11 @@
 import { FormEvent, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { FieldError } from '../components/Loading';
 import { SUPPORT_EMAIL } from '../lib/site';
 
 // Contact: email-first support. The form opens the visitor's mail app with
 // the message pre-filled — this website stores nothing.
 export default function Contact() {
-  const navigate = useNavigate();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [topic, setTopic] = useState('Using Proctify in our college');
@@ -14,19 +13,22 @@ export default function Contact() {
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
+  const validate = (field?: string) => {
     const errs: Record<string, string> = {};
     if (name.trim().length < 2) errs.name = 'Please enter your name.';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errs.email = 'Please enter a valid email address.';
     if (message.trim().length < 10) errs.message = 'Please write at least 10 characters.';
     if (!privacyAccepted) errs.privacy = 'Please confirm you understand how your message will be used.';
-    setErrors(errs);
+    setErrors(field ? { ...errors, [field]: errs[field] || '' } : errs);
+    return errs;
+  };
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    const errs = validate();
     if (Object.keys(errs).length) return;
     window.location.href = `mailto:${SUPPORT_EMAIL}`
       + `?subject=${encodeURIComponent(`Proctify — ${topic}`)}`
       + `&body=${encodeURIComponent(`${message.trim()}\n\n— ${name.trim()} (${email.trim()})`)}`;
-    navigate('/thank-you');
   }
 
   return (
@@ -66,14 +68,14 @@ export default function Contact() {
           <h2>Send a message</h2>
           <p className="muted">Fields marked * are required. Submitting opens your mail app with the message ready to send. Nothing is stored on this website; the email you send is used only to reply.</p>
           <label>Your name *
-            <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)}
+            <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => validate('name')}
               aria-invalid={!!errors.name}
               aria-describedby={errors.name ? 'contact-name-error' : undefined}
               autoComplete="name" />
           </label>
           <FieldError id="contact-name-error" message={errors.name} />
           <label>Your email *
-            <input required maxLength={254} type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+            <input required maxLength={254} type="email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => validate('email')}
               aria-invalid={!!errors.email}
               aria-describedby={errors.email ? 'contact-email-error' : undefined}
               autoComplete="email" />
@@ -91,7 +93,7 @@ export default function Contact() {
             </select>
           </label>
           <label>Message *
-            <textarea required minLength={10} maxLength={4000} rows={5} value={message} onChange={(e) => setMessage(e.target.value)}
+            <textarea required minLength={10} maxLength={4000} rows={5} value={message} onChange={(e) => setMessage(e.target.value)} onBlur={() => validate('message')}
               aria-invalid={!!errors.message}
               aria-describedby={errors.message ? 'contact-message-error' : undefined} />
           </label>
@@ -104,7 +106,7 @@ export default function Contact() {
             <span>I understand my name, email and message will be sent by email and used only to reply, as described in the <Link to="/privacy">Privacy Policy</Link>. *</span>
           </label>
           <FieldError id="contact-privacy-error" message={errors.privacy} />
-          <button className="btn" type="submit">Send message</button>
+          <button className="btn" type="submit">Open mail app to send</button>
         </form>
       </div>
     </main>

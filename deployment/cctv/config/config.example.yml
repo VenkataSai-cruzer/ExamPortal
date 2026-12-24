@@ -19,7 +19,7 @@ detectors:
 go2rtc:
   streams:
     lab_cam_1:
-      - 'ffmpeg:http://192.168.29.121:8080/video#video=h264'
+      - 'ffmpeg:http://<camera-ip>:8080/video#video=h264'
 
 cameras:
   lab_cam_1:

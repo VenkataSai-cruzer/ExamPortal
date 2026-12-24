@@ -50,7 +50,7 @@ Thumbs.db
 # Keep package lockfiles
 !package-lock.json
 !**/package-lock.json
-EOF
+
 # Secrets and release keys
 *.pem
 *.key
@@ -116,3 +116,5 @@ deployment/cctv/config/*.bak-*
 
 # Installer staging (bundled Node runtime)
 build-resources/
+
+deployment/cctv/config/config.yml

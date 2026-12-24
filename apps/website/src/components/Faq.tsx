@@ -16,7 +16,7 @@ export const FAQS: Array<[string, string]> = [
   ['Where is data stored?',
     'Preparation data (classes, question banks, exam drafts, published packages and returned results) lives in the Faculty Portal under faculty accounts. Live exam data (answers, flags, timings) is created and stored on the lab teacher PC during the exam, then sent back as a results package. Student PCs hold no answer key and keep no exam data after the kiosk closes. See the Privacy Policy and Data Retention pages for the full picture.'],
   ['Can students access the Faculty Portal or the questions early?',
-    'No. The Faculty Portal is faculty-only, with individual accounts and subject-level access, so a teacher sees only their own subjects, questions and results. Questions travel to the lab inside the published package and are served one at a time during the exam; scoring happens on the lab teacher PC and the answer key never reaches a student device.'],
+    'No. The Faculty Portal is faculty-only, with individual accounts and individual accounts, so each teacher sees only their own classes, questions and results. Questions travel to the lab inside the published package and are served one at a time during the exam; scoring happens on the lab teacher PC and the answer key never reaches a student device.'],
   ['What do we need to install in the lab?',
     'Two installers, once: Proctify Teacher on the teacher PC and Student Kiosk on each lab PC. Faculty never install databases, containers or detection components by hand. After the one-time lab layout setup, exam day is: pull the package, check readiness, start kiosks, start the exam.'],
   ['Does Proctify cost anything?',
@@ -48,11 +48,11 @@ export default function Faq({ limit }: { limit?: number }) {
       )}
       <div className="faq-list">
       {items.map(([q, a]) => (
-        <details className="faq-item" key={q} open={Boolean(open[q])}
-          onToggle={(e) => setOpen((prev) => ({ ...prev, [q]: e.currentTarget.open }))}>
-          <summary>{q}</summary>
-          <p className="muted">{a}</p>
-        </details>
+        <div className="faq-item" key={q}>
+          <button type="button" className="faq-question" aria-expanded={Boolean(open[q])}
+            onClick={() => setOpen((prev) => ({ ...prev, [q]: !prev[q] }))}>{q}</button>
+          {open[q] && <p className="muted">{a}</p>}
+        </div>
       ))}
       {items.length === 0 && <p className="card muted" role="status">No FAQ matches “{query}”. Try another word or contact support.</p>}
       {limit ? (

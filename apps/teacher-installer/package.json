@@ -13,8 +13,7 @@
   },
   "devDependencies": {
     "electron": "^31.3.1",
-    "electron-builder": "^24.13.3",
-    "electron-updater": "^6.3.9"
+    "electron-builder": "^24.13.3"
   },
   "build": {
     "appId": "com.proctify.teacher",
@@ -41,7 +40,13 @@
           "!*.log",
           "!*.bak*",
           "!.env",
-          "!.env.*"
+          "!.env.*",
+          "!gen-token.js",
+          "!fix-test.js",
+          "!clear-password-reset.js",
+          "!check*.js",
+          "!verify-counts.js",
+          "!scripts/legacy/**"
         ]
       },
       {
@@ -114,5 +119,8 @@
       ],
       "category": "Education"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
   }
 }

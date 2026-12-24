@@ -161,7 +161,7 @@ router.post('/:id/reset-password', requireFacultyScope, (req, res) => {
 });
 
 // Activate a student account
-router.post('/:id/activate', (req, res) => {
+router.post('/:id/activate', requireFacultyScope, (req, res) => {
   const student = db.prepare('SELECT * FROM students WHERE id = ?').get(req.params.id);
   if (!student) return res.status(404).json({ error: 'Student not found.' });
   db.prepare(`UPDATE students SET active = 1, updated_at = datetime('now') WHERE id = ?`).run(req.params.id);
@@ -170,7 +170,7 @@ router.post('/:id/activate', (req, res) => {
 });
 
 // Deactivate a student account
-router.post('/:id/deactivate', (req, res) => {
+router.post('/:id/deactivate', requireFacultyScope, (req, res) => {
   const student = db.prepare('SELECT * FROM students WHERE id = ?').get(req.params.id);
   if (!student) return res.status(404).json({ error: 'Student not found.' });
   db.prepare(`UPDATE students SET active = 0, active_token = NULL, updated_at = datetime('now') WHERE id = ?`).run(req.params.id);
@@ -179,7 +179,7 @@ router.post('/:id/deactivate', (req, res) => {
 });
 
 // Force-logout a student (clears their active session, freeing up single-login slot)
-router.post('/:id/force-logout', (req, res) => {
+router.post('/:id/force-logout', requireFacultyScope, (req, res) => {
   const student = db.prepare('SELECT * FROM students WHERE id = ?').get(req.params.id);
   if (!student) return res.status(404).json({ error: 'Student not found.' });
   db.prepare('UPDATE students SET active_token = NULL WHERE id = ?').run(req.params.id);
@@ -189,7 +189,7 @@ router.post('/:id/force-logout', (req, res) => {
 
 // Import students from Excel/CSV
 // Expected columns: admission_number, surname, first_name, other_name, class
-router.post('/import', upload.single('file'), async (req, res) => {
+router.post('/import', requireFacultyScope, upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
   const sFilename = (req.file.originalname || '').toLowerCase();
   if (!sFilename.endsWith('.csv') && !sFilename.endsWith('.xlsx') && !sFilename.endsWith('.xls')) {

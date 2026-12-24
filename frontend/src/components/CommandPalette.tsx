@@ -14,6 +14,7 @@ const ITEMS = [
   { label: 'Certificates', to: '/admin/certificates', hint: 'Issue & verify' },
   { label: 'Reports', to: '/admin/reports', hint: 'Analytics' },
   { label: 'CCTV', to: '/admin/cctv', hint: 'Cameras & AI alerts' },
+  { label: 'Lab Companion', to: '/admin/lab-companion', hint: 'Mobile lab control & readiness' },
   { label: 'Kiosks', to: '/admin/kiosks', hint: 'Student PCs' },
   { label: 'Seating', to: '/admin/seating', hint: 'Seat plans' },
   { label: 'System Updates', to: '/admin/system-updates', hint: 'Fleet updates' },

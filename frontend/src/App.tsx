@@ -31,6 +31,7 @@ import Seating from './pages/admin/Seating';
 import SystemUpdates from './pages/admin/SystemUpdates';
 import LiveMonitoring from './pages/admin/LiveMonitoring';
 import Sync from './pages/admin/Sync';
+import LabCompanion from './pages/admin/LabCompanion';
 
 import StudentDashboard from './pages/student/StudentDashboard';
 import ExamTaking from './pages/student/ExamTaking';
@@ -101,6 +102,7 @@ export default function App() {
                       <Route path="kiosks" element={<Kiosks />} />
                       <Route path="seating" element={<Seating />} />
                       <Route path="sync" element={<Sync />} />
+                      <Route path="lab-companion" element={<LabCompanion />} />
                       <Route path="system-updates" element={<SystemUpdates />} />
                     </Route>
                   </Route>

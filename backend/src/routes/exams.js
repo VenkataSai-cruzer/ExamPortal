@@ -438,14 +438,15 @@ router.get('/:id/preflight', (req, res) => {
   const expectedPresent = Math.max(0, students - presence.absent);
   const quality = poolQuality(exam.id, exam.adaptive);
   const warnings = [];
+  const advisories = [];
   if (questions < exam.num_questions) warnings.push(`Question pool has ${questions}, exam needs ${exam.num_questions}.`);
   if (!students) warnings.push('No active students in the exam class yet.');
   if (devices.length < expectedPresent) warnings.push(`Only ${devices.length} approved lab system(s) for ${expectedPresent} expected students${presence.absent ? ` (${presence.absent} marked absent)` : ''}. Approve more systems in Laboratory.`);
   if (!onlineDevices.length && expectedPresent) warnings.push('No approved student PCs are online — kiosk mode will not open anywhere yet.');
   else if (onlineDevices.length < expectedPresent) warnings.push(`Only ${onlineDevices.length} of ${expectedPresent} expected student PCs are online; offline assigned PCs are flagged in Live Monitor and can be moved to a spare.`);
   if (lockedPlan && seated < students) warnings.push(`Locked seating covers ${seated} of ${students} students. Unpublish/regenerate seating before Start Kiosk.`);
-  if (layoutMissing) warnings.push(`${layoutMissing} approved PC(s) have no system number/row/seat. Set the lab layout so Normal seating follows physical order.`);
-  if (!spareOnline && ['kiosk_lobby', 'live'].includes(exam.flow_state)) warnings.push('No spare approved online system for fallback if a PC gets stuck.');
+  if (layoutMissing) advisories.push(`${layoutMissing} approved PC(s) have no system number/row/seat. Set the lab layout so Normal seating follows physical order.`);
+  if (!spareOnline && ['kiosk_lobby', 'live'].includes(exam.flow_state)) advisories.push('No spare approved online system for fallback if a PC gets stuck.');
   if (running) warnings.push(`Lab busy: "${running.title}" is ${running.flow_state === 'live' ? 'Live' : 'in Kiosk Lobby'}.`);
   res.json({
     students, pcsOnline: onlineDevices.length, pcsApproved: devices.length,
@@ -459,7 +460,7 @@ router.get('/:id/preflight', (req, res) => {
     expectedPresent,
     // Quality warnings are advisory only: they never flip `ready`.
     quality_warnings: quality.warnings, quality,
-    ready: warnings.length === 0, warnings,
+    ready: warnings.length === 0, warnings: [...warnings, ...advisories], advisories,
   });
 });
 

@@ -48,8 +48,10 @@ function detail(name: string) {
 export default function Downloads() {
   const [release, setRelease] = useState<Release | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'none' | 'error'>('loading');
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState('');
 
-  const load = useCallback(() => { try{const c=sessionStorage.getItem('proctify-release'); if(c){setRelease(JSON.parse(c));setState('ready');return;}}catch{} setState('loading');
+  const load = useCallback((force = false) => { if (!force) { try{const c=sessionStorage.getItem('proctify-release'); if(c){setRelease(JSON.parse(c));setState('ready');return;}}catch{} } setChecking(true); if (!release) setState('loading');
     fetch(RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } })
       .then((r) => {
         // No release yet, or the release host rate-limited us: show the
@@ -61,8 +63,9 @@ export default function Downloads() {
         return r.json() as Promise<Release>;
       })
       .then((data) => { if (data) { try{sessionStorage.setItem('proctify-release',JSON.stringify(data));}catch{} setRelease(data); setState('ready'); } })
-      .catch(() => setState('error'));
-  }, []);
+      .catch(() => setState('error'))
+      .finally(() => { setChecking(false); setCheckedAt(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })); });
+  }, [release]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -77,7 +80,7 @@ export default function Downloads() {
           Faculty can already prepare exams in the Faculty Portal. There is no
           installer to download yet; email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> to ask about
           first-release availability — no fee or invitation is required.</p>
-        <button type="button" className="btn secondary" onClick={load}>Check again</button>
+        <button type="button" className="btn secondary" disabled={checking} onClick={() => load(true)}>{checking ? 'Checking…' : 'Check again'}</button>{checkedAt && <p className="muted" role="status">Last checked {checkedAt} — still no installer release.</p>}
       </div>
     );
   }
@@ -89,7 +92,7 @@ export default function Downloads() {
         <p className="muted">Check your connection and try again, or email{' '}
           <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> and we will send the
           installers directly.</p>
-        <button type="button" className="btn secondary" onClick={load}>Try again</button>
+        <button type="button" className="btn secondary" disabled={checking} onClick={() => load(true)}>{checking ? 'Checking…' : 'Try again'}</button>{checkedAt && <p className="muted" role="status">Last checked {checkedAt}.</p>}
       </div>
     );
   }

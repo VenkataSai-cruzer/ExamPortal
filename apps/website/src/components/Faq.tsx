@@ -41,17 +41,23 @@ export default function Faq({ limit }: { limit?: number }) {
               placeholder="Search seating, offline, results…" />
           </label>
           <div className="faq-actions">
-            <button type="button" className="btn secondary" onClick={() => setAll(true)}>Expand all</button>
-            <button type="button" className="btn secondary" onClick={() => setAll(false)}>Collapse all</button>
+            <button type="button" className="btn secondary" disabled={!query} onClick={() => setQuery('')}>Clear search</button>
+            <button type="button" className="btn secondary" disabled={!items.length || items.every(([q]) => open[q])} onClick={() => setAll(true)}>Expand all</button>
+            <button type="button" className="btn secondary" disabled={!items.some(([q]) => open[q])} onClick={() => setAll(false)}>Collapse all</button>
           </div>
+          <p className="muted faq-count" role="status">{items.length} of {base.length} questions{query ? ` matching “${query}”` : ''}</p>
         </div>
       )}
       <div className="faq-list">
       {items.map(([q, a]) => (
         <div className="faq-item" key={q}>
           <button type="button" className="faq-question" aria-expanded={Boolean(open[q])}
-            onClick={() => setOpen((prev) => ({ ...prev, [q]: !prev[q] }))}>{q}</button>
-          {open[q] && <p className="muted">{a}</p>}
+            onClick={() => setOpen((prev) => ({ ...prev, [q]: !prev[q] }))}>
+            <span>{q}</span><span className="faq-chevron" aria-hidden="true">{open[q] ? '–' : '+'}</span>
+          </button>
+          <div className={open[q] ? 'faq-answer open' : 'faq-answer'} aria-hidden={!open[q]}>
+            <p className="muted">{a}</p>
+          </div>
         </div>
       ))}
       {items.length === 0 && <p className="card muted" role="status">No FAQ matches “{query}”. Try another word or contact support.</p>}

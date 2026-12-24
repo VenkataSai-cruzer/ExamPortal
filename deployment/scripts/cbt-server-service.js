@@ -5,7 +5,7 @@
 // starts when Windows boots. A watchdog restarts the backend process if it
 // crashes ("automatically restarts after an unexpected crash").
 //
-// Configuration is loaded from backend/.env BEFORE PORT/CBT_DATA_DIR are read.
+// Configuration is loaded from services/backend/.env BEFORE PORT/CBT_DATA_DIR are read.
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -13,11 +13,11 @@ const http = require('http');
 const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
-const SERVER_ENTRY = path.join(ROOT, 'backend', 'src', 'server.js');
-const BACKEND_DIR = path.join(ROOT, 'backend');
+const SERVER_ENTRY = path.join(ROOT, 'services', 'backend', 'src', 'server.js');
+const BACKEND_DIR = path.join(ROOT, 'services', 'backend');
 const BACKEND_ENV = path.join(BACKEND_DIR, '.env');
 
-// Load backend/.env before reading any configuration. This keeps PORT and
+// Load services/backend/.env before reading any configuration. This keeps PORT and
 // CBT_DATA_DIR aligned with the server process that will be spawned.
 function loadBackendEnv() {
   const candidates = [
@@ -429,7 +429,7 @@ function install() {
   const taskName = 'CBT Server';
   const nodePath = process.execPath;
   const scriptPath = path.join(__dirname, 'cbt-server-service.js');
-  // Start from the project root so the service can resolve paths and load backend/.env.
+  // Start from the project root so the service can resolve paths and load services/backend/.env.
   const taskCommand = buildScheduledTaskCommand(ROOT, nodePath, scriptPath);
   try {
     require('child_process').execFileSync('schtasks.exe', ['/Create', '/TN', taskName, '/TR', taskCommand, '/SC', 'ONSTART', '/RL', 'HIGHEST', '/F'], { stdio: 'pipe' });

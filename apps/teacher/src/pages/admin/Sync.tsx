@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 
@@ -323,7 +324,7 @@ export default function Sync() {
                 <strong>{onlineUnassigned} PC(s) are online but not assigned</strong> — missing a system number, row or seat,
                 so they are not counted for seating or as spares.
               </p>
-              <a className="btn-secondary btn-sm shrink-0" href="#/admin/kiosks">Open Laboratory to assign</a>
+              <Link className="btn-secondary btn-sm shrink-0" to="/admin/kiosks">Open Laboratory to assign</Link>
             </div>
           )}
 
@@ -389,7 +390,7 @@ export default function Sync() {
         {state === 'live' && (
           <div className="flex flex-wrap gap-2">
             <button className="btn-primary" disabled={busy} onClick={() => act('end-exam', 'Exam ended.')}>End exam</button>
-            <a className="btn-secondary" href="#/admin/live">Live Monitor — pause, warn, reassign</a>
+            <Link className="btn-secondary" to="/admin/live">Live Monitor — pause, warn, reassign</Link>
           </div>
         )}
         {state === 'ended' && (

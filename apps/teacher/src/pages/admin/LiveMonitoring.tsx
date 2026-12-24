@@ -517,7 +517,7 @@ export default function LiveMonitoring() {
         <div className="card p-3">
           <div className="flex items-center justify-between mb-2">
             <h2 className="font-semibold text-gray-900">CCTV alerts</h2>
-            <a className="text-sm text-indigo-600 hover:underline" href="/admin/cctv">Open CCTV setup</a>
+            <Link className="text-sm text-indigo-600 hover:underline" to="/admin/cctv">Open CCTV setup</Link>
           </div>
           <ul className="divide-y divide-gray-100 text-sm">
             {cctvAlerts.slice(0, 5).map((e: any) => (

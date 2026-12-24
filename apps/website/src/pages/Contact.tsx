@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FieldError } from '../components/Loading';
 import { SUPPORT_EMAIL } from '../lib/site';
@@ -11,7 +11,12 @@ export default function Contact() {
   const [topic, setTopic] = useState('Using Proctify in our college');
   const [message, setMessage] = useState('');
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [subject, setSubject] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const messageRef = useRef<HTMLTextAreaElement>(null);
+  const privacyRef = useRef<HTMLInputElement>(null);
 
   const validate = (field?: string) => {
     const errs: Record<string, string> = {};
@@ -25,9 +30,14 @@ export default function Contact() {
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     const errs = validate();
-    if (Object.keys(errs).length) return;
+    if (Object.keys(errs).length) {
+      const first = errs.name ? nameRef : errs.email ? emailRef : errs.message ? messageRef : privacyRef;
+      first.current?.focus();
+      first.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     window.location.href = `mailto:${SUPPORT_EMAIL}`
-      + `?subject=${encodeURIComponent(`Proctify — ${topic}`)}`
+      + `?subject=${encodeURIComponent(subject.trim() || `Proctify — ${topic}`)}`
       + `&body=${encodeURIComponent(`${message.trim()}\n\n— ${name.trim()} (${email.trim()})`)}`;
   }
 
@@ -68,14 +78,14 @@ export default function Contact() {
           <h2>Send a message</h2>
           <p className="muted">Fields marked * are required. Submitting opens your mail app with the message ready to send. Nothing is stored on this website; the email you send is used only to reply.</p>
           <label>Your name *
-            <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => validate('name')}
+            <input ref={nameRef} required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => validate('name')}
               aria-invalid={!!errors.name}
               aria-describedby={errors.name ? 'contact-name-error' : undefined}
               autoComplete="name" />
           </label>
           <FieldError id="contact-name-error" message={errors.name} />
           <label>Your email *
-            <input required maxLength={254} type="email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => validate('email')}
+            <input ref={emailRef} required maxLength={254} type="email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => validate('email')}
               aria-invalid={!!errors.email}
               aria-describedby={errors.email ? 'contact-email-error' : undefined}
               autoComplete="email" />
@@ -92,14 +102,19 @@ export default function Contact() {
               <option>Something else</option>
             </select>
           </label>
+          <label>Email subject
+            <input maxLength={120} value={subject} onChange={(e) => setSubject(e.target.value)}
+              placeholder={`Proctify — ${topic}`} />
+            <span className="muted small">Leave blank to use the topic as the subject.</span>
+          </label>
           <label>Message *
-            <textarea required minLength={10} maxLength={4000} rows={5} value={message} onChange={(e) => setMessage(e.target.value)} onBlur={() => validate('message')}
+            <textarea ref={messageRef} required minLength={10} maxLength={4000} rows={5} value={message} onChange={(e) => setMessage(e.target.value)} onBlur={() => validate('message')}
               aria-invalid={!!errors.message}
               aria-describedby={errors.message ? 'contact-message-error' : undefined} />
           </label>
           <FieldError id="contact-message-error" message={errors.message} />
           <label className="consent-check">
-            <input type="checkbox" required checked={privacyAccepted}
+            <input ref={privacyRef} type="checkbox" required checked={privacyAccepted}
               onChange={(e) => setPrivacyAccepted(e.target.checked)}
               aria-invalid={!!errors.privacy}
               aria-describedby={errors.privacy ? 'contact-privacy-error' : undefined} />

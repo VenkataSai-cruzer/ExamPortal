@@ -181,8 +181,8 @@ async function install() {
   };
 
   const agentCandidates = [
-    path.join(__dirname, '..', '..', 'kiosk-agent', 'agent.js'),
-    path.join(process.cwd(), 'kiosk-agent', 'agent.js'),
+    path.join(__dirname, '..', '..', 'services', 'kiosk-agent', 'agent.js'),
+    path.join(process.cwd(), 'services', 'kiosk-agent', 'agent.js'),
     path.join(process.cwd(), 'agent.js'),
   ];
   const agentPath = agentCandidates.find((p) => fs.existsSync(p)) || agentCandidates[0];

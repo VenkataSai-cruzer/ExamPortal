@@ -18,10 +18,10 @@ const ROOT = path.join(__dirname, '..', '..');
 
 // Load backend/.env before reading PORT/CBT_DATA_DIR.
 try {
-  const dotenv = require(path.join(ROOT, 'backend', 'node_modules', 'dotenv'));
-  dotenv.config({ path: path.join(ROOT, 'backend', '.env'), override: false });
+  const dotenv = require(path.join(ROOT, 'services', 'backend', 'node_modules', 'dotenv'));
+  dotenv.config({ path: path.join(ROOT, 'services', 'backend', '.env'), override: false });
 } catch (e) {
-  try { require('dotenv').config({ path: path.join(ROOT, 'backend', '.env'), override: false }); } catch (e2) {}
+  try { require('dotenv').config({ path: path.join(ROOT, 'services', 'backend', '.env'), override: false }); } catch (e2) {}
 }
 
 const service = require('./cbt-server-service.js');
@@ -36,7 +36,7 @@ const doStop = process.argv.includes('--stop');
 const doRestart = process.argv.includes('--restart');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
-const DATA_DIR = process.env.CBT_DATA_DIR || path.join(ROOT, 'backend', 'data');
+const DATA_DIR = process.env.CBT_DATA_DIR || path.join(ROOT, 'services', 'backend', 'data');
 const DB_PATH = path.join(DATA_DIR, 'cbt.db');
 const APP_VERSION = (require(path.join(ROOT, 'package.json'))).version;
 
@@ -59,7 +59,7 @@ async function getServerInfo() {
 function dbInfo() {
   let mod;
   try {
-    mod = require(path.join(ROOT, 'backend', 'node_modules', 'better-sqlite3'));
+    mod = require(path.join(ROOT, 'services', 'backend', 'node_modules', 'better-sqlite3'));
   } catch (e) {
     return { ok: false, error: 'better-sqlite3 not found: ' + e.message };
   }

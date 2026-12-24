@@ -50,8 +50,10 @@ export function defaultResultsExamId(list: ExamListRow[]): string {
 
 export function defaultCertificatesExamId(list: ExamListRow[]): string {
   const sorted = sortExamsByRecency(list);
-  // Practice exams never get certificates, so they are last choice.
-  const pick = sorted.find((e) => e.flow_state === 'ended' && !e.is_practice && (e.submitted_attempt_count ?? 0) > 0)
+  // Latest ended exam with certificate-eligible (passed, marking
+  // complete) submissions first; practice exams are last choice.
+  const pick = sorted.find((e) => e.flow_state === 'ended' && !e.is_practice && (e.certificate_eligible_count ?? 0) > 0)
+    || sorted.find((e) => e.flow_state === 'ended' && !e.is_practice && (e.submitted_attempt_count ?? 0) > 0)
     || sorted.find((e) => e.flow_state === 'ended' && !e.is_practice)
     || sorted.find((e) => e.flow_state === 'ended') || sorted[0];
   return String(pick?.id ?? '');

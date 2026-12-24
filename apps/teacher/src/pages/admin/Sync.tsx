@@ -175,7 +175,7 @@ export default function Sync() {
   // below. Step 3 contains its own sub-steps (start kiosk → start
   // exam → end exam → send results), shown inside that card.
   const step = ['seating_published', 'kiosk_lobby', 'live', 'ended'].includes(state)
-    ? 3 : examReceived ? 2 : 1;
+    ? 3 : (examReceived || preview) ? 2 : 1;
   const steps = ['Receive exam', 'Check preview', 'Conduct exam'];
   const conductSubStep = state === 'ended' ? 3 : state === 'live' ? 2 : state === 'kiosk_lobby' ? 1 : 0;
   const readySystems = ready?.counts?.ready_systems;
@@ -270,9 +270,9 @@ export default function Sync() {
             </p>
             <div className="space-y-1 text-sm text-gray-600">
               <p><strong>One-time setup:</strong></p>
-              <p>1. In the Faculty Portal → <strong>Labs</strong>, choose <strong>Create pairing code</strong>.</p>
-              <p>2. Give the setup block to the lab admin to add on this teacher PC. Treat the pairing code like a password — do not post it, message it, or show it on screen.</p>
-              <p>3. Restart Proctify on this PC, then choose Refresh below. No SQL and no Supabase dashboard needed.</p>
+              <p>a. In the Faculty Portal → <strong>Labs</strong>, choose <strong>Create pairing code</strong>.</p>
+              <p>b. Give the setup block to the lab admin to add on this teacher PC. Treat the pairing code like a password — do not post it, message it, or show it on screen.</p>
+              <p>c. Restart Proctify on this PC, then choose Refresh below. No SQL and no Supabase dashboard needed.</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <label className="btn-primary cursor-pointer">Import exam file
@@ -284,6 +284,12 @@ export default function Sync() {
         )}
       </section>
 
+      {!(preview && ready) && (
+        <section className="card space-y-4 p-5" aria-labelledby="sync-step-2">
+          <h2 id="sync-step-2" className="section-title">2. Check preview</h2>
+          <p className="text-sm text-gray-600">Receive an exam in Step 1 first. Its class, students, questions, seating and systems will appear here to check before conducting it in Step 3.</p>
+        </section>
+      )}
       {preview && ready && (
         <section className="card space-y-4 p-5" aria-labelledby="sync-step-2">
           <h2 id="sync-step-2" className="section-title">2. Check preview</h2>
@@ -346,7 +352,7 @@ export default function Sync() {
               <span className={i === conductSubStep && state !== 'draft'
                 ? 'font-semibold text-indigo-700'
                 : i < conductSubStep || state === 'ended' && i < 3 ? 'text-emerald-700' : 'text-gray-400'}>
-                {i < conductSubStep ? '✓ ' : ''}{label}
+                {i < conductSubStep ? '✓ ' : ''}3.{i + 1} {label}
               </span>
               {i < 3 && <span aria-hidden="true" className="text-gray-300">→</span>}
             </li>

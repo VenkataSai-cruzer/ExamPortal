@@ -82,6 +82,9 @@ export interface Exam {
   shuffle_questions: boolean;
   shuffle_options: boolean;
   submitted_attempt_count?: number;
+  certificate_eligible_count?: number;
+  certificate_missing_count?: number;
+  certificate_pending_marking_count?: number;
   seating_locked?: boolean;
   seated_count?: number;
   instructions: string | null;

@@ -47,11 +47,10 @@ before(async () => {
   const er = await axios.post(`${BASE}/api/exams`, {
     title: 'Snapshot Exam', subject_id: subjectId, class_id: classId,
     scheduled_date: '2026-12-31', scheduled_time: '09:00', duration_minutes: 30,
-    num_questions: 2, question_ids: qIds,
+    num_questions: 2, question_ids: qIds, results_visibility: 'immediate',
   }, { headers: admin });
   examId = er.data.id;
   await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: admin });
-  await axios.post(`${BASE}/api/exams/${examId}/publish-results`, {}, { headers: admin });
 
   // Post-release edits: change text + key of question 1 through the API.
   await axios.put(`${BASE}/api/questions/${qIds[0]}`, {

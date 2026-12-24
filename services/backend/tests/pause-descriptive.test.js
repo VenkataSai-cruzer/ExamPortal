@@ -235,12 +235,12 @@ test('marking pending blocks publish/certificates; marking finalises score', asy
   assert.strictEqual(marked.data.percentage, 85.71);
   assert.strictEqual(marked.data.passed, true);
 
+  await axios.post(`${BASE}/api/exams/${examId}/end-exam`, {}, { headers: admin });
   const publish2 = await axios.post(`${BASE}/api/exams/${examId}/publish-results`, {}, { headers: admin });
   assert.match(publish2.data.message, /published/i);
 
-  const certsAfter = await axios.post(`${BASE}/api/certificates/generate`, { examId }, { headers: admin });
-  assert.strictEqual(certsAfter.data.generated.length, 1);
-  assert.strictEqual(certsAfter.data.pendingMarking, 0);
+  const certsAfter = await axios.get(`${BASE}/api/certificates`, { headers: admin, params: { examId } });
+  assert.strictEqual(certsAfter.data.certificates.length, 1);
 
   // Student review shows marked descriptive + feedback, never model answer.
   const review = (await axios.get(

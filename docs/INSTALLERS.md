@@ -11,10 +11,11 @@ Python or Docker by hand.
   **preserved on uninstall/reinstall**; data from the old
   "ExamPortal Server" install is copied over automatically.
 - Starts at login (tray icon), dashboard opens from tray/shortcut.
-- CCTV detection: detector sources/model setup are bundled; if the model
-  was not bundled at packaging time, the CCTV page guides the one-time
-  setup. Python is only needed for that optional detection setup until
-  an embeddable Python is bundled — exams never depend on it.
+- CCTV detection: verified model is downloaded and bundled at packaging
+  time. CCTV page has one-click Set up detection: it creates the
+  detector environment in writable app data (installing Python 3.12 via
+  winget on Windows if missing), installs OpenCV and verifies the model.
+  No terminal/Docker/manual Python steps; exams never depend on it.
 
 ## Proctify Student Kiosk (every lab PC)
 - Bundles the kiosk + background agent and its dependencies.
@@ -28,9 +29,9 @@ Python or Docker by hand.
 ## Building / releasing
 ```text
 # local (Windows or Linux), Node 22:
-cd frontend && npm ci && npm run build && npm run build:student && cd ..
-cd backend && npm ci --omit=dev && cd ..
-cd kiosk-agent && npm ci --omit=dev && cd ..
+cd apps/teacher && npm ci && npm run build && npm run build:student && cd ..
+cd services/backend && npm ci --omit=dev && cd ..
+cd services/kiosk-agent && npm ci --omit=dev && cd ..
 npm run installers:stage
 npm run installers:validate
 npm run dist:teacher
@@ -46,3 +47,11 @@ Unsigned installers work but Windows SmartScreen warns. For public
 distribution buy an Authenticode certificate and set `CSC_LINK` /
 `CSC_KEY_PASSWORD` GitHub secrets — the release workflow picks them up.
 Not required for college lab use.
+
+## Auto-update
+Teacher and Student Kiosk use separate electron-updater channels
+(`teacher` / `student`) from the same GitHub Release, so update metadata
+never collides. Release workflow publishes installers, channel YAML,
+blockmaps and SHA256SUMS. Kiosk checks only when no exam is active
+(fail-closed on unknown state) and installs from the hidden agent when
+idle; LAN-approved installer update remains an offline fallback.

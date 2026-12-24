@@ -84,7 +84,8 @@ export default function Guide() {
 
       <section className="card sync-card" aria-label="What needs internet">
         <h2>What needs internet — and what never does</h2>
-        <div className="table-wrap">
+        <p className="table-scroll-hint">Scroll sideways to see the Internet column →</p>
+        <div className="table-wrap" tabIndex={0} aria-label="Internet requirements table, scrollable">
           <table className="legal-table">
             <thead><tr><th>Step</th><th>Where</th><th>Internet?</th></tr></thead>
             <tbody>

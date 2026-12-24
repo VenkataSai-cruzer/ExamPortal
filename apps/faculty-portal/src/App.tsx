@@ -25,7 +25,7 @@ import { emptyData, normalizeCode, parseAliases, uid } from './lib/types';
 
 type Tab = 'overview' | 'classes' | 'subjects' | 'students' | 'questions' | 'exams' | 'publish' | 'labs' | 'results';
 // Demo mode is a local development aid only: production builds never
-// offer it (faculty must sign in with Gmail).
+// offer it (faculty must sign in with Google).
 const DEMO_ALLOWED = import.meta.env.DEV;
 type Mode = 'supabase' | 'demo';
 
@@ -114,7 +114,7 @@ export default function App() {
   useEffect(() => {
     if (!supabase) { setLoading(false); return; }
     const oauthError = new URLSearchParams(window.location.search).get('error_description') || new URLSearchParams(window.location.hash.slice(1)).get('error_description');
-    if (oauthError) setBanner(`Gmail sign-in failed: ${oauthError}`);
+    if (oauthError) setBanner(`Google sign-in failed: ${oauthError}`);
     supabase.auth.getSession().then(({ data: s, error }) => {
       if (error) { setBanner(error.message); setLoading(false); }
       else if (s.session?.user) void enterSupabaseUser(s.session.user);
@@ -229,8 +229,8 @@ export default function App() {
           <p className="alert warn">
             <strong>Demo mode:</strong> {supabaseConfigured
               ? 'you chose the local demo. Nothing is uploaded.'
-              : 'Supabase is not configured (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are empty), so Gmail login is off and data stays in this browser.'}
-            {' '}Sample data is included so you can explore; publishing needs a Gmail account with a paired lab.
+              : 'Supabase is not configured (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are empty), so Google sign-in is off and data stays in this browser.'}
+            {' '}Sample data is included so you can explore; publishing needs a Google account with a paired lab.
           </p>
         )}
         {banner && <p className="alert error">{banner} <button className="btn ghost small" onClick={() => setBanner('')}>Dismiss</button></p>}
@@ -324,7 +324,7 @@ function LoginScreen({ onDemo, onGmail, banner }: {
         {supabaseConfigured ? (
           <>
             <button className="btn google" onClick={onGmail}>
-              <GoogleMark /> Continue with Gmail
+              <GoogleMark /> Continue with Google
             </button>
             <p className="muted small">
               First login creates your faculty account automatically. You only ever
@@ -342,7 +342,7 @@ function LoginScreen({ onDemo, onGmail, banner }: {
             <p className="alert warn">
               <strong>Faculty login is not configured yet.</strong>{' '}
               {DEMO_ALLOWED
-                ? <>Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> for Gmail login, or use the local demo (development only).</>
+                ? <>Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> for Google sign-in, or use the local demo (development only).</>
                 : <>Please contact <a href="mailto:proctify.support@gmail.com">proctify.support@gmail.com</a>.</>}
             </p>
             {DEMO_ALLOWED && <button className="btn wide" onClick={onDemo}>Enter demo mode</button>}
@@ -350,7 +350,7 @@ function LoginScreen({ onDemo, onGmail, banner }: {
         )}
         <p className="muted small consent-note">
           By continuing, you agree to the <a href={`${WEBSITE_URL}/terms`}>Terms of Service</a> and
-          acknowledge the <a href={`${WEBSITE_URL}/privacy`}>Privacy Policy</a>. Your Gmail
+          acknowledge the <a href={`${WEBSITE_URL}/privacy`}>Privacy Policy</a>. Your Google account email
           address and profile are used only to create and secure your faculty account.
         </p>
         <PortalFooter />
@@ -379,7 +379,7 @@ function Overview({ ctx, syncNote, profile }: { ctx: Ctx; syncNote: string; prof
       <section className="card">
         <h2>Welcome{profile.full_name ? `, ${profile.full_name}` : ''}</h2>
         <p className="muted">
-          {profile.email} · {ctx.mode === 'demo' ? 'Demo (local only)' : 'Gmail account via Supabase'}
+          {profile.email} · {ctx.mode === 'demo' ? 'Demo (local only)' : 'Google account'}
           {syncNote ? ` · ${syncNote}` : ''}
         </p>
         <div className="stats">
@@ -1018,7 +1018,7 @@ function LabsSection({ ctx }: { ctx: Ctx }) {
 
   if (ctx.mode !== 'supabase') {
     return <section className="card"><h2>Labs</h2>
-      <p className="alert warn">Sign in with Gmail to create a lab pairing code. Demo mode cannot pair a real lab.</p></section>;
+      <p className="alert warn">Sign in with Google to create a lab pairing code. Demo mode cannot pair a real lab.</p></section>;
   }
 
   const create = async () => {
@@ -1190,7 +1190,7 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
     if (new Set(regs).size !== regs.length) problems.push('Duplicate registration numbers in this class.');
   }
   if (ctx.mode !== 'supabase') {
-    problems.push('Sign in with Gmail and pair a lab in Labs — publishing signs automatically with that lab’s key.');
+    problems.push('Sign in with Google and pair a lab in Labs — publishing signs automatically with that lab’s key.');
   } else if (labsError) {
     problems.push('Your labs could not be loaded — fix the error below, then reload.');
   } else if (!labsLoading && !selectedLab) {

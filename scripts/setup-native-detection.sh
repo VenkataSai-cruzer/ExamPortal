@@ -12,8 +12,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
-DET="$ROOT/services/detector"; [ -d "$DET" ] || DET="$ROOT/detector"
-VENV="$DET/.venv"
+DET="${CBT_DETECTOR_SOURCE:-$ROOT/services/detector}"; [ -d "$DET" ] || DET="$ROOT/detector"
+HOME_DIR="${CBT_DETECTOR_HOME:-$DET}"; mkdir -p "$HOME_DIR"
+VENV="$HOME_DIR/.venv"
 VENV_PY="$VENV/bin/python"
 
 usable_python() {
@@ -40,7 +41,7 @@ if [ -x "$VENV_PY" ] && ! usable_python "$VENV_PY"; then
   rm -rf "$VENV"
 fi
 if [ ! -x "$VENV_PY" ]; then
-  echo "Creating services/detector/.venv ..."
+  echo "Creating detector environment ..."
   if ! "$PY" -m venv "$VENV"; then
     echo "Could not create the venv. On Mint/Ubuntu install it once:" >&2
     echo "  sudo apt install python3-venv" >&2
@@ -49,7 +50,7 @@ if [ ! -x "$VENV_PY" ]; then
   fi
 fi
 
-echo "Installing OpenCV + numpy into services/detector/.venv (one-time, ~110 MB download) ..."
+echo "Installing OpenCV + numpy into detector environment (one-time, ~110 MB download) ..."
 "$VENV_PY" -m ensurepip --upgrade >/dev/null 2>&1 || true
 "$VENV_PY" -m pip install --disable-pip-version-check -r "$DET/requirements.txt"
 

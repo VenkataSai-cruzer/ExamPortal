@@ -542,6 +542,12 @@ router.get('/native/status', async (req, res) => {
     environment: nativeDetector.checkEnvironmentCached() } });
 });
 
+router.post('/native/setup', requireFacultyScope, (req, res) => {
+  const result = nativeDetector.startSetup();
+  if (!result.ok) return res.status(400).json({ error: result.error, native: nativeDetector.status() });
+  logActivity('admin', 'CCTV_NATIVE_SETUP_STARTED', '', req.ip);
+  res.json({ message: 'Setting up detection on this PC. This page updates itself.', native: nativeDetector.status() });
+});
 router.post('/native/start', requireFacultyScope, async (req, res) => {
   const port = process.env.PORT || 3000;
   // Match the server's actual scheme: with LAN TLS enabled the plain

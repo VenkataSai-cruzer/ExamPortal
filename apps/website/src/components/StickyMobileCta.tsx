@@ -9,7 +9,7 @@ export default function StickyMobileCta() {
   return (
     <nav className="sticky-mobile-cta" aria-label="Quick actions">
       <a className="btn" href={FACULTY_PORTAL_URL}>Faculty Login</a>
-      <Link className="btn secondary" to="/downloads">Lab downloads</Link>
+      <Link className="btn secondary" to="/downloads">Downloads</Link>
     </nav>
   );
 }

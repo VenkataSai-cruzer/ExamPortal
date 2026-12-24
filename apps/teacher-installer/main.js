@@ -459,7 +459,11 @@ function buildEnvForBackend() {
     // dotenv in the backend will also load the userData .env if CBT_ENV_FILE is set
     CBT_ENV_FILE:      envFilePath(),
     CBT_DETECTOR_SCRIPT: path.join(RESOURCES_PATH, 'detector', 'proctify_detector.py'),
-    PROCTIFY_DETECTOR_MODEL: path.join(RESOURCES_PATH, 'detector', 'models', 'yolox_tiny.onnx'),
+    CBT_DETECTOR_HOME: path.join(dataDir(), 'detector-runtime'),
+    CBT_DETECTOR_SETUP_SCRIPT: path.join(RESOURCES_PATH, 'scripts', process.platform === 'win32' ? 'setup-native-detection.ps1' : 'setup-native-detection.sh'),
+    PROCTIFY_DETECTOR_MODEL: fs.existsSync(path.join(RESOURCES_PATH, 'detector', 'models', 'yolox_tiny.onnx'))
+      ? path.join(RESOURCES_PATH, 'detector', 'models', 'yolox_tiny.onnx')
+      : path.join(dataDir(), 'detector-runtime', 'models', 'yolox_tiny.onnx'),
     CBT_PYTHON: process.env.CBT_PYTHON || '',
     // Tell dotenv where to find the env file (some versions honour --dotenv-path)
     DOTENV_CONFIG_PATH: envFilePath(),
@@ -664,7 +668,8 @@ function pollHealth() {
 // Auto-updater
 // ---------------------------------------------------------------------------
 function setupAutoUpdater() {
-  if (!autoUpdater) return;
+  if (!autoUpdater || !app.isPackaged) return;
+  autoUpdater.channel = 'teacher';
 
   autoUpdater.autoDownload         = true;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -701,7 +706,7 @@ function checkForUpdates(manual = false) {
     }
     return;
   }
-  autoUpdater.checkForUpdatesAndNotify().catch((err) => {
+  autoUpdater.checkForUpdates().catch((err) => {
     if (manual) {
       dialog.showErrorBox('Update Check Failed', err.message);
     }

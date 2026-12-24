@@ -108,7 +108,8 @@
       {
         "provider": "github",
         "owner": "VenkataSai-cruzer",
-        "repo": "ExamPortal"
+        "repo": "ExamPortal",
+        "channel": "teacher"
       }
     ],
     "artifactName": "Proctify-Teacher-${version}-${os}-${arch}.${ext}",

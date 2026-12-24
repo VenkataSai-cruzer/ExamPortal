@@ -39,6 +39,7 @@ interface NativeStatus {
   health?: { cameras: NativeCameraHealth[]; framesFlowing: boolean;
     personCount: number; lastFrameAt: string | null;
     lastDetectionAt: string | null; lastHeartbeatAt: string | null };
+  setup?: { running: boolean; ok: boolean | null; error?: string | null; logs: string[] };
   environment?: { ready: boolean; checking?: boolean; python: string | null; opencv: string | null;
     model_exists: boolean; error?: string };
 }
@@ -196,7 +197,7 @@ export default function CCTV() {
     }
   };
 
-  const nativeAction = async (action: 'start' | 'stop') => {
+  const nativeAction = async (action: 'start' | 'stop' | 'setup') => {
     setBusy(`native-${action}`);
     try {
       const res = await api.post(`/cctv/native/${action}`);
@@ -262,9 +263,9 @@ export default function CCTV() {
   const startBlocker = native?.environment?.checking && !envReady
     ? 'Checking Python/detector on this PC… this page updates itself in a few seconds.'
     : !native?.environment
-    ? 'Could not check Python/detector on this PC. Refresh the page; if it persists, run the one-time setup below, then press Start.'
+    ? 'Could not check Python/detector on this PC. Refresh the page; if it persists, press Set up detection, then Start.'
     : !envReady
-    ? (native?.environment?.error || 'Python/detector is not set up on this PC yet — run the one-time setup below, then press Start.')
+    ? (native?.environment?.error || 'Python/detector is not set up on this PC yet — press Set up detection, then Start.')
     : !hasSavedCamera
       ? 'Save Camera 1 (or Camera 2) below first, then press Start detection.'
       : '';
@@ -346,7 +347,7 @@ export default function CCTV() {
               Person / phone / movement detection runs on this PC
               (Python + OpenCV + YOLOX-Tiny). Save Camera 1/2, then Start.
               {native?.environment && !native.environment.ready && !native.running
-                ? ` Setup needed: ${native.environment.error || 'run the one-time setup below.'}`
+                ? ` Setup needed: ${native.environment.error || 'press Set up detection.'}`
                 : ''}
               {native?.running && native.pid ? ` PID ${native.pid}.` : ''}
             </p>
@@ -378,6 +379,12 @@ export default function CCTV() {
                 <option value={10}>10 fps (heavy CPU)</option>
               </select>
             </label>
+            {!envReady && !native?.running && (
+              <button className="btn-primary" disabled={busy === 'native-setup' || native?.setup?.running}
+                onClick={() => nativeAction('setup')}>
+                {native?.setup?.running ? 'Setting up detection…' : 'Set up detection (one click)'}
+              </button>
+            )}
             {native?.running ? (
               <button className="btn-secondary" disabled={busy === 'native-stop'}
                 onClick={() => nativeAction('stop')}>
@@ -419,14 +426,19 @@ export default function CCTV() {
           </ul>
         )}
         <p className="text-xs mt-2 opacity-80">
-          One-time setup on this PC: install Python 3.12 (tick “Add python.exe to
-          PATH”), then in PowerShell from the repo folder run{' '}
-          <code>powershell -ExecutionPolicy Bypass -File .\scripts\setup-native-detection.ps1</code>{' '}
-          once (creates services\detector\.venv, installs OpenCV, downloads + verifies the
-          ~20 MB model). The Teacher installer will bundle this later — faculty
-          will not run scripts. Accuracy honesty: small CPU model; phones at
-          distance/under desks can be missed. Teacher review only.
+          Setup is automatic: press Set up detection once. It installs the
+          detector environment and verified model on this PC; no terminal,
+          Docker or manual Python steps. Accuracy honesty: small CPU model;
+          phones at distance/under desks can be missed. Teacher review only.
         </p>
+        {native?.setup && (native.setup.running || native.setup.logs.length > 0) && (
+          <details className="mt-2" open={native.setup.running || native.setup.ok === false}>
+            <summary className="cursor-pointer text-xs font-medium">
+              {native.setup.running ? 'Setting up detection…' : native.setup.ok ? 'Detection setup complete' : 'Detection setup failed — see log'}
+            </summary>
+            <pre className="mt-1 bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto text-xs whitespace-pre-wrap break-all">{native.setup.logs.join('\n')}</pre>
+          </details>
+        )}
         {native?.logs && native.logs.length > 0 && (
           <details className="mt-2" open={!native.running}>
             <summary className="cursor-pointer text-xs font-medium">

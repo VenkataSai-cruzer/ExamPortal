@@ -54,7 +54,8 @@ function CanonicalPath() {
 function ScrollManager() {
   const { pathname, hash } = useLocation();
   useEffect(() => {
-    if (!hash) { window.scrollTo({ top: 0 }); return; }
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+    if (!hash) { window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior }); requestAnimationFrame(() => window.scrollTo(0, 0)); return; }
     let id = hash.slice(1);
     try { id = decodeURIComponent(id); } catch { /* keep raw id */ }
     const scroll = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });

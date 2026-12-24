@@ -11,6 +11,7 @@ export default function Contact() {
   const [email, setEmail] = useState('');
   const [topic, setTopic] = useState('Using Proctify in our college');
   const [message, setMessage] = useState('');
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   function onSubmit(e: FormEvent) {
@@ -19,6 +20,7 @@ export default function Contact() {
     if (name.trim().length < 2) errs.name = 'Please enter your name.';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errs.email = 'Please enter a valid email address.';
     if (message.trim().length < 10) errs.message = 'Please write at least 10 characters.';
+    if (!privacyAccepted) errs.privacy = 'Please confirm you understand how your message will be used.';
     setErrors(errs);
     if (Object.keys(errs).length) return;
     window.location.href = `mailto:${SUPPORT_EMAIL}`
@@ -62,24 +64,23 @@ export default function Contact() {
 
         <form className="card" onSubmit={onSubmit} noValidate>
           <h2>Send a message</h2>
-          <p className="muted">Submitting opens your mail app with the message
-            ready to send. Nothing is stored on this website.</p>
-          <label>Your name
-            <input value={name} onChange={(e) => setName(e.target.value)}
+          <p className="muted">Fields marked * are required. Submitting opens your mail app with the message ready to send. Nothing is stored on this website; the email you send is used only to reply.</p>
+          <label>Your name *
+            <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)}
               aria-invalid={!!errors.name}
               aria-describedby={errors.name ? 'contact-name-error' : undefined}
               autoComplete="name" />
           </label>
           <FieldError id="contact-name-error" message={errors.name} />
-          <label>Your email
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+          <label>Your email *
+            <input required maxLength={254} type="email" value={email} onChange={(e) => setEmail(e.target.value)}
               aria-invalid={!!errors.email}
               aria-describedby={errors.email ? 'contact-email-error' : undefined}
               autoComplete="email" />
           </label>
           <FieldError id="contact-email-error" message={errors.email} />
-          <label>Topic
-            <select value={topic} onChange={(e) => setTopic(e.target.value)}>
+          <label>Topic *
+            <select required value={topic} onChange={(e) => setTopic(e.target.value)}>
               <option>Using Proctify in our college</option>
               <option>Lab setup help</option>
               <option>Faculty Portal access</option>
@@ -89,12 +90,20 @@ export default function Contact() {
               <option>Something else</option>
             </select>
           </label>
-          <label>Message
-            <textarea rows={5} value={message} onChange={(e) => setMessage(e.target.value)}
+          <label>Message *
+            <textarea required minLength={10} maxLength={4000} rows={5} value={message} onChange={(e) => setMessage(e.target.value)}
               aria-invalid={!!errors.message}
               aria-describedby={errors.message ? 'contact-message-error' : undefined} />
           </label>
           <FieldError id="contact-message-error" message={errors.message} />
+          <label className="consent-check">
+            <input type="checkbox" required checked={privacyAccepted}
+              onChange={(e) => setPrivacyAccepted(e.target.checked)}
+              aria-invalid={!!errors.privacy}
+              aria-describedby={errors.privacy ? 'contact-privacy-error' : undefined} />
+            <span>I understand my name, email and message will be sent by email and used only to reply, as described in the <Link to="/privacy">Privacy Policy</Link>. *</span>
+          </label>
+          <FieldError id="contact-privacy-error" message={errors.privacy} />
           <button className="btn" type="submit">Send message</button>
         </form>
       </div>

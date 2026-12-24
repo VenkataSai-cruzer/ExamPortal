@@ -67,17 +67,17 @@ export default function Downloads() {
 
   useEffect(() => { load(); }, [load]);
 
-  if (state === 'loading') return <SkeletonRows rows={3} label="Checking for the latest Proctify release…" />;
+  if (state === 'loading') return <div aria-busy="true"><SkeletonRows rows={3} label="Checking installer availability…" /></div>;
 
   if (state === 'none') {
     return (
       <div className="download-empty">
-        <p><strong>Installers release pending.</strong></p>
+        <p><strong>First installer release pending.</strong></p>
         <p className="muted">The Proctify Teacher and Student Kiosk installers will
           appear here automatically as soon as the first release is published.
-          Faculty can already prepare exams in the Faculty Portal. Want Proctify in
-          your lab sooner? Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> for
-          early access.</p>
+          Faculty can already prepare exams in the Faculty Portal. There is no
+          installer to download yet; email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> to ask about
+          first-release availability — no fee or invitation is required.</p>
         <button type="button" className="btn secondary" onClick={load}>Check again</button>
       </div>
     );
@@ -111,10 +111,10 @@ export default function Downloads() {
         </span>
       </p>
       {installers.length === 0
-        ? <p className="muted"><strong>Installers release pending</strong> for this
+        ? <p className="muted"><strong>Installer files are not attached yet</strong> for this
             version — Teacher and Student Kiosk downloads will appear here as soon
             as they are published. Email{' '}
-            <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> for early access.</p>
+            <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> to ask about first-release availability.</p>
         : (
           <ul className="download-list">
             {installers.map((a) => (

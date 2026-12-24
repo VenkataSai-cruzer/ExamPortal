@@ -41,7 +41,7 @@ export default function Support() {
         <h2 className="section-title">Common problems, quick fixes</h2>
         <div className="grid2">
           {TROUBLE.map(([title, body]) => (
-            <article className="card" key={title}><h3>{title}</h3><p className="muted">{body}</p></article>
+            <details className="card trouble-item" key={title}><summary>{title}</summary><p className="muted">{body}</p></details>
           ))}
         </div>
       </section>

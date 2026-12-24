@@ -46,7 +46,7 @@ export default function Landing() {
             </p>
             <div className="hero-actions">
               <FacultyLoginButton className="btn btn-hero" />
-              <Link className="btn btn-ghost-light" to="/downloads">Download for your lab</Link>
+              <Link className="btn btn-ghost-light" to="/downloads">Check lab downloads</Link>
             </div>
             <ul className="hero-points">
               <li>Free for colleges</li>
@@ -123,10 +123,10 @@ export default function Landing() {
       <section className="container wide section" id="download" aria-label="Downloads">
         <div className="card download-card">
           <p className="eyebrow">Downloads</p>
-          <h2>Install Proctify in your lab</h2>
+          <h2>Lab installers</h2>
           <p className="muted">
             Proctify Teacher on the teacher PC, Student Kiosk on every lab PC —
-            a one-time setup, then automatic updates. Faculty preparation needs
+            installer availability is shown below; after the first release, setup is one-time with automatic updates. Faculty preparation needs
             no installation at all: it happens in the Faculty Portal.
           </p>
           <Downloads />
@@ -181,7 +181,7 @@ export default function Landing() {
             Built at MVGR College of Engineering (Autonomous), Department of
             Computer Science &amp; Engineering — B.Tech Batch 16A, 2023–2027 —
             to run real lab examinations end to end, and designed so other
-            colleges can adopt it freely.
+            colleges can adopt it for educational use.
           </p>
           <p><strong>Team:</strong> G. Sai Srujana · Abdul Hai · B. Sushma Sri ·
             Ch. Venkata Sai Durga Prasad</p>

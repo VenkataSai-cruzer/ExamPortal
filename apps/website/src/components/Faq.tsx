@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { SUPPORT_EMAIL } from '../lib/site';
 
@@ -19,23 +20,46 @@ export const FAQS: Array<[string, string]> = [
   ['What do we need to install in the lab?',
     'Two installers, once: Proctify Teacher on the teacher PC and Student Kiosk on each lab PC. Faculty never install databases, containers or detection components by hand. After the one-time lab layout setup, exam day is: pull the package, check readiness, start kiosks, start the exam.'],
   ['Does Proctify cost anything?',
-    'Proctify is free for colleges. Downloads and updates are provided free for educational use. If your college needs help with a first lab rollout, contact support.'],
+    'There is no licence fee for colleges for educational use. The first public installer release is still pending; no invitation is required. Contact support to ask about first-release availability or a first lab rollout.'],
 ];
 
 export default function Faq({ limit }: { limit?: number }) {
-  const items = limit ? FAQS.slice(0, limit) : FAQS;
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const base = limit ? FAQS.slice(0, limit) : FAQS;
+  const items = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? base.filter(([question, answer]) => `${question} ${answer}`.toLowerCase().includes(q)) : base;
+  }, [base, query]);
+  const setAll = (value: boolean) => setOpen(Object.fromEntries(items.map(([q]) => [q, value])));
   return (
-    <div className="faq-list">
+    <div>
+      {!limit && (
+        <div className="faq-tools">
+          <label className="faq-search">Search FAQs
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search seating, offline, results…" />
+          </label>
+          <div className="faq-actions">
+            <button type="button" className="btn secondary" onClick={() => setAll(true)}>Expand all</button>
+            <button type="button" className="btn secondary" onClick={() => setAll(false)}>Collapse all</button>
+          </div>
+        </div>
+      )}
+      <div className="faq-list">
       {items.map(([q, a]) => (
-        <details className="faq-item" key={q}>
+        <details className="faq-item" key={q} open={Boolean(open[q])}
+          onToggle={(e) => setOpen((prev) => ({ ...prev, [q]: e.currentTarget.open }))}>
           <summary>{q}</summary>
           <p className="muted">{a}</p>
         </details>
       ))}
+      {items.length === 0 && <p className="card muted" role="status">No FAQ matches “{query}”. Try another word or contact support.</p>}
       {limit ? (
         <p className="muted">More questions? <Link to="/support">Read the full FAQ</Link> or
           email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
       ) : null}
+      </div>
     </div>
   );
 }

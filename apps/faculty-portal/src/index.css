@@ -139,3 +139,11 @@ details summary { cursor: pointer; font-weight: 600; margin-top: 8px; }
   .row.between { flex-wrap: wrap; gap: 8px; }
   a, code { overflow-wrap: anywhere; }
 }
+
+.eyebrow { text-transform: uppercase; letter-spacing: .12em; font-size: 12px; font-weight: 800; color: var(--blue); margin: 14px 0 4px; }
+.consent-note { margin-top: 18px; line-height: 1.55; }
+.portal-footer { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+.portal-footer nav { display: flex; gap: 14px; flex-wrap: wrap; }
+.portal-footer a { color: var(--blue); font-weight: 600; text-decoration: none; }
+.portal-footer a:hover { text-decoration: underline; }
+.login-card .portal-footer { flex-direction: column; }

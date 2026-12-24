@@ -47,7 +47,7 @@ before(async () => {
     const devices = (await axios.get(`${BASE}/api/admin/kiosks/devices`, { headers: admin })).data.devices;
     const dev = devices.find((d) => d.device_id === deviceId);
     await axios.patch(`${BASE}/api/admin/kiosks/devices/${dev.id}`,
-      { approved: true, is_active: true }, { headers: admin });
+      { approved: true, is_active: true, system_number: `PC-00${n}`, lab_row: 1, lab_seat: n }, { headers: admin });
     await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${reg.data.device_token}` } });
   }
   const exam = await axios.post(`${BASE}/api/exams`, {

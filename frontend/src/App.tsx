@@ -40,14 +40,14 @@ import ResultReview from './pages/student/ResultReview';
 // Titles are derived from the path so the student bundle never ships
 // admin section names.
 function titleForPath(pathname: string): string {
-  if (pathname === '/') return 'ExamPortal';
-  if (pathname.startsWith('/student/exam')) return 'Exam in Progress · ExamPortal';
-  if (pathname === '/student/login') return 'Student Sign In · ExamPortal';
-  if (pathname === '/student/dashboard') return 'My Exams · ExamPortal';
-  if (pathname === '/admin/login') return 'Faculty Sign In · ExamPortal';
+  if (pathname === '/') return 'Proctify';
+  if (pathname.startsWith('/student/exam')) return 'Exam in Progress · Proctify';
+  if (pathname === '/student/login') return 'Student Sign In · Proctify';
+  if (pathname === '/student/dashboard') return 'My Exams · Proctify';
+  if (pathname === '/admin/login') return 'Faculty Sign In · Proctify';
   const segment = pathname.split('/').filter(Boolean).pop() || '';
   const label = segment.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-  return label ? `${label} · ExamPortal` : 'ExamPortal';
+  return label ? `${label} · Proctify` : 'Proctify';
 }
 
 function DocumentTitle() {

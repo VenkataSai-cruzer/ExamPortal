@@ -19,7 +19,7 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error) {
     // Keep a trace for support without exposing internals to students.
-    console.error('ExamPortal UI error:', error.message);
+    console.error('Proctify UI error:', error.message);
   }
 
   render() {

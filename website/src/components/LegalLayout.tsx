@@ -25,8 +25,7 @@ export function SiteFooter() {
         ))}
       </nav>
       <p>Proctify — Secure Adaptive Digital Assessment. Offline LAN exams for college labs.
-        Free for colleges; source on{' '}
-        <a href="https://github.com/VenkataSai-cruzer/ExamPortal" target="_blank" rel="noreferrer">GitHub</a>.</p>
+        Free for colleges. Support: proctify.support@gmail.com.</p>
       <p>Legal documents version {LEGAL_VERSION} · Last updated: {LEGAL_UPDATED}</p>
     </footer>
   );

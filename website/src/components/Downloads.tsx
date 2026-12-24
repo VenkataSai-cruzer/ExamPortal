@@ -45,8 +45,7 @@ export default function Downloads() {
       <div>
         <p><strong>First release coming soon.</strong></p>
         <p className="muted">Installers will appear here automatically as soon as the
-          first version is published on GitHub Releases. Meanwhile the source is at{' '}
-          <a href={`https://github.com/${REPO}`} target="_blank" rel="noreferrer">github.com/{REPO}</a>.</p>
+          first version is published. Contact support for early access.</p>
       </div>
     );
   }
@@ -56,9 +55,9 @@ export default function Downloads() {
     <div>
       <p><strong>Latest: {release.name || release.tag_name}</strong>{' '}
         <span className="muted">({new Date(release.published_at).toLocaleDateString()})</span>{' '}
-        · <a href={release.html_url} target="_blank" rel="noreferrer">Release notes</a></p>
+       </p>
       {installers.length === 0
-        ? <p className="muted">No installer files in this release yet — see release notes.</p>
+        ? <p className="muted">No installer files in this release yet.</p>
         : (
           <ul className="download-list">
             {installers.map((a) => (
@@ -71,7 +70,7 @@ export default function Downloads() {
           </ul>
         )}
       <p className="muted">Already installed? You don't need to come back here — the
-        LAN apps check GitHub Releases and update themselves automatically.</p>
+        LAN apps check for updates and update themselves automatically.</p>
     </div>
   );
 }

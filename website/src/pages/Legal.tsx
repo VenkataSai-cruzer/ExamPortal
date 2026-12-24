@@ -40,8 +40,7 @@ export function Privacy() {
       <h2>Service providers</h2>
       <ul>
         <li><strong>Cloudflare</strong> — website hosting and content delivery.</li>
-        <li><strong>GitHub</strong> — source code, release downloads and
-          auto-update delivery for the LAN software.</li>
+        <li><strong>Release hosting</strong> — installer downloads and auto-update delivery for the LAN software.</li>
       </ul>
 
       <h2>Your rights</h2>
@@ -167,7 +166,7 @@ export function Licence() {
         the LAN software for evaluation by your college is permitted;
         redistribution terms will follow the licence once chosen.</p>
       <p>[OWNER ACTION: add the chosen licence (e.g. MIT) as a LICENSE file in
-        the GitHub repository and update this page with its full text or a link.]</p>
+        the software package and update this page with its full text.]</p>
 
       <h2>Third-party software</h2>
       <p>Proctify builds on open-source components, each under its own licence,

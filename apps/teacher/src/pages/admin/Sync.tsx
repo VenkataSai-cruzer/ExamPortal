@@ -177,13 +177,13 @@ export default function Sync() {
         {supaError && <p role="alert">{supaError}</p>}
         {supa && !supa.configured && (
           <div>
-            <p><strong>Not configured on this lab server.</strong> Add to <code>services/backend/.env</code>, then restart Proctify:</p>
-            <pre style={{ overflowX: 'auto', fontSize: 12 }}>{`CBT_SUPABASE_URL=https://<project-ref>.supabase.co
-CBT_LAB_PAIRING_TOKEN=<lab pairing token>
-CBT_SUPABASE_ANON_KEY=<anon public key>
-CBT_LAB_NAME=Lab 1
-CBT_SYNC_PACKAGE_KEY=<64 hex chars — same key faculty enter when publishing>`}</pre>
-            <p className="page-subtitle">Pairing token is preferred (one faculty, revocable). Service key fallback: <code>CBT_SUPABASE_SERVICE_KEY</code> + <code>CBT_SUPABASE_FACULTY_ID</code> instead of pairing token + anon key. Never share these keys in chat or screenshots. See docs/FACULTY-PORTAL.md.</p>
+            <p><strong>One-time lab setup (2 minutes):</strong></p>
+            <ol style={{ lineHeight: 1.8, paddingLeft: 20 }}>
+              <li>Faculty opens the Faculty Portal → <strong>Labs</strong> → <strong>Create pairing code</strong> (shown once).</li>
+              <li>Copy the setup block shown there and paste it into <code>services/backend/.env</code> on this lab server. Replace the package-key line with the same key faculty enter when publishing.</li>
+              <li>Restart Proctify on this server, then click <strong>Refresh</strong> below. Pull package when published.</li>
+            </ol>
+            <p className="page-subtitle">No SQL and no Supabase dashboard needed. Never share the pairing code or keys in chat or screenshots. Lost code? Faculty revokes it in Labs and creates a new one.</p>
           </div>
         )}
         {supa?.configured && (

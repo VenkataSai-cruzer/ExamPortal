@@ -381,7 +381,7 @@ router.get('/setup', async (req, res) => {
   }
   const frigate = await frigateStatus();
   const native = { ...nativeDetector.status(),
-    environment: await nativeDetector.checkEnvironment() };
+    environment: nativeDetector.checkEnvironmentCached() };
   // Honest states: a spawned process with no frames is NOT detection
   // ON (wrong/changed camera IP is the common home failure), and a
   // crash must say so instead of falling back to a Frigate message.
@@ -538,7 +538,7 @@ function nativeCameraList() {
 
 router.get('/native/status', async (req, res) => {
   res.json({ native: { ...nativeDetector.status(),
-    environment: await nativeDetector.checkEnvironment() } });
+    environment: nativeDetector.checkEnvironmentCached() } });
 });
 
 router.post('/native/start', requireFacultyScope, async (req, res) => {

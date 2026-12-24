@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
 import { Exam } from '../../types';
@@ -6,6 +6,8 @@ import { useToast } from '../../context/ToastContext';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import Modal from '../../components/Modal';
 import { useAdminAuth } from '../../context/AdminAuthContext';
+import { formatDbDateTime } from '../../utils/dateTime';
+import { defaultResultsExamId, examStageLabel, sortExamsByRecency, ExamListRow } from '../../utils/examSelection';
 
 interface ResultRow {
   id: number; student_id: number; admission_number: string; surname: string; first_name: string;
@@ -23,25 +25,7 @@ interface ItemRow {
   opt_a: number; opt_b: number; opt_c: number; opt_d: number;
 }
 
-type ExamRow = Exam & { created_at?: string; updated_at?: string };
-
-// Most recent first. The API list is ordered by scheduled date, which
-// can put a future draft ahead of the exam that just finished.
-function byRecency(a: ExamRow, b: ExamRow) {
-  const stamp = (e: ExamRow) =>
-    Date.parse((e.updated_at || e.created_at || '').replace(' ', 'T')) || 0;
-  return stamp(b) - stamp(a) || b.id - a.id;
-}
-function defaultExamId(list: ExamRow[]) {
-  const sorted = [...list].sort(byRecency);
-  // Results belong to a finished exam: prefer the most recently ended
-  // one, and only fall back to the newest exam overall if none ended.
-  return String((sorted.find((e) => e.flow_state === 'ended') || sorted[0])?.id ?? '');
-}
-const stageLabel = (e: ExamRow) => ({
-  draft: 'Draft', seating_published: 'Seating published', kiosk_lobby: 'Kiosk lobby',
-  live: 'Live', ended: 'Ended',
-} as Record<string, string>)[e.flow_state || 'draft'] || 'Draft';
+type ExamRow = ExamListRow;
 
 export default function Results() {
   const { showToast } = useToast();
@@ -52,7 +36,7 @@ export default function Results() {
   const [results, setResults] = useState<ResultRow[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [absentees, setAbsentees] = useState<{ admission_number: string; surname: string; first_name: string }[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<ResultRow | null>(null);
   const [reviewAttemptId, setReviewAttemptId] = useState<number | null>(null);
   const [reviewData, setReviewData] = useState<any>(null);
@@ -69,39 +53,43 @@ export default function Results() {
   const [reviewError, setReviewError] = useState('');
   const [markInputs, setMarkInputs] = useState<Record<number, { marks: string; feedback: string }>>({});
   const [markingBusy, setMarkingBusy] = useState(false);
+  const resultsSeq = useRef(0);
   const { admin } = useAdminAuth();
   const isAdmin = admin?.role === 'admin';
 
   useEffect(() => {
     api.get('/exams').then((res) => {
-      const list: ExamRow[] = [...(res.data.exams || [])].sort(byRecency);
+      const list: ExamRow[] = sortExamsByRecency(res.data.exams || []);
       setExams(list);
       // Keep a valid deep-link (?examId=); otherwise open the most
-      // recent ended exam instead of whatever the API listed first.
-      if (!list.some((e) => String(e.id) === examId)) setExamId(defaultExamId(list));
-    }).catch((err) => setLoadError(apiErrorMessage(err)))
+      // recently conducted ended exam (shared default with Certificates).
+      if (!list.some((e) => String(e.id) === examId)) setExamId(defaultResultsExamId(list));
+      if (list.length === 0) setLoading(false);
+    }).catch((err) => { setLoadError(apiErrorMessage(err)); setLoading(false); })
       .finally(() => setExamsLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadResults = () => {
     if (!examId) return;
+    const seq = ++resultsSeq.current;
     setLoading(true);
     api.get(`/results/exam/${examId}`).then((res) => {
+      if (seq !== resultsSeq.current) return; // stale exam switch
       setResults(res.data.results); setStats(res.data.stats); setAbsentees(res.data.absentees);
       setLoadError('');
-    }).catch((err) => setLoadError(apiErrorMessage(err)))
-      .finally(() => setLoading(false));
+    }).catch((err) => { if (seq === resultsSeq.current) setLoadError(apiErrorMessage(err)); })
+      .finally(() => { if (seq === resultsSeq.current) setLoading(false); });
   };
 
   useEffect(() => {
-    if (!examId) return;
-    setSearchParams({ examId });
+    if (!examId || examsLoading || !exams.some((e) => String(e.id) === examId)) return;
+    setSearchParams({ examId }, { replace: true });
     // Never show the previous exam's figures while the next one loads.
     setResults([]); setStats(null); setAbsentees([]); setAnalysis([]);
     loadResults();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [examId]);
+  }, [examId, examsLoading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!reviewAttemptId) { setReviewData(null); setReviewError(''); return; }
@@ -213,7 +201,7 @@ export default function Results() {
         <div className="flex flex-wrap items-center gap-2">
           <select className="input w-56" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>
             {exams.length === 0 && <option value="">{examsLoading ? 'Loading exams…' : 'No exams yet'}</option>}
-            {exams.map((e) => <option key={e.id} value={e.id}>{e.title} — {stageLabel(e)}</option>)}
+            {exams.map((e) => <option key={e.id} value={e.id}>{e.title} — {examStageLabel(e)}</option>)}
           </select>
           <button className="btn-secondary btn-sm" onClick={() => exportFile('excel')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export Excel</button>
           <button className="btn-secondary btn-sm" onClick={() => exportFile('pdf')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export PDF</button>
@@ -346,7 +334,7 @@ export default function Results() {
                   <td>{r.marking_status === 'pending'
                     ? <span className="badge badge-warning">Marking pending</span>
                     : <span className={`badge ${r.passed ? 'badge-success' : 'badge-danger'}`}>{r.passed ? 'Pass' : 'Fail'}</span>}</td>
-                  <td className="text-xs text-gray-400">{r.submitted_at}</td>
+                  <td className="text-xs text-gray-400 whitespace-nowrap">{formatDbDateTime(r.submitted_at)}</td>
                   <td className="text-right">
                     <div className="flex justify-end gap-1">
                       <button className={`btn-ghost btn-sm ${r.marking_status === 'pending' ? 'font-semibold text-amber-700' : ''}`} onClick={() => setReviewAttemptId(r.id)}>
@@ -430,7 +418,7 @@ export default function Results() {
               </div></div>
               <div><div className="text-xs text-gray-400">Status</div><div className="font-medium capitalize">{reviewData.attempt.status}</div></div>
             </div>
-            <div className="text-xs text-gray-400">Started: {reviewData.attempt.started_at} · Submitted: {reviewData.attempt.submitted_at}</div>
+            <div className="text-xs text-gray-400">Started: {formatDbDateTime(reviewData.attempt.started_at)} · Submitted: {formatDbDateTime(reviewData.attempt.submitted_at)}</div>
             <div className="space-y-3">
               {reviewData.questions.map((q: any, idx: number) => (
                 <div key={q.question_id} className="border border-gray-200 rounded-xl p-4">

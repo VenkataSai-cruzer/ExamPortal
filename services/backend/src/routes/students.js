@@ -37,23 +37,57 @@ function studentRow(s) {
   };
 }
 
-// List students (optional filter by class, search)
+// List students (optional filter by class, search).
+// classId=none selects students with no section (otherwise they are
+// unreachable from the section filter). Pagination is opt-in via
+// page/pageSize so existing callers still receive the full list; the
+// Students page passes them and uses total/activeCount for its header
+// instead of downloading every student to count/slice in the browser.
 router.get('/', (req, res) => {
   const { classId, search } = req.query;
-  let query = `SELECT s.*, c.name as class_name FROM students s LEFT JOIN classes c ON c.id = s.class_id WHERE 1=1`;
+  let where = 'WHERE 1=1';
   const params = [];
-  if (classId) {
-    query += ' AND s.class_id = ?';
-    params.push(classId);
+  if (classId === 'none') {
+    where += ' AND s.class_id IS NULL';
+  } else if (classId) {
+    const id = Number(classId);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid section filter.' });
+    where += ' AND s.class_id = ?';
+    params.push(id);
   }
   if (search) {
-    query += ' AND (s.admission_number LIKE ? OR s.surname LIKE ? OR s.first_name LIKE ?)';
-    const term = `%${search}%`;
+    // Escape LIKE wildcards so a literal %/_ in a name/roll no. cannot
+    // silently widen the search to every student.
+    const term = `%${String(search).replace(/[\\%_]/g, '\\$&')}%`;
+    where += ` AND (s.admission_number LIKE ? ESCAPE '\\' OR s.surname LIKE ? ESCAPE '\\' OR s.first_name LIKE ? ESCAPE '\\')`;
     params.push(term, term, term);
   }
-  query += ' ORDER BY s.surname ASC';
+  const counts = db.prepare(
+    `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN s.active = 1 THEN 1 ELSE 0 END), 0) AS active_count
+     FROM students s ${where}`
+  ).get(...params);
+  let query = `SELECT s.*, c.name as class_name FROM students s LEFT JOIN classes c ON c.id = s.class_id ${where}
+    ORDER BY s.surname ASC, s.first_name ASC, s.admission_number ASC`;
+  let page = null;
+  let pageSize = null;
+  if (req.query.page !== undefined || req.query.pageSize !== undefined) {
+    pageSize = Math.min(200, Math.max(1, parseInt(req.query.pageSize, 10) || 50));
+    const maxPage = Math.max(1, Math.ceil(counts.total / pageSize));
+    // Clamp instead of returning an empty page when deletions/imports
+    // shrink the list under the page the teacher is sitting on.
+    page = Math.min(maxPage, Math.max(1, parseInt(req.query.page, 10) || 1));
+    query += ' LIMIT ? OFFSET ?';
+    params.push(pageSize, (page - 1) * pageSize);
+  }
   const rows = db.prepare(query).all(...params);
-  res.json({ students: rows.map(studentRow) });
+  res.json({
+    students: rows.map(studentRow),
+    total: counts.total,
+    activeCount: counts.active_count,
+    inactiveCount: counts.total - counts.active_count,
+    page,
+    pageSize,
+  });
 });
 
 router.get('/:id', (req, res) => {
@@ -178,13 +212,47 @@ router.post('/:id/deactivate', requireFacultyScope, (req, res) => {
   res.json({ message: 'Student account deactivated.' });
 });
 
-// Force-logout a student (clears their active session, freeing up single-login slot)
+// Force-logout a student. Clearing active_token alone is NOT enough on
+// a kiosk: the student app holds the assignment token and auto-logs
+// straight back in from the login screen, and an offline PC would do
+// the same on reconnect. So also stop any pending/active device
+// session (the assignment can no longer be reused; faculty restart the
+// kiosk / reassign to let the student back in — attempt and answers
+// are untouched) and drop the live socket. Works identically offline:
+// the DB state is what the PC is checked against when it returns.
 router.post('/:id/force-logout', requireFacultyScope, (req, res) => {
   const student = db.prepare('SELECT * FROM students WHERE id = ?').get(req.params.id);
   if (!student) return res.status(404).json({ error: 'Student not found.' });
-  db.prepare('UPDATE students SET active_token = NULL WHERE id = ?').run(req.params.id);
-  logActivity('admin', 'STUDENT_FORCE_LOGOUT', student.admission_number, req.ip);
-  res.json({ message: 'Student session cleared.' });
+  const hadSession = !!student.active_token;
+  let stoppedDeviceSessions = 0;
+  db.transaction(() => {
+    db.prepare('UPDATE students SET active_token = NULL, active_login_at = NULL WHERE id = ?').run(req.params.id);
+    stoppedDeviceSessions = db.prepare(
+      `UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now')
+       WHERE student_id = ? AND status IN ('pending', 'active')`
+    ).run(req.params.id).changes;
+  })();
+  const io = req.app.get('io');
+  if (io) {
+    const room = io.in(`student:${student.id}`);
+    room.emit('student:forceLogout', { reason: 'Signed out by faculty.' });
+    // Give the event a beat to flush, then drop the socket so presence
+    // counts stop showing the student as connected.
+    const timer = setTimeout(() => room.disconnectSockets(true), 250);
+    if (timer.unref) timer.unref();
+  }
+  logActivity('admin', 'STUDENT_FORCE_LOGOUT',
+    `${student.admission_number} hadSession=${hadSession} stoppedDeviceSessions=${stoppedDeviceSessions}`, req.ip);
+  res.json({
+    ok: true,
+    hadSession,
+    stoppedDeviceSessions,
+    message: !hadSession && !stoppedDeviceSessions
+      ? 'Student had no active session (offline or already signed out). Nothing to clear.'
+      : stoppedDeviceSessions
+        ? 'Student signed out and their kiosk assignment ended. Restart the kiosk or reassign a system to let them back in; answers are preserved.'
+        : 'Student signed out. They can sign in again.',
+  });
 });
 
 // Import students from Excel/CSV

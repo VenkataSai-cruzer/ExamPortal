@@ -11,7 +11,7 @@ const path = require('path');
 const dgram = require('dgram');
 const crypto = require('crypto');
 
-const ONLINE_WINDOW_MS = 45000; // same heartbeat window as kioskLaunch.isOnline
+const ONLINE_WINDOW_MS = 90000; // shared window: kiosk heartbeats every 15-30s; must match labDevices/live lobby counts
 
 // ---------------------------------------------------------------- schema
 // Only schema addition: kiosk_devices.mac_address (for Wake-on-LAN).

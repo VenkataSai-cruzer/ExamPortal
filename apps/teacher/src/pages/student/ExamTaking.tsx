@@ -197,6 +197,14 @@ export default function ExamTaking() {
         })
         .catch(() => {});
     };
+    socket.on('student:forceLogout', () => {
+      try {
+        localStorage.removeItem('cbt_assignment_token');
+        localStorage.removeItem('cbt_student_token');
+        localStorage.removeItem('cbt_student');
+      } catch { /* ignore */ }
+      navigate('/student/login', { replace: true });
+    });
     socket.on('exam:released', (data: any) => {
       if (!data || data.examId === Number(examId)) {
         tryStart();
@@ -218,6 +226,18 @@ export default function ExamTaking() {
     socketRef.current = socket;
     socket.emit('student:identify', { token, examId });
     socket.emit('student:examStarted', { examId, examTitle: session.examTitle });
+    socket.on('student:forceLogout', () => {
+      // Faculty ended this session: do NOT submit; answers already saved
+      // stay on the server. Clear the assignment token so the login
+      // screen cannot auto-log this kiosk straight back in.
+      try {
+        localStorage.removeItem('cbt_assignment_token');
+        localStorage.removeItem('cbt_student_token');
+        localStorage.removeItem('cbt_student');
+      } catch { /* ignore */ }
+      showToast('You were signed out by your teacher. Please raise your hand.');
+      navigate('/student/login', { replace: true });
+    });
     socket.on('exam:warning', (data: any) => setTeacherWarning(data?.message || 'Please focus on your exam.'));
     socket.on('exam:timeExtended', (data: any) => {
       if (data?.expiresAt) {

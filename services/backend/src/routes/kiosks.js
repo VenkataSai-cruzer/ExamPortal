@@ -6,6 +6,7 @@ const multer = require('multer');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { requireExamAccess } = require('../utils/facultyScope');
+const { isDeviceOnline } = require('../utils/labDevices');
 const { logActivity } = require('../utils/activityLog');
 const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('../middleware/auth');
@@ -30,10 +31,8 @@ function hasActiveExam() {
 // ---------- Devices ----------
 router.get('/devices', (req, res) => {
   const rows = db.prepare(`SELECT id, device_id, hostname, device_label, ip_address, app_version, os_info, is_active, approved, registration_status, system_number, lab_row, lab_seat, last_heartbeat, last_seen_ip, created_at, updated_at FROM kiosk_devices ORDER BY COALESCE(lab_row,9999), COALESCE(lab_seat,9999), system_number, hostname`).all();
-  const now = Date.now();
   const devices = rows.map((d) => {
-    const hb = d.last_heartbeat ? new Date(d.last_heartbeat + 'Z').getTime() : 0;
-    const online = hb > 0 && (now - hb) < 45000;
+    const online = isDeviceOnline(d); // shared 90s window, same as lobby/live
     const latest = db.prepare(
       'SELECT command, status FROM device_commands WHERE device_id = ? ORDER BY id DESC LIMIT 1'
     ).get(d.device_id);

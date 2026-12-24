@@ -7,6 +7,7 @@ const { logActivity } = require('../utils/activityLog');
 const { snapshotForAttempt, questionSource, marksSource, applyKeyCorrection } = require('../utils/examSnapshot');
 const { scoreAttempt } = require('../utils/scoreAttempt');
 const { requireExamAccess, subjectFilter } = require('../utils/facultyScope');
+const { formatLocalDateTime } = require('../utils/dateTime');
 
 function examOr403(req, res, examId) {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(examId);
@@ -154,7 +155,7 @@ router.get('/exam/:examId/export/excel', async (req, res) => {
       percentage: r.percentage,
       result: r.marking_status === 'pending' ? 'MARKING PENDING' : r.passed ? 'PASS' : 'FAIL',
       marking_status: r.marking_status || 'not_required',
-      submitted_at: r.submitted_at,
+      submitted_at: formatLocalDateTime(r.submitted_at),
     });
   });
 

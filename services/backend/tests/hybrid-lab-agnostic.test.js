@@ -214,3 +214,42 @@ test('import seats only online assigned PCs; offline PC-001 named blocker', () =
   assert.equal(readiness.ready, false);
   assert.match(readiness.blockers.find((b) => b.key === 'pcs').detail, /PC-001/);
 });
+
+test('export-only package is not "exam received"; spare/online math is honest', () => {
+  const prep = seedPreparation('normal');
+  const pkg = svc.buildExamPackage(prep.db, prep.examId);
+  // Exporting from this PC must not make an unpaired lab look received/ready.
+  const exported = svc.readiness(prep.db, prep.examId);
+  assert.equal(exported.exam_received, false);
+  assert.equal(exported.checks.find((c) => c.key === 'package').ok, false);
+  assert.equal(exported.ready, false);
+  assert.equal(svc.syncStatus(prep.db).latest_imported_exam_id, null);
+
+  const lab = seedLab({ devices: [
+    ['m1', 'PC-001', 1, 1], ['m2', 'PC-002', 1, 2], ['m3', 'PC-003', 1, 3],
+    ['m4', 'PC-004', 1, 4], // approved spare, taken offline below
+  ] });
+  lab.prepare("UPDATE kiosk_devices SET last_heartbeat=datetime('now','-10 minutes') WHERE device_id='m4'").run();
+  // Online but unapproved + unassigned: counts as online, never ready/spare.
+  lab.prepare(`INSERT INTO kiosk_devices(device_id,hostname,approved,is_active,last_heartbeat)
+    VALUES('m5','extra-host',0,1,datetime('now'))`).run();
+  const r = svc.importExamPackage(lab, pkg);
+  assert.equal(svc.syncStatus(lab).latest_imported_exam_id, r.exam_id);
+  const preview = r.readiness.pre_exam_preview;
+  assert.equal(preview.online_systems, 4); // 3 seated + 1 unassigned; offline excluded
+  assert.equal(preview.ready_systems, 3);
+  assert.equal(preview.online_unassigned_systems, 1);
+  assert.equal(preview.spare_systems, 0); // offline approved PC is not a spare
+  assert.equal(r.readiness.counts.spare, 0);
+  assert.equal(preview.ready_to_start_kiosk, true);
+
+  // Seating an extra student must not inflate seated past expected.
+  const extraId = addStudent(lab, lab.prepare("SELECT id FROM classes WHERE name='III CSE-A'").get().id, '999');
+  const planId = lab.prepare('SELECT id FROM seating_plans WHERE exam_id=?').get(r.exam_id).id;
+  lab.prepare('INSERT INTO seating_assignments(plan_id,student_id,device_id,seat_position) VALUES(?,?,?,99)')
+    .run(planId, extraId, 'm4');
+  const after = svc.readiness(lab, r.exam_id);
+  assert.equal(after.pre_exam_preview.seated, 3);
+  assert.equal(after.pre_exam_preview.seated_total, 4);
+  assert.equal(after.pre_exam_preview.unseated, 0);
+});

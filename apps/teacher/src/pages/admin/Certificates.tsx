@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
 import { Exam } from '../../types';
@@ -6,6 +6,8 @@ import { useToast } from '../../context/ToastContext';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import Modal from '../../components/Modal';
 import CertificateTemplates from '../../components/CertificateTemplates';
+import { formatDbDateTime } from '../../utils/dateTime';
+import { defaultCertificatesExamId, examStageLabel, sortExamsByRecency } from '../../utils/examSelection';
 
 interface CertRow {
   id: number;
@@ -30,10 +32,12 @@ interface CertRow {
 
 export default function Certificates() {
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const certsSeq = useRef(0);
   const [exams, setExams] = useState<Exam[]>([]);
-  const [examId, setExamId] = useState('');
+  const [examId, setExamId] = useState(searchParams.get('examId') || '');
   const [certs, setCerts] = useState<CertRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [regenerate, setRegenerate] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<CertRow | null>(null);
@@ -45,34 +49,40 @@ export default function Certificates() {
   const [statusFilter, setStatusFilter] = useState('');
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [reissueTarget, setReissueTarget] = useState<CertRow | null>(null);
-  const [searchParams] = useSearchParams();
 
   useEffect(() => {
     api.get('/exams').then((res) => {
-      setExams(res.data.exams);
-      const requested = searchParams.get('examId');
-      const match = res.data.exams.find((e: Exam) => String(e.id) === requested);
-      if (match) setExamId(String(match.id));
-      else if (res.data.exams.length > 0) setExamId(String(res.data.exams[0].id));
-    }).catch((err) => setLoadError(apiErrorMessage(err)))
+      const list: Exam[] = sortExamsByRecency(res.data.exams || []);
+      setExams(list);
+      // Valid deep-link wins; otherwise most recently conducted ended
+      // exam (same default as Results) — not API list order.
+      if (!list.some((e) => String(e.id) === examId)) setExamId(defaultCertificatesExamId(list));
+      if (list.length === 0) setLoading(false);
+    }).catch((err) => { setLoadError(apiErrorMessage(err)); setLoading(false); })
       .finally(() => setExamsLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadCerts = () => {
     if (!examId) return;
+    const seq = ++certsSeq.current;
     setLoading(true);
     api
       .get('/certificates', { params: { examId } })
-      .then((res) => { setCerts(res.data.certificates); setLoadError(''); })
-      .catch((err) => setLoadError(apiErrorMessage(err)))
-      .finally(() => setLoading(false));
+      .then((res) => { if (seq === certsSeq.current) { setCerts(res.data.certificates); setLoadError(''); } })
+      .catch((err) => { if (seq === certsSeq.current) setLoadError(apiErrorMessage(err)); })
+      .finally(() => { if (seq === certsSeq.current) setLoading(false); });
   };
 
   useEffect(() => {
+    // Wait for the exam list so an invalid deep-link never flashes an
+    // error/empty table; clear the previous exam's certs immediately.
+    if (!examId || examsLoading || !exams.some((e) => String(e.id) === examId)) return;
+    setSearchParams({ examId }, { replace: true });
+    setCerts([]);
     loadCerts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [examId]);
+  }, [examId, examsLoading]);
 
   const handleGenerate = async () => {
     if (!examId) return;
@@ -165,7 +175,7 @@ export default function Certificates() {
         <div className="flex gap-2 items-center">
           <select className="input max-w-xs" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>
             {exams.length === 0 && <option value="">{examsLoading ? 'Loading exams…' : 'No exams yet'}</option>}
-            {exams.map((e) => (<option key={e.id} value={e.id}>{e.title}</option>))}
+            {exams.map((e) => (<option key={e.id} value={e.id}>{e.title} — {examStageLabel(e)}</option>))}
           </select>
         </div>
       </div>
@@ -175,13 +185,13 @@ export default function Certificates() {
           <input type="checkbox" checked={regenerate} onChange={(e) => setRegenerate(e.target.checked)} className="rounded border-gray-300" />
           Regenerate existing
         </label>
-        <button className="btn-primary btn-sm" onClick={() => (regenerate ? setRegenerateOpen(true) : handleGenerate())} disabled={generating || !examId}>
+        <button className="btn-primary btn-sm" onClick={() => (regenerate ? setRegenerateOpen(true) : handleGenerate())} disabled={generating || !examId || loading || examsLoading}>
           {generating ? 'Generating…' : regenerate ? 'Regenerate Certificates' : 'Generate Missing'}
         </button>
-        <button className="btn-secondary btn-sm" onClick={downloadAll} disabled={!examId || busyAction === 'download-all' || certs.filter((c) => c.status === 'issued').length === 0} title={certs.filter((c) => c.status === 'issued').length === 0 ? 'No issued certificates to download yet' : undefined}>
+        <button className="btn-secondary btn-sm" onClick={downloadAll} disabled={!examId || loading || examsLoading || busyAction === 'download-all' || certs.filter((c) => c.status === 'issued').length === 0} title={certs.filter((c) => c.status === 'issued').length === 0 ? 'No issued certificates to download yet' : undefined}>
           {busyAction === 'download-all' ? 'Preparing ZIP…' : 'Download All (ZIP)'}
         </button>
-        <span className="text-xs text-gray-400">{certs.filter((c) => c.status === 'issued').length} issued · {certs.filter((c) => c.status !== 'issued').length} revoked</span>
+        <span className="text-xs text-gray-400">{loading || examsLoading ? 'Loading…' : `${certs.filter((c) => c.status === 'issued').length} issued · ${certs.filter((c) => c.status !== 'issued').length} revoked`}</span>
       </div>
 
       {loadError && (
@@ -235,7 +245,7 @@ export default function Certificates() {
                         {c.status === 'issued' ? 'Issued' : 'Revoked'}
                       </span>
                     </td>
-                    <td className="text-gray-400 text-xs">{c.issued_at}</td>
+                    <td className="text-gray-400 text-xs whitespace-nowrap">{formatDbDateTime(c.issued_at)}</td>
                     <td className="text-right">
                       <div className="flex justify-end gap-1">
                         {c.status === 'issued' && (

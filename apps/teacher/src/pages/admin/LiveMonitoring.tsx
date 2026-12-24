@@ -73,7 +73,7 @@ interface LiveEvent {
 
 interface Snapshot {
   exam: { id: number; title: string; duration_minutes: number; adaptive?: number; flow_state?: string; is_paused?: boolean; paused_at?: string | null; pause_reason?: string | null };
-  summary: { total: number; in_progress: number; submitted: number; flagged: number; stale: number; waiting: number; system_flagged: number; spare_systems: number; absent?: number; expected_present?: number; confirmed?: number; not_confirmed?: number };
+  summary: { total: number; in_progress: number; submitted: number; flagged: number; stale: number; waiting: number; online?: number; system_flagged: number; spare_systems: number; absent?: number; expected_present?: number; confirmed?: number; not_confirmed?: number };
   students: LiveStudent[];
   spareDevices: SpareDevice[];
   events: LiveEvent[];
@@ -141,7 +141,8 @@ export default function LiveMonitoring() {
   const [cctvPopup, setCctvPopup] = useState<any | null>(null);
   const [examsLoading, setExamsLoading] = useState(true);
   const [studentSearch, setStudentSearch] = useState('');
-  const [studentFilter, setStudentFilter] = useState<'all' | 'writing' | 'submitted' | 'flagged' | 'waiting' | 'absent' | 'not_confirmed'>('all');
+  const [studentFilter, setStudentFilter] = useState<'all' | 'writing' | 'submitted' | 'flagged' | 'offline' | 'waiting' | 'absent' | 'not_confirmed'>('all');
+  const [studentPage, setStudentPage] = useState(1);
   const [absentBusy, setAbsentBusy] = useState<number | null>(null);
   const [endExamOpen, setEndExamOpen] = useState(false);
   const [endingExam, setEndingExam] = useState(false);
@@ -339,12 +340,21 @@ export default function LiveMonitoring() {
       !`${s.name} ${s.admission_number} ${s.system_number || ''} ${s.hostname || ''}`.toLowerCase().includes(studentSearch.trim().toLowerCase())) return false;
     if (studentFilter === 'submitted') return s.presence_status === 'submitted';
     if (studentFilter === 'flagged') return s.tab_switch_count > 0 || s.system_flagged || s.stale;
-    if (studentFilter === 'waiting') return ['waiting_lobby', 'not_started', 'assigned'].includes(s.presence_status);
+    if (studentFilter === 'offline') return !s.absent && s.presence_status !== 'submitted' && (!s.device_online || s.system_flagged);
+    if (studentFilter === 'waiting') return !s.absent && s.status === 'not_started'
+      && ['waiting_lobby', 'not_started', 'assigned', 'system_flagged'].includes(s.presence_status);
     if (studentFilter === 'absent') return !!s.absent;
     if (studentFilter === 'not_confirmed') return !s.absent && s.identity_status === 'not_confirmed';
     if (studentFilter === 'writing') return !!s.attempt_id && s.presence_status !== 'submitted';
     return true;
   });
+
+  // Paginate the card grid (24/page): a full lab is 60+ cards re-rendered
+  // every 3s poll. Page clamps as polling/filtering shrinks the list.
+  const LIVE_PAGE_SIZE = 24;
+  const liveMaxPage = Math.max(1, Math.ceil(visibleStudents.length / LIVE_PAGE_SIZE));
+  const liveSafePage = Math.min(studentPage, liveMaxPage);
+  const pagedStudents = visibleStudents.slice((liveSafePage - 1) * LIVE_PAGE_SIZE, liveSafePage * LIVE_PAGE_SIZE);
 
   if (projector && snapshot && summary) {
     const alerts = snapshot.events.filter((e) => e.type === 'tab_switch').slice(0, 5);
@@ -403,7 +413,7 @@ export default function LiveMonitoring() {
           <select
             className="input max-w-xs"
             value={examId ?? ''}
-            onChange={(e) => { setSnapshot(null); setNotice(''); setExamId(Number(e.target.value)); }}
+            onChange={(e) => { setSnapshot(null); setNotice(''); setStudentPage(1); setExamId(Number(e.target.value)); }}
             aria-label="Select exam"
             disabled={examsLoading || exams.length === 0}
           >
@@ -536,6 +546,7 @@ export default function LiveMonitoring() {
             { label: 'Submitted', value: summary.submitted, dot: 'status-dot-blue' },
             { label: 'Flagged (tab switch)', value: summary.flagged, dot: 'status-dot-amber' },
             { label: 'Waiting / not started', value: summary.waiting, dot: 'status-dot-blue' },
+            { label: 'Systems online', value: summary.online ?? 0, dot: 'status-dot-green' },
             { label: 'System flagged', value: summary.system_flagged, dot: 'status-dot-amber' },
             { label: 'Spare systems', value: summary.spare_systems, dot: 'status-dot-green' },
           ].map((c) => (
@@ -549,12 +560,13 @@ export default function LiveMonitoring() {
 
       {snapshot && snapshot.students.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          <input className="input max-w-xs" placeholder="Search name, registration no. or system…" aria-label="Search students" value={studentSearch} onChange={(e) => setStudentSearch(e.target.value)} />
-          <select className="input w-44" aria-label="Filter students by state" value={studentFilter} onChange={(e) => setStudentFilter(e.target.value as typeof studentFilter)}>
+          <input className="input max-w-xs" placeholder="Search name, registration no. or system…" aria-label="Search students" value={studentSearch} onChange={(e) => { setStudentSearch(e.target.value); setStudentPage(1); }} />
+          <select className="input w-44" aria-label="Filter students by state" value={studentFilter} onChange={(e) => { setStudentFilter(e.target.value as typeof studentFilter); setStudentPage(1); }}>
             <option value="all">All students ({snapshot.students.length})</option>
             <option value="writing">Writing</option>
             <option value="submitted">Submitted</option>
             <option value="flagged">Flagged / system issue</option>
+            <option value="offline">Offline / system not responding</option>
             <option value="waiting">Waiting / not started</option>
             <option value="not_confirmed">Not confirmed present</option>
             <option value="absent">Absent</option>
@@ -562,7 +574,7 @@ export default function LiveMonitoring() {
           {(studentSearch || studentFilter !== 'all') && (
             <>
               <span className="text-xs text-gray-400">{visibleStudents.length} shown</span>
-              <button className="btn-ghost btn-sm" onClick={() => { setStudentSearch(''); setStudentFilter('all'); }}>Clear filters</button>
+              <button className="btn-ghost btn-sm" onClick={() => { setStudentSearch(''); setStudentFilter('all'); setStudentPage(1); }}>Clear filters</button>
             </>
           )}
         </div>
@@ -573,7 +585,7 @@ export default function LiveMonitoring() {
         {/* Student grid — one card per seat, colour-coded by state.
             Colour is never the only signal: every state also has a text label. */}
         <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-          {visibleStudents.map((s) => {
+          {pagedStudents.map((s) => {
             const submitted = s.presence_status === 'submitted';
             const cardClass = submitted
               ? 'student-card-submitted'
@@ -647,7 +659,21 @@ export default function LiveMonitoring() {
             <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No seated students for this exam yet. Generate/lock seating, then Publish Seating. <Link className="text-indigo-600 hover:underline" to={`/admin/seating?examId=${snapshot.exam.id}`}>Open Seating</Link></div>
           )}
           {snapshot && snapshot.students.length > 0 && visibleStudents.length === 0 && (
-            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No students match your search/filter.</div>
+            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">
+              {studentFilter === 'offline' && !studentSearch
+                ? 'No offline systems — every expected PC is responding.'
+                : 'No students match your search/filter.'}{' '}
+              <button className="text-indigo-600 hover:underline" onClick={() => { setStudentSearch(''); setStudentFilter('all'); setStudentPage(1); }}>Clear filters</button>
+            </div>
+          )}
+          {visibleStudents.length > LIVE_PAGE_SIZE && (
+            <div className="flex items-center justify-between gap-3 text-sm text-gray-500 sm:col-span-2 xl:col-span-3">
+              <span>Showing {(liveSafePage - 1) * LIVE_PAGE_SIZE + 1}–{(liveSafePage - 1) * LIVE_PAGE_SIZE + pagedStudents.length} of {visibleStudents.length} · Page {liveSafePage} of {liveMaxPage}</span>
+              <div className="flex gap-2">
+                <button className="btn-secondary btn-sm" disabled={liveSafePage <= 1} onClick={() => setStudentPage(liveSafePage - 1)}>Previous</button>
+                <button className="btn-secondary btn-sm" disabled={liveSafePage >= liveMaxPage} onClick={() => setStudentPage(liveSafePage + 1)}>Next</button>
+              </div>
+            </div>
           )}
         </div>
 

@@ -39,7 +39,7 @@ interface NativeStatus {
   health?: { cameras: NativeCameraHealth[]; framesFlowing: boolean;
     personCount: number; lastFrameAt: string | null;
     lastDetectionAt: string | null; lastHeartbeatAt: string | null };
-  environment?: { ready: boolean; python: string | null; opencv: string | null;
+  environment?: { ready: boolean; checking?: boolean; python: string | null; opencv: string | null;
     model_exists: boolean; error?: string };
 }
 interface CctvEvent {
@@ -96,7 +96,10 @@ export default function CCTV() {
   const [showUrl, setShowUrl] = useState<Record<number, boolean>>({});
   const [expectedError, setExpectedError] = useState('');
 
+  const loadInFlight = useRef(false);
   const load = useCallback(async () => {
+    if (loadInFlight.current) return; // 5s poll must not stack requests
+    loadInFlight.current = true;
     try {
       const [setup, ev] = await Promise.all([
         api.get('/cctv/setup'),
@@ -125,7 +128,7 @@ export default function CCTV() {
     } catch (err) {
       // Do not present defaults as real state (e.g. "Frigate not connected").
       setLoadError(apiErrorMessage(err));
-    }
+    } finally { loadInFlight.current = false; }
   }, []);
 
   useEffect(() => {
@@ -256,7 +259,9 @@ export default function CCTV() {
 
   const envReady = !!native?.environment?.ready;
   const hasSavedCamera = !!(slots[1] || slots[2]);
-  const startBlocker = !native?.environment
+  const startBlocker = native?.environment?.checking && !envReady
+    ? 'Checking Python/detector on this PC… this page updates itself in a few seconds.'
+    : !native?.environment
     ? 'Could not check Python/detector on this PC. Refresh the page; if it persists, run the one-time setup below, then press Start.'
     : !envReady
     ? (native?.environment?.error || 'Python/detector is not set up on this PC yet — run the one-time setup below, then press Start.')
@@ -417,7 +422,7 @@ export default function CCTV() {
           One-time setup on this PC: install Python 3.12 (tick “Add python.exe to
           PATH”), then in PowerShell from the repo folder run{' '}
           <code>powershell -ExecutionPolicy Bypass -File .\scripts\setup-native-detection.ps1</code>{' '}
-          once (creates detector\.venv, installs OpenCV, downloads + verifies the
+          once (creates services\detector\.venv, installs OpenCV, downloads + verifies the
           ~20 MB model). The Teacher installer will bundle this later — faculty
           will not run scripts. Accuracy honesty: small CPU model; phones at
           distance/under desks can be missed. Teacher review only.

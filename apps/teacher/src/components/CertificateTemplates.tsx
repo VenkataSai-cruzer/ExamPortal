@@ -24,10 +24,16 @@ export default function CertificateTemplates() {
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<FormState>(EMPTY);
   const [deleteTarget, setDeleteTarget] = useState<Template | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  const load = () => api.get('/certificate-templates')
-    .then((res) => setTemplates(res.data.templates))
-    .catch((err) => showToast(apiErrorMessage(err), 'error'));
+  const load = () => {
+    setLoading(true);
+    return api.get('/certificate-templates')
+      .then((res) => { setTemplates(res.data.templates); setLoadFailed(false); })
+      .catch((err) => { setLoadFailed(true); showToast(apiErrorMessage(err), 'error'); })
+      .finally(() => setLoading(false));
+  };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openCreate = () => { setForm(EMPTY); setCreating(true); };
@@ -78,7 +84,11 @@ export default function CertificateTemplates() {
         <button className="btn-primary text-xs" onClick={openCreate}>New Template</button>
       </div>
       <div className="divide-y divide-slate-100">
-        {templates.length === 0 && <p className="px-5 py-6 text-sm text-slate-400">No templates yet — the built-in design is used.</p>}
+        {loading && templates.length === 0 && <p className="px-5 py-6 text-sm text-slate-400">Loading templates…</p>}
+        {!loading && loadFailed && templates.length === 0 && (
+          <p className="px-5 py-6 text-sm text-slate-400">Could not load templates. <button className="btn-ghost btn-sm" onClick={load}>Try again</button></p>
+        )}
+        {!loading && !loadFailed && templates.length === 0 && <p className="px-5 py-6 text-sm text-slate-400">No templates yet — the built-in design is used.</p>}
         {templates.map((t) => (
           <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
             <div>

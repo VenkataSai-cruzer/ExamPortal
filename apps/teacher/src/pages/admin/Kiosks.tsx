@@ -55,6 +55,7 @@ export default function Kiosks() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [deviceSearch, setDeviceSearch] = useState('');
+  const [devicePage, setDevicePage] = useState(1);
   const [busyId, setBusyId] = useState('');
   const [editDevice, setEditDevice] = useState<Device | null>(null);
   const [editForm, setEditForm] = useState({ device_label: '', system_number: '', lab_row: '', lab_seat: '' });
@@ -245,6 +246,11 @@ export default function Kiosks() {
   const visibleDevices = devices.filter((d) =>
     !deviceSearch.trim() ||
     `${d.system_number || ''} ${d.hostname || ''} ${d.device_label || ''} ${d.ip_address || ''} ${d.device_id}`.toLowerCase().includes(deviceSearch.trim().toLowerCase()));
+  // Paginate lab PCs (25/page); clamp as the 10s poll adds/removes PCs.
+  const DEVICE_PAGE_SIZE = 25;
+  const deviceMaxPage = Math.max(1, Math.ceil(visibleDevices.length / DEVICE_PAGE_SIZE));
+  const deviceSafePage = Math.min(devicePage, deviceMaxPage);
+  const pagedDevices = visibleDevices.slice((deviceSafePage - 1) * DEVICE_PAGE_SIZE, deviceSafePage * DEVICE_PAGE_SIZE);
 
   return (
     <div className="page-section">
@@ -273,8 +279,8 @@ export default function Kiosks() {
 
       {tab === 'devices' && !loading && devices.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          <input className="input max-w-xs" placeholder="Search system, hostname or IP…" aria-label="Search lab PCs" value={deviceSearch} onChange={(e) => setDeviceSearch(e.target.value)} />
-          {deviceSearch && <button className="btn-ghost btn-sm" onClick={() => setDeviceSearch('')}>Clear</button>}
+          <input className="input max-w-xs" placeholder="Search system, hostname or IP…" aria-label="Search lab PCs" value={deviceSearch} onChange={(e) => { setDeviceSearch(e.target.value); setDevicePage(1); }} />
+          {deviceSearch && <button className="btn-ghost btn-sm" onClick={() => { setDeviceSearch(''); setDevicePage(1); }}>Clear</button>}
           <span className="text-xs text-gray-500">
             {readyCount} ready to use
             {onlineUnassigned.length > 0 && <span className="font-semibold text-amber-700"> · {onlineUnassigned.length} online but not assigned (not counted)</span>}
@@ -322,7 +328,7 @@ export default function Kiosks() {
                 <tbody>
                   {devices.length === 0 && <tr><td colSpan={8} className="py-10 text-center text-gray-400">No lab PCs registered yet. Install the Student Kiosk on each lab PC and start it — PCs appear here for approval.</td></tr>}
                   {devices.length > 0 && visibleDevices.length === 0 && <tr><td colSpan={8} className="py-10 text-center text-gray-400">No lab PCs match your search.</td></tr>}
-                  {visibleDevices.map((d) => (
+                  {pagedDevices.map((d) => (
                     <tr key={d.id}>
                       <td className="space-y-1">
                         <span className={d.online ? 'badge-success' : 'badge-neutral'}>
@@ -365,6 +371,16 @@ export default function Kiosks() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {tab === 'devices' && visibleDevices.length > DEVICE_PAGE_SIZE && (
+            <div className="flex items-center justify-between text-sm text-gray-500">
+              <span>Showing {(deviceSafePage - 1) * DEVICE_PAGE_SIZE + 1}–{(deviceSafePage - 1) * DEVICE_PAGE_SIZE + pagedDevices.length} of {visibleDevices.length} lab PCs · Page {deviceSafePage} of {deviceMaxPage}</span>
+              <div className="flex gap-2">
+                <button className="btn-secondary btn-sm" disabled={deviceSafePage <= 1} onClick={() => setDevicePage(deviceSafePage - 1)}>Previous</button>
+                <button className="btn-secondary btn-sm" disabled={deviceSafePage >= deviceMaxPage} onClick={() => setDevicePage(deviceSafePage + 1)}>Next</button>
+              </div>
             </div>
           )}
 

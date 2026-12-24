@@ -30,6 +30,7 @@ function fireAutoBackup(reason, exam, req) {
 }
 const { analyzeQuestions } = require('../utils/questionQuality');
 const { presenceCounts } = require('../utils/presence');
+const { localDateString } = require('../utils/dateTime');
 
 // Non-blocking duplicate/difficulty warnings for an exam's question pool.
 function poolQuality(examId, adaptive) {
@@ -218,7 +219,7 @@ router.post('/', (req, res) => {
   // Date/time of conduct are not teacher inputs: default to today/now here and
   // stamp the real conduct date/time when Start Exam is pressed.
   const now = new Date();
-  const conductDate = scheduled_date || now.toISOString().slice(0, 10);
+  const conductDate = scheduled_date || localDateString(now);
   const conductTime = scheduled_time || now.toTimeString().slice(0, 5);
   const duration = duration_minutes || 60;
   const numQuestions = num_questions || (Array.isArray(question_ids) && question_ids.length) || 20;

@@ -38,7 +38,7 @@ export default function Exams() {
   const [error, setError] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<Exam | null>(null);
-  const [flowTarget, setFlowTarget] = useState<{ exam: Exam; label: string; endpoint: string; confirm: string; danger?: boolean } | null>(null);
+  const [flowTarget, setFlowTarget] = useState<{ exam: Exam; label: string; endpoint: string; confirm: string; busyLabel?: string; danger?: boolean } | null>(null);
   const [resultsPublishTarget, setResultsPublishTarget] = useState<Exam | null>(null);
   const [launchResult, setLaunchResult] = useState<any>(null);
 
@@ -146,19 +146,19 @@ export default function Exams() {
   };
 
   // PDF-spec flow: one primary button per state.
-  const FLOW: Record<string, { label: string; endpoint: string; confirm: string }> = {
-    draft: { label: 'Publish Seating', endpoint: 'publish-seating', confirm: 'Publish seating? Normal = roll-number order to systems in physical row/seat order (created automatically if no plan exists). Toast = random systems; make that plan first in Seating Plans and download the faculty PDF to announce systems. Kiosks do not open yet.' },
-    seating_published: { label: 'Start Kiosk', endpoint: 'start-kiosk', confirm: 'Start Kiosk on all assigned systems? Students see their assigned identity lobby and wait.' },
-    kiosk_lobby: { label: 'Start Exam', endpoint: 'start-exam', confirm: 'Start the exam now? Waiting students can begin immediately.' },
-    live: { label: 'End Exam', endpoint: 'end-exam', confirm: 'End exam for everyone? Answers are finalized, kiosks close, results/certificates stay saved.' },
+  const FLOW: Record<string, { label: string; endpoint: string; confirm: string; tooltip: string; busyLabel: string }> = {
+    draft: { label: 'Publish Seating', endpoint: 'publish-seating', tooltip: 'Lock seating for this draft. Kiosks do not open yet.', busyLabel: 'Publishing seating…', confirm: 'Publish seating? Normal = roll-number order to systems in physical row/seat order (created automatically if no plan exists). Toast = random systems; make that plan first in Seating Plans and download the faculty PDF to announce systems. Kiosks do not open yet.' },
+    seating_published: { label: 'Start Kiosk', endpoint: 'start-kiosk', tooltip: 'Open the lobby on all assigned PCs. Students verify identity and wait — the exam and timer do not start yet.', busyLabel: 'Starting kiosks…', confirm: 'Start Kiosk on all assigned systems? Students see their assigned identity lobby and wait. The exam does not start yet.' },
+    kiosk_lobby: { label: 'Start Exam', endpoint: 'start-exam', tooltip: 'Release questions to students waiting in the lobby. Timers start now.', busyLabel: 'Starting exam…', confirm: 'Start the exam now? Waiting students can begin immediately and their timers start.' },
+    live: { label: 'End Exam', endpoint: 'end-exam', tooltip: 'Finalize all answers, close kiosks, generate results and certificates.', busyLabel: 'Ending exam…', confirm: 'End exam for everyone? Answers are finalized, kiosks close, results/certificates stay saved.' },
   };
   const flowOf = (exam: Exam) => exam.flow_state || (exam.is_released ? 'live' : exam.is_published ? 'seating_published' : 'draft');
   const flowLabel = (exam: Exam) => exam.is_paused ? 'Live — Paused'
     : ({ draft: 'Draft — not started', seating_published: 'Seating published — kiosks closed', kiosk_lobby: 'Kiosk lobby — students waiting', live: 'Live — exam running', ended: 'Ended — exam finished' } as Record<string, string>)[flowOf(exam)];
   // Necessary secondary (back) action per state — exact flow, no duplicates.
-  const SECONDARY: Record<string, { label: string; endpoint: string; confirm: string }> = {
-    seating_published: { label: 'Unpublish Seating', endpoint: 'unpublish-seating', confirm: 'Unpublish seating and return to Draft? You can edit the exam/seating, then Publish Seating again.' },
-    kiosk_lobby: { label: 'Stop Kiosk', endpoint: 'stop-kiosk', confirm: 'Stop kiosk on all systems and return to “Seating published — kiosks closed”? Students leave the lobby; no answers exist yet.' },
+  const SECONDARY: Record<string, { label: string; endpoint: string; confirm: string; tooltip: string; busyLabel: string }> = {
+    seating_published: { label: 'Unpublish Seating', endpoint: 'unpublish-seating', tooltip: 'Back to Draft so exam/seating can be edited.', busyLabel: 'Unpublishing…', confirm: 'Unpublish seating and return to Draft? You can edit the exam/seating, then Publish Seating again.' },
+    kiosk_lobby: { label: 'Stop Kiosk', endpoint: 'stop-kiosk', tooltip: 'Close the lobby on all PCs. Seating stays published.', busyLabel: 'Stopping kiosks…', confirm: 'Stop kiosk on all systems and return to “Seating published — kiosks closed”? Students leave the lobby; no answers exist yet.' },
   };
   const runFlow = async () => {
     if (!flowTarget || busyAction) return;
@@ -168,9 +168,10 @@ export default function Exams() {
       const res = await api.post(`/exams/${exam.id}/${endpoint}`);
       if (res.data.kioskLaunch) setLaunchResult({ title: exam.title, message: res.data.message, ...res.data.kioskLaunch });
       else showToast(res.data.message);
+      setFlowTarget(null);
       loadExams();
-    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
-    finally { setBusyAction(false); setFlowTarget(null); }
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); /* confirm stays open to retry */ }
+    finally { setBusyAction(false); }
   };
 
   const visibleExams = exams.filter((exam) =>
@@ -223,8 +224,9 @@ export default function Exams() {
               <div className="flex flex-wrap items-center gap-3 justify-between p-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-semibold text-gray-900">{exam.title}</h3>
-                  <span className={exam.is_paused ? 'badge-warning' : flowOf(exam) === 'live' ? 'badge-success' : flowOf(exam) === 'ended' ? 'badge-neutral' : 'badge-warning'}>
+                  <h3 className="font-semibold text-gray-900 break-words" title={exam.title}>{exam.title}</h3>
+                  <span title={flowOf(exam) === 'draft' ? 'Draft — not started. Edit, make seating, then Publish Seating.' : flowLabel(exam)}
+                    className={exam.is_paused ? 'badge-warning' : flowOf(exam) === 'live' ? 'badge-success' : flowOf(exam) === 'ended' ? 'badge-neutral' : 'badge-warning'}>
                     {flowLabel(exam)}
                   </span>
                   <span className={exam.results_published || exam.results_visibility === 'immediate' ? 'badge-primary' : 'badge-neutral'}>
@@ -248,25 +250,27 @@ export default function Exams() {
                 {/* Exact flow: one primary + necessary secondary per state. */}
                 {flowOf(exam) === 'draft' && <>
                   <Link to={`/admin/seating?examId=${exam.id}`} className="btn-ghost btn-sm">Seating</Link>
-                  <button className="btn-ghost btn-sm" onClick={() => openEdit(exam)}>Edit</button>
-                  <button className="btn-ghost btn-sm text-red-700" onClick={() => setDeleteTarget(exam)}>Delete</button>
+                  <button className="btn-ghost btn-sm" disabled={busyAction} onClick={() => openEdit(exam)}>Edit</button>
+                  <button className="btn-ghost btn-sm text-red-700" disabled={busyAction} onClick={() => setDeleteTarget(exam)}>Delete</button>
                 </>}
                 {SECONDARY[flowOf(exam)] && (
-                  <button className="btn-ghost btn-sm" onClick={() => setFlowTarget({ exam, ...SECONDARY[flowOf(exam)] })}>
+                  <button className="btn-ghost btn-sm" disabled={busyAction} title={SECONDARY[flowOf(exam)].tooltip} onClick={() => setFlowTarget({ exam, ...SECONDARY[flowOf(exam)] })}>
                     {SECONDARY[flowOf(exam)].label}
                   </button>
                 )}
                 {flowOf(exam) === 'live' && (exam.is_paused ? (
-                  <button className="btn-primary btn-sm" onClick={() => setFlowTarget({ exam, label: 'Resume Exam', endpoint: 'resume', confirm: 'Resume the exam? Every writing student gets the paused time back and answers unlock.' })}>
+                  <button className="btn-primary btn-sm" disabled={busyAction} title="Unlock answers and restart timers with paused time added back." onClick={() => setFlowTarget({ exam, label: 'Resume Exam', endpoint: 'resume', busyLabel: 'Resuming…', confirm: 'Resume the exam? Every writing student gets the paused time back and answers unlock.' })}>
                     Resume Exam
                   </button>
                 ) : (
-                  <button className="btn-secondary btn-sm" onClick={() => setFlowTarget({ exam, label: 'Pause Exam', endpoint: 'pause', confirm: 'Pause the exam for everyone? All timers freeze and answers lock until you resume. Students lose no time.' })}>
+                  <button className="btn-secondary btn-sm" disabled={busyAction} title="Freeze all timers and lock answers until resumed." onClick={() => setFlowTarget({ exam, label: 'Pause Exam', endpoint: 'pause', busyLabel: 'Pausing…', confirm: 'Pause the exam for everyone? All timers freeze and answers lock until you resume. Students lose no time.' })}>
                     Pause Exam
                   </button>
                 ))}
                 {FLOW[flowOf(exam)] && (
-                  <button className={flowOf(exam) === 'live' ? 'btn-warning btn-sm' : 'btn-primary btn-sm'} onClick={() => setFlowTarget({ exam, ...FLOW[flowOf(exam)], danger: flowOf(exam) === 'live' })}>
+                  <button className={flowOf(exam) === 'live' ? 'btn-warning btn-sm' : 'btn-primary btn-sm'} disabled={busyAction}
+                    title={FLOW[flowOf(exam)].tooltip} aria-label={`${FLOW[flowOf(exam)].label} — ${exam.title}`}
+                    onClick={() => setFlowTarget({ exam, ...FLOW[flowOf(exam)], danger: flowOf(exam) === 'live' })}>
                     {FLOW[flowOf(exam)].label}
                   </button>
                 )}
@@ -430,6 +434,7 @@ export default function Exams() {
         title={flowTarget?.label || ''}
         message={flowTarget ? `"${flowTarget.exam.title}" — ${flowTarget.confirm}` : ''}
         confirmLabel={flowTarget?.label || 'Confirm'}
+        busyLabel={flowTarget?.busyLabel}
         danger={!!flowTarget?.danger}
         busy={busyAction}
         onConfirm={runFlow}

@@ -628,15 +628,19 @@ function readiness(db, examId) {
     : [];
   const plan = db.prepare(`SELECT * FROM seating_plans WHERE exam_id=?
     ORDER BY(status='locked') DESC,id DESC LIMIT 1`).get(examId);
-  const seated = plan
-    ? db.prepare('SELECT COUNT(*) c FROM seating_assignments WHERE plan_id=?').get(plan.id).c : 0;
+  const seatedRows = plan ? db.prepare(`SELECT st.admission_number,st.class_id,st.active
+      FROM seating_assignments sa JOIN students st ON st.id=sa.student_id
+      WHERE sa.plan_id=?`).all(plan.id) : [];
+  const seatedTotal = seatedRows.length;
   const unmapped = plan
     ? db.prepare(`SELECT COUNT(*) c FROM seating_assignments sa
         LEFT JOIN kiosk_devices kd ON kd.device_id=sa.device_id
           AND kd.approved=1 AND kd.is_active=1
         WHERE sa.plan_id=? AND kd.device_id IS NULL`).get(plan.id).c : 0;
+  // Online = every active PC with a fresh heartbeat (approved or not),
+  // so online = ready + online-unassigned + other online PCs adds up.
   const online = db.prepare(`SELECT COUNT(*) c FROM kiosk_devices
-    WHERE approved=1 AND is_active=1 AND last_heartbeat IS NOT NULL
+    WHERE is_active=1 AND last_heartbeat IS NOT NULL
       AND last_heartbeat>=datetime('now','-90 seconds')`).get().c;
   const approved = db.prepare(`SELECT COUNT(*) c FROM kiosk_devices
     WHERE approved=1 AND is_active=1`).get().c;
@@ -645,12 +649,21 @@ function readiness(db, examId) {
     ORDER BY id DESC LIMIT 1`).get(examId)
     || db.prepare('SELECT * FROM sync_packages WHERE exam_id=? ORDER BY id DESC LIMIT 1').get(examId)
     || null;
+  // Only an IMPORTED package means "exam received". A package exported
+  // from this same PC (Advanced -> Export) must not make an unpaired
+  // lab look like faculty sent the exam, nor supply its student list.
+  const pkgReceived = pkg?.direction === 'import';
   let importSummary = {};
-  try { importSummary = JSON.parse(pkg?.summary || '{}'); } catch { importSummary = {}; }
+  try { importSummary = pkgReceived ? JSON.parse(pkg?.summary || '{}') : {}; } catch { importSummary = {}; }
   const expectedAdmissions = Array.isArray(importSummary.expected_admissions)
     ? importSummary.expected_admissions.map(String) : null;
   const labAdmissions = new Set(labStudents.map((s) => String(s.admission_number)));
   const expected = expectedAdmissions ? expectedAdmissions.length : labStudents.length;
+  // Seated counts only expected students: seating an extra/other-class
+  // student must not inflate seated past the expected total.
+  const seated = expectedAdmissions
+    ? seatedRows.filter((r) => expectedAdmissions.includes(String(r.admission_number))).length
+    : seatedRows.filter((r) => r.class_id === exam.class_id && r.active === 1).length;
   const missingNow = expectedAdmissions
     ? expectedAdmissions.filter((a) => !labAdmissions.has(a)) : [];
   const extraNow = expectedAdmissions
@@ -701,20 +714,20 @@ function readiness(db, examId) {
     classes: registrySnapshot.classes.length,
     subjects: registrySnapshot.subjects.length,
   };
-  const spare = Math.max(0, approved - seated);
-  // Spare = ready systems beyond the seated ones; unassigned online
-  // PCs never count as spares.
+  // Spare = ready systems beyond the seated ones; offline, unapproved
+  // or unassigned PCs never count as spares (approved - seated did).
   const onlineSpare = Math.max(0, readySystems - seatedReady);
+  const spare = onlineSpare;
   const checks = [
     {
-      key: 'package', label: 'Exam received', ok: !!pkg,
+      key: 'package', label: 'Exam received', ok: pkgReceived,
       detail: !pkg ? 'No exam received from the Faculty Portal yet'
+        : !pkgReceived ? 'Only an exam file exported from this lab PC exists — receive/import the faculty exam first'
         : pkg.status === 'imported_seating_incomplete' ? 'Exam received, but seating is not complete yet'
-        : pkg.direction === 'import' ? 'Exam received from the Faculty Portal'
-        : 'Exam file created on this lab PC',
+        : 'Exam received from the Faculty Portal',
     },
     {
-      key: 'questions', label: 'Questions ready', ok: q >= exam.num_questions,
+      key: 'questions', label: 'Questions ready', ok: exam.num_questions > 0 && q >= exam.num_questions,
       detail: `${q} question(s) available · ${exam.num_questions} per student`,
     },
     {
@@ -851,6 +864,7 @@ function readiness(db, examId) {
     seating_mode: mode,
     seating_mode_label: seatingModeLabel(mode),
     seated,
+    seated_total: seatedTotal,
     unseated: Math.max(0, expected - seated),
     unmapped,
     approved_systems: approved,
@@ -863,7 +877,10 @@ function readiness(db, examId) {
     ready_spare_systems: onlineSpare,
     cameras,
     package_status: pkg ? pkg.status : null,
+    package_direction: pkg ? pkg.direction : null,
+    exam_received: pkgReceived,
     ready,
+    ready_to_start_kiosk: ready && exam.flow_state === 'seating_published',
     blockers,
     warnings,
     summary: `${exam.title} · ${exam.subject_name} (${exam.subject_code || 'no code'})`
@@ -871,9 +888,14 @@ function readiness(db, examId) {
       + ` · ${q} question(s), ${expected} expected student(s), ${seated} seated`
       + ` (${seatingModeLabel(mode)}), ${onlineSpare} spare system(s) ready`
       + (onlineUnassigned > 0 ? `, ${onlineUnassigned} online PC(s) not assigned` : '')
-      + ` · ${ready
-        ? warnings.length ? `READY with warning: ${warnings.map((w) => w.label).join(', ')}` : 'READY'
-        : `not ready: ${blockers.map((b) => b.label).join(', ')}`}`,
+      // "READY" only means ready to Start Kiosk; in lobby/live/ended
+      // say the actual step instead of implying start again.
+      + ` · ${exam.flow_state !== 'seating_published'
+        ? ({ draft: 'not ready: seating is not published', kiosk_lobby: 'students in lobby',
+            live: 'exam running', ended: 'exam ended' })[exam.flow_state] || 'not started'
+        : ready
+          ? warnings.length ? `READY with warning: ${warnings.map((w) => w.label).join(', ')}` : 'READY'
+          : `not ready: ${blockers.map((b) => b.label).join(', ')}`}`,
   };
   return {
     exam: {
@@ -883,6 +905,8 @@ function readiness(db, examId) {
       flow_state: exam.flow_state,
     },
     ready,
+    ready_to_start_kiosk: ready && exam.flow_state === 'seating_published',
+    exam_received: pkgReceived,
     checks,
     blockers,
     warnings,
@@ -891,7 +915,7 @@ function readiness(db, examId) {
     counts: {
       questions: q, students: labStudents.length, expected_students: expected,
       missing_students: missingNow.length, extra_students: extraNow.length,
-      seated, unmapped, online, approved, spare, online_spare: onlineSpare, cameras,
+      seated, seated_total: seatedTotal, unmapped, online, approved, spare, online_spare: onlineSpare, cameras,
       ready_systems: readySystems, online_unassigned: onlineUnassigned,
     },
     seating_mode: mode,
@@ -962,6 +986,11 @@ function syncStatus(db) {
       FROM sync_packages ORDER BY id DESC LIMIT 50`).all(),
     counts: db.prepare(`SELECT direction,kind,COUNT(*) c FROM sync_packages
       GROUP BY direction,kind`).all(),
+    // The Sync page resumes THIS exam's preview/conduct steps; it must
+    // not guess the newest-scheduled exam in the lab.
+    latest_imported_exam_id: db.prepare(`SELECT exam_id FROM sync_packages
+      WHERE direction='import' AND kind='exam' AND exam_id IS NOT NULL
+      ORDER BY id DESC LIMIT 1`).get()?.exam_id ?? null,
   };
 }
 

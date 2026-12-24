@@ -37,8 +37,10 @@ ExamPortal/
 │   │       └── api/         Axios client with token handling
 │   ├── student-kiosk/       Windows student kiosk (Electron, full-screen lockdown)
 │   ├── teacher-installer/   Windows teacher server app (Electron tray wrapper + auto-update)
-│   ├── website/             Proctify public website — download page, setup guide,
-│   │                        legal pages; deploy to Cloudflare Pages (root: apps/website/)
+│   ├── website/             Proctify public website — marketing, downloads, setup,
+│   │                        support, legal; Faculty Login links to the portal
+│   ├── faculty-portal/      Separate Faculty Portal — Gmail login, prepare exams
+│   │                        anywhere, publish package, view results
 │   └── apps-script/         Google Apps Script — faculty Drive publish, lab pull,
 │                            results push (hybrid offline/cloud sync)
 ├── services/
@@ -74,9 +76,12 @@ ExamPortal/
 
 ## Website
 
-`apps/website/` is the public Proctify website: project details, LAN installer
-downloads (latest GitHub Release), lab setup guide, legal pages and contact.
-Download/setup only — no online exam mode, login, or cloud database.
+`apps/website/` is the public Proctify website: product, LAN installer
+downloads, hybrid guide, lab setup, support, legal and contact. Its Faculty
+Login links to the separate `apps/faculty-portal/` app (Gmail login via
+Supabase, prepare anywhere, publish a signed package the lab pulls over the
+internet, results sync back). No online student mode — students write only
+in the lab kiosk, offline. See docs/FACULTY-PORTAL.md.
 
 Deploy on Cloudflare Pages from this repo: root directory `apps/website`,
 build command `npm run build`, output directory `dist`.

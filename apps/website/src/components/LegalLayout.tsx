@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { LEGAL_UPDATED, LEGAL_VERSION, OWNER_NAME, SUPPORT_EMAIL } from '../lib/site';
 
-export const LEGAL_VERSION = '1.0';
-export const LEGAL_UPDATED = '[EFFECTIVE DATE — owner to set]';
-export const CONTACT_EMAIL = 'proctify.support@gmail.com';
-export const OWNER_NAME = 'Proctify';
+// Re-exported for existing imports; canonical values live in lib/site.ts.
+export { LEGAL_UPDATED, LEGAL_VERSION, OWNER_NAME };
+export const CONTACT_EMAIL = SUPPORT_EMAIL;
+export { SiteFooter } from './SiteChrome';
 
 export const LEGAL_LINKS: Array<[string, string]> = [
   ['/privacy', 'Privacy Policy'],
@@ -16,36 +17,18 @@ export const LEGAL_LINKS: Array<[string, string]> = [
   ['/contact', 'Contact'],
 ];
 
-export function SiteFooter() {
-  return (
-    <footer className="footer muted">
-      <nav className="legal-nav" aria-label="Legal">
-        {LEGAL_LINKS.map(([to, label]) => (
-          <Link key={to} to={to}>{label}</Link>
-        ))}
-      </nav>
-      <p>Proctify — Secure Adaptive Digital Assessment. Offline LAN exams for college labs.
-        Free for colleges. Support: proctify.support@gmail.com.</p>
-      <p>Legal documents version {LEGAL_VERSION} · Last updated: {LEGAL_UPDATED}</p>
-    </footer>
-  );
-}
-
 export default function LegalLayout({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="container legal">
-      <p><Link to="/">← Proctify home</Link></p>
+      <p className="eyebrow">Legal</p>
       <h1>{title}</h1>
-      <p className="muted">Version {LEGAL_VERSION} · Last updated: {LEGAL_UPDATED} ·
-        Operator: {OWNER_NAME} · Contact: {CONTACT_EMAIL}</p>
-      <div className="card legal-note">
-        <strong>Template notice:</strong> this document is a starting template prepared for
-        Proctify. It is not legal advice. The owner must fill in every bracketed
-        placeholder and have the documents reviewed for their institution and jurisdiction
-        before public launch.
-      </div>
+      <p className="muted">Version {LEGAL_VERSION} · Last updated {LEGAL_UPDATED} ·
+        Operator: {OWNER_NAME} · Contact:{' '}
+        <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></p>
+      <nav className="legal-nav" aria-label="Legal documents">
+        {LEGAL_LINKS.map(([to, label]) => <Link key={to} to={to}>{label}</Link>)}
+      </nav>
       {children}
-      <SiteFooter />
     </main>
   );
 }

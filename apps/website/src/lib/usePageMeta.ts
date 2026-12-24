@@ -4,8 +4,8 @@ export interface PageMeta { title: string; description: string; image?: string; 
 
 const SITE = 'Proctify';
 export const DEFAULT_META: PageMeta = {
-  title: 'Proctify — Secure Adaptive Digital Assessment',
-  description: 'Proctify is an offline LAN examination system for college labs. Download the server and student kiosk installers and read the lab setup guide.',
+  title: 'Proctify — Prepare Anywhere, Examine Offline',
+  description: 'Faculty prepare exams anywhere in the Faculty Portal, publish a package, and the college lab pulls it down. Students write offline in locked kiosks — automatic seating, readiness checks, results back. No online student mode.',
   image: '/og-image.png',
 };
 

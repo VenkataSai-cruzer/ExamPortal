@@ -1,39 +1,55 @@
 # Proctify — Secure Adaptive Digital Assessment (Website)
 
-Download-only website for **Proctify**, the offline LAN examination system
-for college labs. This site has only:
+Public marketing site for **Proctify**, the hybrid examination system for
+college labs: faculty prepare anywhere in the Faculty Portal, publish an
+exam package, the lab pulls it down (internet only for sync), automatic
+Normal/Toast seating and readiness checks run locally, students write
+offline in locked kiosks, and results sync back. There is **no online
+student mode**.
 
-- Project details (Batch 16A, MVGR CSE, team and guide)
-- LAN installer downloads (latest GitHub Release of the LAN repo,
-  auto-updating installed apps — docs/AUTO-UPDATE.md)
-- Lab setup guide (`/setup`): server on the teacher PC, kiosk on student PCs
-- Legal pages and contact (proctify.support@gmail.com)
+Pages: landing (`/`), hybrid guide (`/guide`), downloads (`/downloads`),
+lab setup (`/setup`), support & FAQ (`/support`), contact (`/contact`),
+legal pages, and a Faculty Portal placeholder (`/faculty`).
 
-There is **no online exam mode**: no faculty/student login, no cloud
-database, no student join. Current focus is finishing the LAN system end to end. Online mode may
-come later; this website is download/setup only for now.
+## Faculty Login
 
-This website is part of the ExamPortal (Proctify LAN) repository, in the
-`website/` folder — no separate website repo. The LAN system is the rest of
-this repo (`backend/`, `frontend/`, `electron-student/`).
+The Faculty Portal is a **separate application**. Faculty Login is a plain
+anchor (full navigation) to `VITE_FACULTY_PORTAL_URL`. Set it at build time
+to the deployed portal URL:
+
+```bash
+VITE_FACULTY_PORTAL_URL=https://faculty.your-domain.example npm run build
+```
+
+When unset it defaults to `/faculty`, which renders a placeholder explaining
+the portal is separate. Set the variable before launch. See `.env.example`
+and `src/lib/site.ts`.
+
+## Downloads
+
+The downloads sections list the latest published release's installers
+automatically (Proctify Teacher + Student Kiosk) from the project's release
+hosting — publishing a release is the only step; the website never needs
+editing for a new version, and no hosting-provider branding is shown to
+visitors. Installed apps auto-update (docs/AUTO-UPDATE.md).
 
 ## Run / deploy
 
 ```bash
-cd website
+cd apps/website
 npm install
 npm run dev     # local
-npm run build   # website/dist/
+npm run build   # apps/website/dist/
 ```
 
-**Cloudflare Pages** (connect this GitHub repo):
-- Root directory: `website`
+**Cloudflare Pages:**
+- Root directory: `apps/website`
 - Build command: `npm run build`
 - Build output directory: `dist`
+- Environment variable: `VITE_FACULTY_PORTAL_URL` (deployed Faculty Portal)
 
-No environment variables are required. Optional privacy-friendly analytics
-is off by default (docs/ANALYTICS.md, `.env.example`).
-
+Optional privacy-friendly analytics is off by default (docs/ANALYTICS.md).
 Before public launch: set the production domain in `public/robots.txt` and
-`public/sitemap.xml`, and fill legal placeholders (effective date, city/state,
-licence choice).
+`public/sitemap.xml`, and set `VITE_FACULTY_PORTAL_URL`.
+
+Support: proctify.support@gmail.com

@@ -12,3 +12,43 @@ router.get('/apps-script/status',(req,res)=>res.json(appsScript.status()));
 router.get('/apps-script/packages',async(req,res)=>{try{res.json({packages:await appsScript.listPackages()})}catch(e){res.status(e.status||502).json({error:e.message})}});
 router.post('/apps-script/pull',async(req,res)=>{try{const result=await appsScript.pullAndImport(db,req.body?.package_id);logActivity(req.admin.username,'APPS_SCRIPT_PACKAGE_PULL',`exam=${result.exam_id} package=${result.package_id}`,req.ip);res.json({message:`Package pulled from faculty Drive and imported. ${result.seating.mode_label} seating auto-generated in this lab: ${result.seated}/${result.expected_students} seated. Confirm pre-exam preview, then Start Kiosk.`,...result})}catch(e){res.status(e.status||400).json({error:e.message})}});
 router.post('/apps-script/push-results/:examId',async(req,res)=>{if(!exam(req,res))return;try{const result=await appsScript.pushResults(db,Number(req.params.examId));logActivity(req.admin.username,'APPS_SCRIPT_RESULTS_PUSH',`exam=${req.params.examId} package=${result.package_id}`,req.ip);res.json({message:'Results pushed to faculty Sheet/Drive.',...result})}catch(e){res.status(e.status||502).json({error:e.message})}});
+
+// Faculty Portal (Supabase) pull/push. Same shape as the Apps Script
+// routes above: pull imports + auto-seats in this lab, push sends the
+// signed results package back. Secrets stay in backend/.env and are
+// never returned by /supabase/status (booleans only).
+const supabaseSync = require('../services/supabaseSync');
+router.get('/supabase/status', (req, res) => res.json(supabaseSync.status()));
+router.get('/supabase/packages', async (req, res) => {
+  try { res.json({ packages: await supabaseSync.listPackages() }); }
+  catch (e) { res.status(e.status || 502).json({ error: e.message }); }
+});
+router.post('/supabase/pull', async (req, res) => {
+  try {
+    const result = await supabaseSync.pullAndImport(db, req.body?.package_id || null);
+    logActivity(req.admin.username, 'SUPABASE_PACKAGE_PULL',
+      `exam=${result.exam_id} package=${result.package_id}`, req.ip);
+    res.json({
+      message: `Package pulled from Faculty Portal and imported. ${result.seating.mode_label} `
+        + `seating auto-generated in this lab: ${result.seated}/${result.expected_students} seated. `
+        + 'Confirm pre-exam preview, then Start Kiosk.',
+      ...result,
+    });
+  } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
+router.post('/supabase/push-results/:examId', async (req, res) => {
+  if (!exam(req, res)) return;
+  try {
+    const result = await supabaseSync.pushResults(db, Number(req.params.examId),
+      undefined, { force: req.body?.force === true });
+    logActivity(req.admin.username, 'SUPABASE_RESULTS_PUSH',
+      `exam=${req.params.examId} package=${result.package_id}`
+      + `${result.already_pushed ? ' already_pushed' : ''}`, req.ip);
+    res.json({
+      message: result.already_pushed
+        ? 'These results were already pushed to the Faculty Portal; nothing changed.'
+        : 'Results pushed to Faculty Portal.',
+      ...result,
+    });
+  } catch (e) { res.status(e.status || 502).json({ error: e.message }); }
+});

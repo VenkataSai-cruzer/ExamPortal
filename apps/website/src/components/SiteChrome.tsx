@@ -1,0 +1,111 @@
+import { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import { FACULTY_PORTAL_URL, LEGAL_UPDATED, LEGAL_VERSION, SUPPORT_EMAIL } from '../lib/site';
+
+const NAV: Array<[string, string]> = [
+  ['/guide', 'How it works'],
+  ['/downloads', 'Downloads'],
+  ['/setup', 'Lab setup'],
+  ['/support', 'Support'],
+];
+
+export function BrandMark() {
+  return (
+    <span className="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 32 32" width="30" height="30" role="img">
+        <rect x="1" y="1" width="30" height="30" rx="8" fill="#1d4ed8" />
+        <path d="M10 23V9h6.2a5 5 0 0 1 0 10H13" fill="none" stroke="#fff"
+          strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="22.5" cy="22.5" r="2.4" fill="#38bdf8" />
+      </svg>
+    </span>
+  );
+}
+
+/** Faculty Login is a separate application: plain anchor, full navigation. */
+export function FacultyLoginButton({ className = 'btn btn-faculty' }: { className?: string }) {
+  return <a className={className} href={FACULTY_PORTAL_URL}>Faculty Login</a>;
+}
+
+export function SiteHeader() {
+  const [open, setOpen] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => { setOpen(false); }, [pathname]);
+
+  return (
+    <header className="site-header">
+      <div className="header-inner">
+        <Link className="brand" to="/" aria-label="Proctify home">
+          <BrandMark />
+          <span className="brand-text">Proctify<small>Secure Adaptive Digital Assessment</small></span>
+        </Link>
+        <button type="button" className="nav-toggle" aria-expanded={open}
+          aria-controls="primary-nav" onClick={() => setOpen((v) => !v)}>
+          <span className="sr-only">{open ? 'Close menu' : 'Open menu'}</span>
+          <span aria-hidden="true">{open ? '✕' : '☰'}</span>
+        </button>
+        <nav id="primary-nav" className={open ? 'primary-nav open' : 'primary-nav'}
+          aria-label="Primary">
+          {NAV.map(([to, label]) => (
+            <NavLink key={to} to={to}
+              className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+              {label}
+            </NavLink>
+          ))}
+          <FacultyLoginButton />
+        </nav>
+      </div>
+    </header>
+  );
+}
+
+const FOOTER_COLS: Array<[string, Array<[string, string]>]> = [
+  ['Product', [
+    ['/guide', 'How Proctify works'],
+    ['/downloads', 'Downloads'],
+    ['/setup', 'Lab setup guide'],
+    ['/support', 'Support & FAQ'],
+  ]],
+  ['Legal', [
+    ['/privacy', 'Privacy Policy'],
+    ['/terms', 'Terms of Service'],
+    ['/cookies', 'Cookie Policy'],
+    ['/license', 'Licence'],
+    ['/acceptable-use', 'Acceptable Use'],
+    ['/data-retention', 'Data Retention'],
+  ]],
+];
+
+export function SiteFooter() {
+  return (
+    <footer className="site-footer">
+      <div className="footer-inner">
+        <div className="footer-brand">
+          <Link className="brand" to="/" aria-label="Proctify home">
+            <BrandMark />
+            <span className="brand-text">Proctify<small>Secure Adaptive Digital Assessment</small></span>
+          </Link>
+          <p className="muted">
+            Faculty prepare exams from anywhere. Students write them offline,
+            locked in, on the college lab network.
+          </p>
+          <p className="muted">
+            Support: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+          </p>
+          <FacultyLoginButton className="btn secondary" />
+        </div>
+        {FOOTER_COLS.map(([heading, links]) => (
+          <nav className="footer-col" key={heading} aria-label={heading}>
+            <h2>{heading}</h2>
+            {links.map(([to, label]) => <Link key={to} to={to}>{label}</Link>)}
+            {heading === 'Product' && <Link to="/contact">Contact</Link>}
+          </nav>
+        ))}
+      </div>
+      <div className="footer-legal muted">
+        <p>© {new Date().getFullYear()} Proctify. Built for college labs — free for colleges.</p>
+        <p>Legal documents version {LEGAL_VERSION} · Last updated {LEGAL_UPDATED}</p>
+      </div>
+    </footer>
+  );
+}

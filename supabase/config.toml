@@ -1,0 +1,31 @@
+# Proctify Faculty Portal — Supabase project config.
+# Used by the Supabase CLI (`supabase link`, `supabase db push`,
+# `supabase config push`). Dashboard settings remain the source of truth
+# for the hosted project; see docs/FACULTY-PORTAL.md for exact steps.
+# NEVER put the service_role key or a lab pairing token in this file.
+project_id = "proctify"
+
+[api]
+enabled = true
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+major_version = 15
+
+[auth]
+enabled = true
+# Replace with the deployed Faculty Portal origin before `config push`.
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/**"]
+enable_signup = true
+
+[auth.external.google]
+enabled = true
+# Set in the shell/CI environment, never commit real values:
+#   SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID
+#   SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+skip_nonce_check = false

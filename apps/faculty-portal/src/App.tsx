@@ -195,9 +195,9 @@ export default function App() {
 
   const ctx: Ctx = { data, facultyId, mode, applyUpserts, removeRow, notify, go: setTab };
   const tabs: [Tab, string][] = [
-    ['overview', 'Overview'], ['classes', 'Classes'], ['subjects', 'Subjects'],
-    ['students', 'Students'], ['questions', 'Questions'], ['exams', 'Exam drafts'],
-    ['publish', 'Publish package'], ['labs', 'Labs'], ['results', 'Results'],
+    ['overview', 'Home'], ['classes', 'Classes'], ['subjects', 'Subjects'],
+    ['students', 'Students'], ['questions', 'Questions'], ['exams', 'Exams'],
+    ['publish', 'Publish'], ['labs', 'Labs'], ['results', 'Results'],
   ];
 
   return (
@@ -401,14 +401,11 @@ function Overview({ ctx, syncNote, profile }: { ctx: Ctx; syncNote: string; prof
         </div>
       </section>
       <section className="card">
-        <h3>How it works</h3>
+        <h3>Simple flow</h3>
         <ol className="steps">
-          <li>Add your <strong>classes</strong> and <strong>subjects</strong> once (canonical codes, e.g. III-CSE-A, DATA-STRUCTURES).</li>
-          <li>Add <strong>students</strong> and <strong>questions</strong> — type them, or import CSV/Excel and review the editable preview before saving.</li>
-          <li>Create an <strong>exam draft</strong>: class, subject, duration, questions per student, seating <strong>Normal</strong> (roll-number order) or <strong>Toast</strong> (random).</li>
-          <li>One-time: open <strong>Labs</strong>, create a pairing code for the lab, and enter the 6-digit code in Teacher Hybrid. Package key is automatic — nothing else to copy.</li>
-          <li><strong>Publish</strong>: select the lab (your latest active lab is selected by default), build the signed package, download it or upload it to Supabase for the lab.</li>
-          <li>The lab imports the package and runs the exam offline on kiosks. Afterwards, import the signed <strong>results package</strong> here to view scores.</li>
+          <li><strong>Prepare once:</strong> classes, subjects, students, questions (type or import CSV/Excel/PDF and review before saving).</li>
+          <li><strong>Create exam → Publish:</strong> pick class, subject, duration, seating Normal (roll order) or Toast (random), then Publish to lab. One-time only: pair the lab with a 6-digit code from <strong>Labs</strong>.</li>
+          <li><strong>Lab runs it offline</strong> on kiosks; results come back here automatically.</li>
         </ol>
         <p className="muted small">
           There is no online student mode. Answer keys are encrypted inside every
@@ -1038,7 +1035,7 @@ function LabsSection({ ctx }: { ctx: Ctx }) {
       const { code, expiresAt } = await createLabPairing(ctx.facultyId, name);
       setFresh({ labName: name, code, expiresAt });
       await load();
-      ctx.notify('Pairing code created. Enter it in Teacher Hybrid within 10 minutes.');
+      ctx.notify('Pairing code created. Enter it in Teacher → Receive Exam within 10 minutes.');
     } catch (e: any) { setError(e.message || String(e)); }
     finally { setBusy(false); }
   };
@@ -1048,8 +1045,7 @@ function LabsSection({ ctx }: { ctx: Ctx }) {
       <h2>Lab pairing</h2>
       <p className="muted small">
         One-time per lab. Create a 6-digit code here, enter it in
-        Teacher Hybrid on the lab PC within 10 minutes — done. No env
-        paste, no restart, no manual secret. Package key is automatic.
+        Teacher → Receive Exam on the lab PC within 10 minutes — done.
       </p>
       {error && <p className="alert error">{error}</p>}
       <div className="form-grid">
@@ -1061,19 +1057,19 @@ function LabsSection({ ctx }: { ctx: Ctx }) {
       </div>
       {fresh && (
         <div className="alert warn">
-          <strong>Enter this code in Teacher Hybrid on the {fresh.labName} PC:</strong>
+          <strong>Enter this code in Teacher → Receive Exam on the {fresh.labName} PC:</strong>
           <div style={{ fontSize: 40, letterSpacing: 8, fontWeight: 800 }}>{fresh.code}</div>
-          <p>Valid 10 minutes, one use only (until {new Date(fresh.expiresAt).toLocaleTimeString()}). No env paste or restart.</p>
+          <p>Valid 10 minutes, one use only (until {new Date(fresh.expiresAt).toLocaleTimeString()}).</p>
           <button className="btn ghost" onClick={() => setFresh(null)}>Hide code</button>
         </div>
       )}
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Lab</th><th>Code</th><th>Created</th><th>Last used</th><th>Status</th><th /></tr></thead>
+          <thead><tr><th>Lab</th><th>Pairing</th><th>Created</th><th>Last used</th><th>Status</th><th /></tr></thead>
           <tbody>
             {labs.map((l) => (
               <tr key={l.id}>
-                <td>{l.lab_name}</td><td><code>{l.token_prefix || 'proctify_lab_'}…</code></td>
+                <td>{l.lab_name}</td><td className="muted">paired</td>
                 <td>{new Date(l.created_at).toLocaleDateString()}</td>
                 <td>{l.last_used_at ? new Date(l.last_used_at).toLocaleString() : 'Never'}</td>
                 <td>{l.revoked_at
@@ -1223,11 +1219,38 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
     return row;
   };
 
+  // One click: build + send to lab. Download file is Advanced fallback.
+  const publishToLab = async () => {
+    if (!draft || !classRow || !subjectRow || !selectedLab || problems.length) return;
+    setBusy('publish'); setError('');
+    try {
+      const packageKey = await getLabPackageKey(selectedLab.id);
+      const pkg = await buildExamPackage({
+        draft, classRow, subjectRow, classes: data.classes, subjects: data.subjects,
+        questions, students, packageKey,
+      });
+      setBuilt(pkg);
+      // recordPackage uses draft state; inline the same upsert with pkg.
+      const row: PackageRow = {
+        id: data.packages.find((x) => x.package_id === pkg.package_id)?.id || uid(),
+        faculty_id: ctx.facultyId, package_id: pkg.package_id, kind: 'exam',
+        exam_draft_id: draft.id, title: pkg.exam.title,
+        class_code: pkg.summary.class_code, subject_code: pkg.summary.subject_code,
+        checksum: pkg.checksum, summary: pkg.summary, package: pkg, created_at: now(),
+      };
+      const entries: [TableName, any][] = [['packages', row]];
+      if (draft.status !== 'published') entries.push(['exam_drafts', { ...draft, status: 'published', updated_at: now() }]);
+      await ctx.applyUpserts(entries);
+      ctx.notify(`Published to ${selectedLab.lab_name}. In the lab: Receive Exam → Receive exam & do seating.`);
+    } catch (e: any) { setError(e.message || String(e)); }
+    finally { setBusy(''); }
+  };
+
   const download = async () => {
     if (!built) return;
     downloadJson(packageFilename(built), built);
     if (!data.packages.some((p) => p.package_id === built.package_id)) await recordPackage(built);
-    ctx.notify('Package downloaded. Import it on the lab server: Hybrid Sync → Import exam package.');
+    ctx.notify('Exam file downloaded. In the lab: Receive Exam → Advanced → Import exam file.');
   };
 
   const upload = async () => {
@@ -1245,12 +1268,10 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
   return (
     <>
       <section className="card">
-        <h2>Publish signed exam package</h2>
+        <h2>Publish to lab</h2>
         <p className="muted small">
-          Format <code>proctify-sync-v1</code>, HMAC-SHA256 signed, answer key
-          HMAC-stream encrypted — the same package the lab already imports.
-          Seating travels as a mode only (lab-agnostic): the importing lab seats
-          students on its own PCs.
+          One click sends the exam to your lab. Seating is done in the lab
+          on its own PCs. Answer key stays encrypted until the lab exam.
         </p>
         <div className="form-grid">
           <label className="field span2"><span>Exam draft</span>
@@ -1265,9 +1286,7 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
             selectLab={(id) => { selectLab(id); setBuilt(null); }} />
         </div>
         <p className="muted small">
-          Your latest active lab is selected by default. The package is signed
-          automatically with that lab’s key — there is no key to enter,
-          generate, or copy.
+          Your latest paired lab is selected by default. Nothing to copy.
           {ctx.mode === 'supabase' && !labsLoading && !selectedLab && (
             <> <button className="btn ghost small" onClick={() => ctx.go('labs')}>Pair a lab</button></>
           )}
@@ -1287,26 +1306,33 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
         )}
         {error && <p className="alert error">{error}</p>}
         <div className="row gap wrap">
-          <button className="btn" disabled={problems.length > 0 || labsLoading || busy === 'build'} onClick={build}>
-            {busy === 'build' ? 'Building…' : 'Build signed package'}
-          </button>
-          <button className="btn secondary" disabled={!built} onClick={download}>Download package (.sync.json)</button>
-          <button className="btn secondary" disabled={!built || busy === 'upload'} onClick={upload}>
-            {busy === 'upload' ? 'Uploading…' : ctx.mode === 'supabase' ? 'Upload to Supabase (packages)' : 'Save package locally (demo)'}
+          <button className="btn" disabled={problems.length > 0 || labsLoading || busy === 'publish'} onClick={publishToLab}>
+            {busy === 'publish' ? 'Publishing…' : 'Publish to lab'}
           </button>
         </div>
         {built && (
           <p className="alert info small">
-            Built <code>{packageFilename(built)}</code> · {built.summary.questions} questions ·{' '}
-            {built.summary.students} students · seating {built.seating.mode_label} ·{' '}
-            checksum <code>{String(built.checksum).slice(0, 12)}…</code> · answer key encrypted
-            ({built.answer_key_encrypted.alg}). Self-check passed.
+            Published · {built.summary.questions} questions · {built.summary.students} students ·
+            seating {built.seating.mode_label}. Lab: Receive Exam → Receive exam &amp; do seating.
           </p>
         )}
+        <details>
+          <summary className="muted small">Advanced — exam file (no-internet lab)</summary>
+          <div className="row gap wrap" style={{ marginTop: 8 }}>
+            <button className="btn secondary" disabled={problems.length > 0 || labsLoading || busy === 'build'} onClick={build}>
+              {busy === 'build' ? 'Building…' : 'Build exam file'}
+            </button>
+            <button className="btn secondary" disabled={!built} onClick={download}>Download exam file</button>
+            <button className="btn secondary" disabled={!built || busy === 'upload'} onClick={upload}>
+              {busy === 'upload' ? 'Uploading…' : 'Upload built file'}
+            </button>
+          </div>
+          <p className="muted small">Signed and encrypted automatically; the lab imports it under Receive Exam → Advanced.</p>
+        </details>
       </section>
 
       <section className="card">
-        <h3>Published packages <span className="muted">({data.packages.length})</span></h3>
+        <h3>Published exams <span className="muted">({data.packages.length})</span></h3>
         <div className="table-wrap">
           <table>
             <thead><tr><th>Exam</th><th>Class / Subject</th><th>Questions</th><th>Students</th><th>Seating</th><th>Published</th><th /></tr></thead>

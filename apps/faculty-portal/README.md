@@ -90,13 +90,13 @@ self-checked in the browser (checksum, signature, answer-key decrypt)
 before download/upload.
 
 Publish actions: **Download** `.sync.json` for manual lab import
-(Hybrid Sync → Import exam package), and/or **Upload to Supabase**
+(Receive Exam → Advanced → Import exam file), and/or **Upload to Supabase**
 `packages` table for the lab to pull.
 
 ## Results
 
 Import the signed results package exported from the lab after End Exam
-(Hybrid Sync → Export results package), or refresh from the Supabase
+(Receive Exam → Send results / Advanced export), or refresh from the Supabase
 `results` table. Checksum is always verified; the signature is verified
 when checkable (HMAC if the package key is entered this session, Ed25519
 for lab-exported packages where the browser supports it). Scores,

@@ -96,6 +96,7 @@ export default function CCTV() {
   const [expectedInput, setExpectedInput] = useState('');
   const [showUrl, setShowUrl] = useState<Record<number, boolean>>({});
   const [expectedError, setExpectedError] = useState('');
+  const [startAfterSetup, setStartAfterSetup] = useState(false);
 
   const loadInFlight = useRef(false);
   const load = useCallback(async () => {
@@ -197,6 +198,28 @@ export default function CCTV() {
     }
   };
 
+  // One button: Start detection. If setup is needed it runs first
+  // (automatic, no terminal/Python steps) and detection starts itself
+  // when setup finishes. Stop is the only other state.
+  const startDetection = async () => {
+    if (!native?.environment?.ready) {
+      setStartAfterSetup(true);
+      await nativeAction('setup');
+    } else {
+      await nativeAction('start');
+    }
+  };
+  useEffect(() => {
+    if (!startAfterSetup || !native) return;
+    if (native.setup?.running) return;
+    if (native.setup && native.setup.ok === false) { setStartAfterSetup(false); return; }
+    if (native.environment?.ready && !native.running) {
+      setStartAfterSetup(false);
+      nativeAction('start');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startAfterSetup, native?.setup?.running, native?.setup?.ok, native?.environment?.ready, native?.running]);
+
   const nativeAction = async (action: 'start' | 'stop' | 'setup') => {
     setBusy(`native-${action}`);
     try {
@@ -258,17 +281,10 @@ export default function CCTV() {
   };
 
 
-  const envReady = !!native?.environment?.ready;
   const hasSavedCamera = !!(slots[1] || slots[2]);
-  const startBlocker = native?.environment?.checking && !envReady
-    ? 'Checking Python/detector on this PC… this page updates itself in a few seconds.'
-    : !native?.environment
-    ? 'Could not check Python/detector on this PC. Refresh the page; if it persists, press Set up detection, then Start.'
-    : !envReady
-    ? (native?.environment?.error || 'Python/detector is not set up on this PC yet — press Set up detection, then Start.')
-    : !hasSavedCamera
-      ? 'Save Camera 1 (or Camera 2) below first, then press Start detection.'
-      : '';
+  const startBlocker = !hasSavedCamera
+    ? 'Save Camera 1 (or Camera 2) below first, then press Start detection.'
+    : '';
 
   if (!loaded) {
     return (
@@ -323,7 +339,7 @@ export default function CCTV() {
         </ul>
         {!frigateConfigured && (
           <p className="text-xs text-gray-500 mt-2">
-            Start native detection below (no Docker). Mock alerts prove the
+            Press Start detection below. Mock alerts (Advanced) prove the
             alert pipeline at home without any camera.
           </p>
         )}
@@ -334,7 +350,7 @@ export default function CCTV() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="font-semibold">
-              Native detection — no Docker{' '}
+              Detection{' '}
               {native?.health?.framesFlowing
                 ? '(ON — frames flowing)'
                 : native?.running
@@ -344,11 +360,9 @@ export default function CCTV() {
                     : '(stopped)'}
             </div>
             <p className="mt-1">
-              Person / phone / movement detection runs on this PC
-              (Python + OpenCV + YOLOX-Tiny). Save Camera 1/2, then Start.
-              {native?.environment && !native.environment.ready && !native.running
-                ? ` Setup needed: ${native.environment.error || 'press Set up detection.'}`
-                : ''}
+              Person / phone / movement detection runs on this PC.
+              Save Camera 1/2, then press Start detection — first-time
+              setup is automatic.
               {native?.running && native.pid ? ` PID ${native.pid}.` : ''}
             </p>
             {native?.running && !native.health?.framesFlowing && (
@@ -379,30 +393,23 @@ export default function CCTV() {
                 <option value={10}>10 fps (heavy CPU)</option>
               </select>
             </label>
-            {!envReady && !native?.running && (
-              <button className="btn-primary" disabled={busy === 'native-setup' || native?.setup?.running}
-                onClick={() => nativeAction('setup')}>
-                {native?.setup?.running ? 'Setting up detection…' : 'Set up detection (one click)'}
-              </button>
-            )}
             {native?.running ? (
               <button className="btn-secondary" disabled={busy === 'native-stop'}
                 onClick={() => nativeAction('stop')}>
                 {busy === 'native-stop' ? 'Stopping…' : 'Stop detection'}
               </button>
             ) : (
-              <button className="btn-primary" disabled={busy === 'native-start' || !!startBlocker}
+              <button className="btn-primary" disabled={busy === 'native-start' || busy === 'native-setup' || native?.setup?.running || !!startBlocker}
                 title={startBlocker || undefined}
-                onClick={() => nativeAction('start')}>
-                {busy === 'native-start' ? 'Starting…' : 'Start detection (no Docker)'}
+                onClick={startDetection}>
+                {native?.setup?.running || busy === 'native-setup' ? 'Setting up detection…'
+                  : busy === 'native-start' ? 'Starting…' : 'Start detection'}
               </button>
             )}
           </div>
         </div>
         {!native?.running && startBlocker && (
-          <p className="mt-2 font-medium" role="status">
-            Start detection is disabled: {startBlocker}
-          </p>
+          <p className="mt-2 font-medium" role="status">{startBlocker}</p>
         )}
         {native?.health && native.health.cameras.length > 0 && (
           <ul className="mt-2 grid sm:grid-cols-2 gap-1 text-xs">
@@ -426,9 +433,8 @@ export default function CCTV() {
           </ul>
         )}
         <p className="text-xs mt-2 opacity-80">
-          Setup is automatic: press Set up detection once. It installs the
-          detector environment and verified model on this PC; no terminal,
-          Docker or manual Python steps. Accuracy honesty: small CPU model;
+          First Start sets everything up automatically on this PC — no
+          terminal or manual steps. Accuracy honesty: small CPU model;
           phones at distance/under desks can be missed. Teacher review only.
         </p>
         {native?.setup && (native.setup.running || native.setup.logs.length > 0) && (
@@ -562,7 +568,7 @@ export default function CCTV() {
           <p>Phone and laptop must be on the <b>same Wi-Fi</b>. Keep the phone plugged in, screen awake,
             placed high in a corner like a lab camera. Full steps: <code>docs/HOME-CAMERA-TEST.md</code>.</p>
           <p>A phone proves reachability and the alert pipeline. Real person/phone detection:
-            press <b>Start detection (no Docker)</b> above — the mock alerts below prove pop-up,
+            press <b>Start detection</b> above — the mock alerts below prove pop-up,
             sound, Live Monitor and snapshot flow without a camera.</p>
         </div>
       </details>
@@ -597,10 +603,9 @@ export default function CCTV() {
             {expectedError && <span role="alert" className="text-xs text-red-600">{expectedError}</span>}
           </div>
         </div>
-        <div>
-          <div className="text-sm font-medium text-gray-800 mb-2">
-            Test the alert pipeline (no camera or Frigate needed) — these send TEST alerts
-          </div>
+        <details>
+          <summary className="cursor-pointer text-sm font-medium text-gray-800">Advanced — test alerts (no camera needed)</summary>
+          <div className="mt-2">
           <div className="flex flex-wrap gap-2">
             {MOCK_TYPES.map((m) => (
               <button key={m.type} className="btn-secondary btn-sm" disabled={busy === m.type}
@@ -612,7 +617,8 @@ export default function CCTV() {
           <p className="text-xs text-gray-400 mt-2">
             Mock alerts are labelled TEST below and in Live Monitor, with pop-up/sound if enabled. They are not real detections.
           </p>
-        </div>
+          </div>
+        </details>
       </div>
 
       <div className="card p-3">

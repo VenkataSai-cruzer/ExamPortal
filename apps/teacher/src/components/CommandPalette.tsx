@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom';
 // Ctrl/Cmd+K quick navigation, like modern SaaS products. Faculty can
 // jump to any section (and common actions) without hunting the sidebar.
 const ITEMS = [
-  { label: 'Dashboard', to: '/admin/dashboard', hint: 'Overview' },
+  { label: 'Home', to: '/admin/dashboard', hint: 'Overview' },
+  { label: 'Receive Exam', to: '/admin/sync', hint: 'Faculty Portal exam → lab' },
   { label: 'Students', to: '/admin/students', hint: 'Manage students' },
   { label: 'Import students', to: '/admin/students/import', hint: 'Excel / CSV' },
   { label: 'Questions', to: '/admin/questions', hint: 'Question bank' },
@@ -15,7 +16,7 @@ const ITEMS = [
   { label: 'Reports', to: '/admin/reports', hint: 'Analytics' },
   { label: 'CCTV', to: '/admin/cctv', hint: 'Cameras & AI alerts' },
   { label: 'Lab Companion', to: '/admin/lab-companion', hint: 'Mobile lab control & readiness' },
-  { label: 'Kiosks', to: '/admin/kiosks', hint: 'Student PCs' },
+  { label: 'Laboratory', to: '/admin/kiosks', hint: 'Student PCs, CCTV, seating' },
   { label: 'Seating', to: '/admin/seating', hint: 'Seat plans' },
   { label: 'System Updates', to: '/admin/system-updates', hint: 'Fleet updates' },
   { label: 'Retention', to: '/admin/retention', hint: 'Data retention' },

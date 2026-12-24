@@ -10,7 +10,7 @@ test('faculty portal Labs tab creates/revokes pairing, token shown once, hash on
   const lib = read('apps/faculty-portal/src/lib/labPairing.ts');
   assert.match(app, /LabsSection/);
   assert.match(app, /Create pairing code/);
-  assert.match(app, /Enter this code in Teacher Hybrid/);
+  assert.match(app, /Enter this code in Teacher → Receive Exam/);
   assert.doesNotMatch(app, /Copy setup block/);
   assert.match(lib, /pairing_code_hash: await sha256Hex\(code\)/);
   assert.doesNotMatch(lib, /token:\s*token|raw_token/);
@@ -22,7 +22,8 @@ test('lab guidance is 3 steps, no SQL for pairing', () => {
   const sync = read('apps/teacher/src/pages/admin/Sync.tsx');
   const docs = read('docs/FACULTY-PORTAL.md');
   assert.match(sync, /Faculty Portal → Labs/);
-  assert.match(sync, /No env paste, no restart/);
+  assert.match(sync, /One time only/);
+  assert.doesNotMatch(sync, /env paste/);
   assert.doesNotMatch(sync, /CBT_SUPABASE_SERVICE_KEY/);
   assert.doesNotMatch(docs, /insert into public\.lab_pairings/);
 });

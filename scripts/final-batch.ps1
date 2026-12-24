@@ -194,7 +194,7 @@ Write-Host 'Builds OK.'
 Step '4/7 CCTV native detection setup (no Docker)'
 Update-PathFromRegistry
 if ($SkipCctv) {
-  Write-Host 'Skipped (-SkipCctv). Teacher page CCTV > Set up detection does the same later.'
+  Write-Host 'Skipped (-SkipCctv). Teacher page CCTV > Start detection sets up automatically later.'
 } else {
   & powershell -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\setup-native-detection.ps1')
   if ($LASTEXITCODE -ne 0) {

@@ -491,7 +491,7 @@ router.post('/test-url', requireFacultyScope, async (req, res) => {
     preview_path: parsed.protocol === 'rtsp' ? null : paths.stream,
     snapshot_path: parsed.protocol === 'rtsp' ? null : paths.snapshot,
     message: result.ok && parsed.protocol !== 'rtsp'
-      ? `${result.message} Live preview is shown below — save to keep it, then press Start detection (no Docker). Preview alone is not detection.`
+      ? `${result.message} Live preview is shown below — save to keep it, then press Start detection. Preview alone is not detection.`
       : result.message });
 });
 
@@ -542,8 +542,8 @@ router.get('/native/status', async (req, res) => {
     environment: nativeDetector.checkEnvironmentCached() } });
 });
 
-router.post('/native/setup', requireFacultyScope, (req, res) => {
-  const result = nativeDetector.startSetup();
+router.post('/native/setup', requireFacultyScope, async (req, res) => {
+  const result = await nativeDetector.startSetup();
   if (!result.ok) return res.status(400).json({ error: result.error, native: nativeDetector.status() });
   logActivity('admin', 'CCTV_NATIVE_SETUP_STARTED', '', req.ip);
   res.json({ message: 'Setting up detection on this PC. This page updates itself.', native: nativeDetector.status() });

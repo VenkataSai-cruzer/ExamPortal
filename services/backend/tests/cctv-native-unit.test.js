@@ -132,8 +132,8 @@ test('checkEnvironment reports the Store stub as no usable Python', async () => 
     const env = await nativeDetector.checkEnvironment(true);
     assert.strictEqual(env.command, null);
     assert.strictEqual(env.ready, false);
-    assert.match(env.error, /Store|app execution aliases/);
-    assert.match(env.error, /setup-native-detection/);
+    assert.match(env.error, /automatically/);
+    assert.match(env.error, /Start detection/);
   } finally {
     delete process.env.FAKE_PY_EXECUTABLE;
   }

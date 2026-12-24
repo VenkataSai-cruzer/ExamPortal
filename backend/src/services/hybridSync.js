@@ -52,8 +52,25 @@ function encrypt(obj) {
     data: data.toString('base64url'),
   };
 }
+function hmacStreamDecrypt(enc) {
+  const key = packageKey();
+  const keyId = crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+  if (enc.key_id !== keyId) throw new Error('Answer-key encryption key does not match this lab server. Configure the same CBT_SYNC_PACKAGE_KEY used by the preparation portal.');
+  const iv = Buffer.from(enc.iv, 'base64url');
+  const data = Buffer.from(enc.data, 'base64url');
+  const tag = crypto.createHmac('sha256', key).update(Buffer.concat([Buffer.from('proctify-tag:'), iv, data])).digest('base64url');
+  if (!crypto.timingSafeEqual(Buffer.from(tag), Buffer.from(String(enc.tag || '')))) throw new Error('Answer-key decryption failed — package was changed or key is wrong.');
+  const out = Buffer.alloc(data.length);
+  for (let off = 0, counter = 0; off < data.length; off += 32, counter++) {
+    const block = crypto.createHmac('sha256', key)
+      .update(Buffer.concat([Buffer.from('proctify-stream:'), iv, Buffer.from(String(counter))])).digest();
+    for (let i = 0; i < 32 && off + i < data.length; i++) out[off + i] = data[off + i] ^ block[i];
+  }
+  return JSON.parse(out.toString('utf8'));
+}
 function decrypt(enc) {
   if (!enc) return null;
+  if (enc.alg === 'HMAC-STREAM-V1') return hmacStreamDecrypt(enc);
   if (enc.key_id !== sha(packageKey()).slice(0, 16)) {
     throw new Error('Answer-key encryption key does not match this lab server. Configure the same CBT_SYNC_PACKAGE_KEY used by the preparation portal.');
   }
@@ -81,11 +98,20 @@ function signPackage(payload) {
 }
 function verifyPackage(pkg) {
   if (!pkg || pkg.format !== 'proctify-sync-v1') throw new Error('Not a Proctify sync package.');
-  const { checksum, signature, signing_public_key, signing_key_id, ...rest } = pkg;
+  const { checksum, signature, signing_public_key, signing_key_id, signature_alg, ...rest } = pkg;
   if (sha(rest) !== checksum) throw new Error('Package checksum mismatch — file was changed or corrupted.');
   const trusted = process.env.CBT_SYNC_TRUSTED_PUBLIC_KEY;
   if (trusted && trusted.trim() !== String(signing_public_key || '').trim()) {
     throw new Error('Package signer is not trusted by this lab server.');
+  }
+  if (signature_alg === 'HMAC-SHA256') {
+    const expected = crypto.createHmac('sha256', packageKey())
+      .update(canonical({ ...rest, checksum })).digest('base64url');
+    const a = Buffer.from(expected); const b = Buffer.from(String(signature || ''));
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      throw new Error('Package signature verification failed.');
+    }
+    return true;
   }
   let ok = false;
   try {

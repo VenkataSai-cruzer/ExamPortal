@@ -31,6 +31,7 @@ export default function Sync() {
   const [seatingMode, setSeatingMode] = useState<'normal' | 'toast'>('normal');
   const [exactAssignments, setExactAssignments] = useState(false);
   const [lastImport, setLastImport] = useState<ImportResult | null>(null);
+  const [appsScript, setAppsScript] = useState<any>(null);
 
   const loadStatus = () => api.get('/sync/status')
     .then((r) => setPackages(r.data.packages || [])).catch(() => {});
@@ -42,6 +43,7 @@ export default function Sync() {
       if (list[0]) setExamId(String(list[0].id));
     }).catch((e) => toast.error(apiErrorMessage(e)));
     loadStatus();
+    api.get('/sync/apps-script/status').then((r) => setAppsScript(r.data)).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -110,6 +112,22 @@ export default function Sync() {
       toast.success(r.data.message || 'Kiosks started. Students are in the lobby.');
       const readyRes = await api.get(`/sync/readiness/${examId}`);
       setReady(readyRes.data);
+    } catch (e) { toast.error(apiErrorMessage(e)); } finally { setBusy(false); }
+  };
+  const pullAppsScript = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post('/sync/apps-script/pull', {});
+      toast.success(r.data.message);
+      setLastImport(r.data); setExamId(String(r.data.exam_id)); setReady(r.data.readiness);
+      loadStatus();
+    } catch (e) { toast.error(apiErrorMessage(e)); } finally { setBusy(false); }
+  };
+  const pushAppsScriptResults = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post(`/sync/apps-script/push-results/${examId}`, {});
+      toast.success(r.data.message); loadStatus();
     } catch (e) { toast.error(apiErrorMessage(e)); } finally { setBusy(false); }
   };
   const tally = lastImport?.tally;
@@ -196,6 +214,28 @@ export default function Sync() {
           seating automatically. Answer key/model answers are encrypted in
           the package and decrypted only on the lab server.
         </p>
+      </div>
+
+      <div className="card">
+        <h2>Google Apps Script — faculty Drive</h2>
+        <p className="page-subtitle">
+          Faculty prepare in their own Sheet/Drive and publish from the
+          Proctify menu. This lab pulls the signed package, tallies the
+          class, auto-seats on its own systems, runs the exam offline,
+          then pushes results back to the faculty Sheet. No online
+          student mode.
+        </p>
+        <p>{appsScript?.configured
+          ? 'Configured on this lab server.'
+          : 'Not configured: set CBT_APPS_SCRIPT_URL and CBT_APPS_SCRIPT_PAIRING_KEY in backend/.env and restart. See docs/APPS-SCRIPT-DRIVE-HYBRID.md.'}</p>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn-primary" disabled={busy || !appsScript?.configured} onClick={pullAppsScript}>
+            Pull latest package from faculty Drive
+          </button>
+          <button className="btn-secondary" disabled={busy || !examId || !appsScript?.configured} onClick={pushAppsScriptResults}>
+            Push results to faculty Sheet
+          </button>
+        </div>
       </div>
 
       {lastImport && tally && seating && (

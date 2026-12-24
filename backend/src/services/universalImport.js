@@ -184,7 +184,8 @@ function validateRow(kind, row) {
     if (!row.class_name) errors.push('class_name is missing.');
   } else {
     if (!row.subject) errors.push('subject is missing.');
-    if (!row.class_name) errors.push('class_name is missing.');
+    // class_name is optional for questions (blank = any section, class_id NULL),
+    // matching the question bank and the preview UI. Students require a class.
     if (!row.question_text) errors.push('question_text is missing.');
     for (const f of ['option_a', 'option_b', 'option_c', 'option_d']) {
       if (!row[f]) errors.push(`${f} is missing.`);
@@ -766,7 +767,7 @@ async function extractPdf(kind, buffer) {
     warnings.push('PDF questions are read by layout heuristics — check options and correct answers before saving.');
     if (incomplete) warnings.push(`${incomplete} question(s) are missing options or a correct answer in the PDF layout.`);
     if (rows.some((r) => !r.subject)) warnings.push('No "Subject:" line was found in the PDF, so subject is blank — fill it before saving.');
-    if (rows.some((r) => !r.class_name)) warnings.push('No "Class:" line was found in the PDF, so class_name is blank — fill it before saving.');
+    if (rows.some((r) => !r.class_name)) warnings.push('No "Class:" line was found in the PDF, so class is blank (any section) — set it in the preview if these questions belong to one class.');
   }
   return { rows, headersFound: [], sheetNames: [], chosenSheet: null, warnings };
 }
@@ -862,7 +863,9 @@ function saveImport(db, scopeIds, { kind, rows: inputRows }) {
   const subjectCache = new Map();
   const tx = db.transaction(() => {
     for (const row of valid) {
-      const classId = getOrCreateByName(db, 'classes', sanitizeText(row.class_name), classCache);
+      const classId = row.class_name
+        ? getOrCreateByName(db, 'classes', sanitizeText(row.class_name), classCache)
+        : null;
       if (kind === 'students') {
         const parts = sanitizeText(row.name).split(/\s+/).filter(Boolean);
         const surname = parts[0] || row.name;

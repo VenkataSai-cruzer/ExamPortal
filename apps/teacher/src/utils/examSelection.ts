@@ -3,6 +3,15 @@ import { parseDbTimestamp } from './dateTime';
 
 export type ExamListRow = Exam & { created_at?: string; updated_at?: string };
 
+// A title typed while drafting ("... (Draft)") must not contradict the
+// live stage badge once the exam moves on — strip the stale suffix for
+// display only; the stored title is untouched.
+export function displayExamTitle(e: { title?: string; flow_state?: string | null }): string {
+  const title = e.title || '';
+  if ((e.flow_state || 'draft') === 'draft') return title;
+  return title.replace(/\s*\(draft\)\s*$/i, '');
+}
+
 export const examStageLabel = (e: ExamListRow) => ({
   draft: 'Draft', seating_published: 'Seating published', kiosk_lobby: 'Kiosk lobby',
   live: 'Live', ended: 'Ended',
@@ -32,13 +41,18 @@ export function sortExamsByRecency<T extends ExamListRow>(list: T[]): T[] {
 // order puts a future draft ahead of the exam that just finished).
 export function defaultResultsExamId(list: ExamListRow[]): string {
   const sorted = sortExamsByRecency(list);
-  return String((sorted.find((e) => e.flow_state === 'ended') || sorted[0])?.id ?? '');
+  // Prefer the latest ended exam that actually has submissions, so the
+  // page does not open on an empty 0-attempt exam when real results exist.
+  const pick = sorted.find((e) => e.flow_state === 'ended' && (e.submitted_attempt_count ?? 0) > 0)
+    || sorted.find((e) => e.flow_state === 'ended') || sorted[0];
+  return String(pick?.id ?? '');
 }
 
 export function defaultCertificatesExamId(list: ExamListRow[]): string {
   const sorted = sortExamsByRecency(list);
   // Practice exams never get certificates, so they are last choice.
-  const pick = sorted.find((e) => e.flow_state === 'ended' && !e.is_practice)
+  const pick = sorted.find((e) => e.flow_state === 'ended' && !e.is_practice && (e.submitted_attempt_count ?? 0) > 0)
+    || sorted.find((e) => e.flow_state === 'ended' && !e.is_practice)
     || sorted.find((e) => e.flow_state === 'ended') || sorted[0];
   return String(pick?.id ?? '');
 }

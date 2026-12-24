@@ -46,6 +46,7 @@ router.get('/classes', (req, res) => {
   const counts = db.prepare(`
     SELECT c.id as class_id,
       COUNT(DISTINCT s.id) as student_count,
+      (SELECT COUNT(*) FROM students st WHERE st.class_id = c.id) as total_student_count,
       COUNT(DISTINCT q.id) as question_count
     FROM classes c
     LEFT JOIN students s ON s.class_id = c.id AND s.active = 1
@@ -56,6 +57,7 @@ router.get('/classes', (req, res) => {
   res.json({ classes: classes.map(c => ({
     ...c,
     student_count: countMap[c.id]?.student_count || 0,
+    total_student_count: countMap[c.id]?.total_student_count || 0,
     question_count: countMap[c.id]?.question_count || 0,
   }))});
 });

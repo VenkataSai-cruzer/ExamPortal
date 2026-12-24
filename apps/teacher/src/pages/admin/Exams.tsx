@@ -7,6 +7,7 @@ import Modal from '../../components/Modal';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useToast } from '../../context/ToastContext';
 import ExamCreationWizard from './ExamCreationWizard';
+import { displayExamTitle } from '../../utils/examSelection';
 
 type ExamRow = Exam & { submitted_attempt_count?: number };
 
@@ -224,7 +225,7 @@ export default function Exams() {
               <div className="flex flex-wrap items-center gap-3 justify-between p-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-semibold text-gray-900 break-words" title={exam.title}>{exam.title}</h3>
+                  <h3 className="font-semibold text-gray-900 break-words" title={displayExamTitle(exam)}>{displayExamTitle(exam)}</h3>
                   <span title={flowOf(exam) === 'draft' ? 'Draft — not started. Edit, make seating, then Publish Seating.' : flowLabel(exam)}
                     className={exam.is_paused ? 'badge-warning' : flowOf(exam) === 'live' ? 'badge-success' : flowOf(exam) === 'ended' ? 'badge-neutral' : 'badge-warning'}>
                     {flowLabel(exam)}
@@ -236,7 +237,7 @@ export default function Exams() {
                 <div className="text-sm text-gray-500 mt-1 flex flex-wrap gap-x-3 gap-y-1">
                   <span>{exam.subject_name}{exam.class_name ? ` · ${exam.class_name}` : ''}</span>
                   <span>{exam.duration_minutes} min</span>
-                  <span>{exam.question_delivery === 'random' ? `Random ${exam.num_questions} per student (${exam.pool_size} pool)` : `${exam.num_questions} questions, same for all`}</span>
+                  <span title="Per-student count vs questions selected for this exam (pool). The Dashboard count is the whole question bank.">{exam.question_delivery === 'random' ? `Random ${exam.num_questions} per student · ${exam.pool_size ?? exam.num_questions} in pool` : `${exam.num_questions} per student · ${exam.pool_size ?? exam.num_questions} in pool, same for all`}{(exam.pool_size ?? exam.num_questions) !== exam.num_questions && exam.question_delivery !== 'random' ? ' — pool differs from per-student count; students get the first ' + exam.num_questions : ''}</span>
                   <span>Pass mark {exam.pass_mark_percent}%</span>
                   <span>
                     {exam.submitted_attempt_count ?? 0} submitted attempt{(exam.submitted_attempt_count ?? 0) !== 1 ? 's' : ''}
@@ -269,7 +270,7 @@ export default function Exams() {
                 ))}
                 {FLOW[flowOf(exam)] && (
                   <button className={flowOf(exam) === 'live' ? 'btn-warning btn-sm' : 'btn-primary btn-sm'} disabled={busyAction}
-                    title={FLOW[flowOf(exam)].tooltip} aria-label={`${FLOW[flowOf(exam)].label} — ${exam.title}`}
+                    title={busyAction ? 'Please wait — another action is running' : FLOW[flowOf(exam)].tooltip} aria-label={`${FLOW[flowOf(exam)].label} — ${displayExamTitle(exam)}`}
                     onClick={() => setFlowTarget({ exam, ...FLOW[flowOf(exam)], danger: flowOf(exam) === 'live' })}>
                     {FLOW[flowOf(exam)].label}
                   </button>

@@ -2,7 +2,7 @@ import axios from 'axios';
 
 // In dev, Vite proxies /api to the backend. In production (Electron / built app),
 // the backend serves the frontend directly from the same origin, so relative paths work too.
-const api = axios.create({ baseURL: '/api' });
+const api = axios.create({ baseURL: '/api', timeout: 30000 });
 
 export function getAdminToken() {
   return localStorage.getItem('cbt_admin_token');

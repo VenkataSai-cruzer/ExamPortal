@@ -140,6 +140,8 @@ function examRow(e) {
     adaptive: !!e.adaptive,
     is_practice: !!e.is_practice,
     flow_state: e.flow_state || (e.is_released ? 'live' : e.is_published ? 'seating_published' : 'draft'),
+    seating_locked: !!e.seating_locked,
+    seated_count: e.seated_count ?? 0,
     is_paused: !!e.paused_at,
     paused_at: e.paused_at || null,
     pause_reason: e.pause_reason || null,
@@ -154,7 +156,10 @@ router.get('/', (req, res) => {
         (SELECT COUNT(*) FROM exam_questions eq WHERE eq.exam_id = e.id) as pool_size,
         (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id) as attempt_count,
         (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id
-          AND a.status IN ('submitted','auto_submitted')) as submitted_attempt_count
+          AND a.status IN ('submitted','auto_submitted')) as submitted_attempt_count,
+        EXISTS(SELECT 1 FROM seating_plans sp WHERE sp.exam_id = e.id AND sp.status = 'locked') as seating_locked,
+        (SELECT COUNT(*) FROM seating_assignments sa JOIN seating_plans sp2 ON sp2.id = sa.plan_id
+          WHERE sp2.exam_id = e.id AND sp2.status = 'locked') as seated_count
        FROM exams e
        LEFT JOIN subjects s ON s.id = e.subject_id
        LEFT JOIN classes c ON c.id = e.class_id
@@ -345,6 +350,14 @@ router.put('/:id', (req, res) => {
     marksById: req.body.question_marks || {},
   }) || validateAdaptivePool(merged.adaptive, req.body.question_ids);
   if (deliveryErr) return res.status(400).json({ error: deliveryErr });
+  if (!Array.isArray(req.body.question_ids)) {
+    const pool = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(req.params.id).c;
+    const n = Number(merged.num_questions);
+    if (pool > 0 && n > pool) return res.status(400).json({ error: `Questions per student (${n}) cannot exceed the selected pool (${pool}). Select more questions or reduce the count.` });
+    if (pool > 0 && (merged.question_delivery || 'same') === 'same' && n !== pool) {
+      return res.status(400).json({ error: `Same-for-all exams use the whole pool: set questions per student to ${pool} (the pool size), or edit the selected questions.` });
+    }
+  }
   const resultsVisibility = ['manual','immediate'].includes(req.body.results_visibility) ? req.body.results_visibility : (merged.results_visibility || 'manual');
   db.prepare(
     `UPDATE exams SET title=?, subject_id=?, class_id=?, session_id=?, scheduled_date=?, scheduled_time=?,

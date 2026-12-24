@@ -33,6 +33,7 @@ function studentRow(s) {
     class_name: s.class_name,
     password_reset: !!s.password_reset,
     active: !!s.active,
+    has_session: !!(s.has_active_token || s.has_device_session),
     created_at: s.created_at,
   };
 }
@@ -66,7 +67,10 @@ router.get('/', (req, res) => {
     `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN s.active = 1 THEN 1 ELSE 0 END), 0) AS active_count
      FROM students s ${where}`
   ).get(...params);
-  let query = `SELECT s.*, c.name as class_name FROM students s LEFT JOIN classes c ON c.id = s.class_id ${where}
+  let query = `SELECT s.*, c.name as class_name,
+      (s.active_token IS NOT NULL) AS has_active_token,
+      EXISTS(SELECT 1 FROM device_sessions ds WHERE ds.student_id = s.id AND ds.status IN ('pending','active')) AS has_device_session
+    FROM students s LEFT JOIN classes c ON c.id = s.class_id ${where}
     ORDER BY s.surname ASC, s.first_name ASC, s.admission_number ASC`;
   let page = null;
   let pageSize = null;

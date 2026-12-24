@@ -166,8 +166,9 @@ router.use(requireAdmin);
 // Recent AI detection events (person / cell phone) for the CCTV page.
 router.get('/events', (req, res) => {
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+  const excludeMock = ['1','true'].includes(String(req.query.exclude_mock || '').toLowerCase());
   const events = db.prepare(
-    'SELECT * FROM cctv_events ORDER BY id DESC LIMIT ?'
+    `SELECT * FROM cctv_events ${excludeMock ? "WHERE COALESCE(source,'') != 'mock'" : ''} ORDER BY id DESC LIMIT ?`
   ).all(limit);
   res.json({
     events: events.map((e) => ({ ...e, snapshot_url: `/api/cctv/events/${e.id}/snapshot` })),

@@ -71,21 +71,39 @@ router.get('/exam/:examId', (req, res) => {
     )
     .all(req.params.examId);
 
+  // Marking-pending attempts have provisional percentages (row shows —),
+  // so they stay out of average/highest/pass-fail until marked.
+  const scored = results.filter((r) => r.marking_status !== 'pending');
   const stats = {
     totalAttempts: results.length,
-    highest: results.length ? Math.max(...results.map((r) => r.percentage)) : 0,
-    lowest: results.length ? Math.min(...results.map((r) => r.percentage)) : 0,
-    average: results.length ? Math.round((results.reduce((sum, r) => sum + r.percentage, 0) / results.length) * 100) / 100 : 0,
-    passCount: results.filter((r) => r.passed).length,
-    failCount: results.filter((r) => !r.passed).length,
+    scoredAttempts: scored.length,
+    markingPending: results.length - scored.length,
+    highest: scored.length ? Math.max(...scored.map((r) => r.percentage)) : 0,
+    lowest: scored.length ? Math.min(...scored.map((r) => r.percentage)) : 0,
+    average: scored.length ? Math.round((scored.reduce((sum, r) => sum + r.percentage, 0) / scored.length) * 100) / 100 : 0,
+    passCount: scored.filter((r) => r.passed).length,
+    failCount: scored.filter((r) => !r.passed).length,
   };
 
   // Attendance: eligible students (matching exam's class, or all if class-agnostic) who did NOT attempt
-  let eligibleQuery = 'SELECT id, admission_number, surname, first_name FROM students WHERE 1=1';
-  const eligibleParams = [];
-  if (exam.class_id) { eligibleQuery += ' AND class_id = ?'; eligibleParams.push(exam.class_id); }
-  const eligible = db.prepare(eligibleQuery).all(...eligibleParams);
-  const attemptedIds = new Set(results.map((r) => r.student_id));
+  let eligible;
+  if (exam.class_id) {
+    eligible = db.prepare('SELECT id, admission_number, surname, first_name FROM students WHERE active = 1 AND class_id = ?').all(exam.class_id);
+  } else {
+    // Class-agnostic: eligible = students on the locked seating plan,
+    // never every student in the system.
+    eligible = db.prepare(
+      `SELECT DISTINCT st.id, st.admission_number, st.surname, st.first_name
+       FROM seating_assignments sa
+       JOIN seating_plans sp ON sp.id = sa.plan_id AND sp.status = 'locked'
+       JOIN students st ON st.id = sa.student_id AND st.active = 1
+       WHERE sp.exam_id = ?`
+    ).all(req.params.examId);
+  }
+  // Any attempt (incl. in-progress) counts as attempted.
+  const attemptedIds = new Set(
+    db.prepare('SELECT DISTINCT student_id FROM exam_attempts WHERE exam_id = ?').all(req.params.examId).map((r) => r.student_id)
+  );
   const absentees = eligible.filter((s) => !attemptedIds.has(s.id));
 
   res.json({ exam, results, stats, absentees });

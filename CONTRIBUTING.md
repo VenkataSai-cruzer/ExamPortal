@@ -12,8 +12,8 @@ Thanks for helping make ExamPortal better for colleges everywhere.
 ## Before you open a pull request
 
 ```bash
-cd backend && npm test                 # full backend test suite
-cd ../frontend && npm run build        # admin app
+cd services/backend && npm test                 # full backend test suite
+cd ../../apps/teacher && npm run build        # admin app
 npm run build:student                  # student kiosk bundle
 node ../scripts/check-student-bundle.js
 ```

@@ -13,7 +13,7 @@ const os = require('os');
 // This is the closest we can get to the lab without the lab.
 let ioClient;
 try {
-  ioClient = require('../../frontend/node_modules/socket.io-client').io;
+  ioClient = require('../../../apps/teacher/node_modules/socket.io-client').io;
 } catch (e) {
   ioClient = null;
 }

@@ -20,8 +20,8 @@
     "appId": "com.proctify.teacher",
     "productName": "Proctify Teacher",
     "directories": {
-      "output": "../dist-electron-server",
-      "buildResources": "../build-resources"
+      "output": "../../dist-electron-server",
+      "buildResources": "../../build-resources"
     },
     "files": [
       "main.js",
@@ -31,7 +31,7 @@
     ],
     "extraResources": [
       {
-        "from": "../backend",
+        "from": "../../services/backend",
         "to": "backend",
         "filter": [
           "**/*",
@@ -45,15 +45,15 @@
         ]
       },
       {
-        "from": "../frontend/dist",
+        "from": "../../apps/teacher/dist",
         "to": "frontend/dist"
       },
       {
-        "from": "../frontend/dist-student",
+        "from": "../../apps/teacher/dist-student",
         "to": "frontend/dist-student"
       },
       {
-        "from": "../detector",
+        "from": "../../services/detector",
         "to": "detector",
         "filter": [
           "**/*",
@@ -62,19 +62,19 @@
         ]
       },
       {
-        "from": "../scripts/setup-native-detection.ps1",
+        "from": "../../scripts/setup-native-detection.ps1",
         "to": "scripts/setup-native-detection.ps1"
       },
       {
-        "from": "../scripts/setup-native-detection.sh",
+        "from": "../../scripts/setup-native-detection.sh",
         "to": "scripts/setup-native-detection.sh"
       },
       {
-        "from": "../build-resources/node-bin",
+        "from": "../../build-resources/node-bin",
         "to": "node-bin"
       },
       {
-        "from": "../samples",
+        "from": "../../samples",
         "to": "samples"
       }
     ],

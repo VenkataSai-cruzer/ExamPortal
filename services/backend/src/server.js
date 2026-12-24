@@ -146,7 +146,7 @@ if (fs.existsSync(samplesDir)) {
 }
 
 // -------------------- Serve built frontend (production / Electron mode) --------------------
-const frontendDist = path.join(__dirname, '..', '..', 'frontend', 'dist');
+const frontendDist = path.join(__dirname, '..', '..', '..', 'apps', 'teacher', 'dist');
 if (fs.existsSync(frontendDist)) {
   app.use(express.static(frontendDist));
   app.get('*', (req, res, next) => {
@@ -158,7 +158,7 @@ if (fs.existsSync(frontendDist)) {
 }
 
 // Student-only kiosk frontend build (isolated from admin UI).
-const studentDist = path.join(__dirname, '..', '..', 'frontend', 'dist-student');
+const studentDist = path.join(__dirname, '..', '..', '..', 'apps', 'teacher', 'dist-student');
 if (fs.existsSync(studentDist)) {
   app.use('/student-app', express.static(studentDist));
   app.get('/student-app/*', (req, res) => {

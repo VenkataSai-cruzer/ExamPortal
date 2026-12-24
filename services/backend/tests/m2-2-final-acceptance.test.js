@@ -130,8 +130,8 @@ function runsFor(previewId) {
 // ACC-1 — exact, centralized frontend API paths
 // ---------------------------------------------------------------------------
 describe('ACC-1 frontend import API paths', () => {
-  const helperPath = path.join(__dirname, '..', '..', 'frontend', 'src', 'api', 'studentImport.ts');
-  const pagePath = path.join(__dirname, '..', '..', 'frontend', 'src', 'pages', 'admin', 'StudentImport.tsx');
+  const helperPath = path.join(__dirname, '..', '..', '..', 'apps', 'teacher', 'src', 'api', 'studentImport.ts');
+  const pagePath = path.join(__dirname, '..', '..', '..', 'apps', 'teacher', 'src', 'pages', 'admin', 'StudentImport.tsx');
 
   it('declares the single correct base path', () => {
     const src = fs.readFileSync(helperPath, 'utf8');
@@ -167,7 +167,7 @@ describe('ACC-1 frontend import API paths', () => {
   });
 
   it('no frontend source file contains a doubled admin path', () => {
-    const root = path.join(__dirname, '..', '..', 'frontend', 'src');
+    const root = path.join(__dirname, '..', '..', '..', 'apps', 'teacher', 'src');
     const offenders = [];
     const walk = (dir) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

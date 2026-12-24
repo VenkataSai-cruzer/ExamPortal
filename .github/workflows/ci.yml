@@ -14,12 +14,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: services/backend/package-lock.json
       - name: Install backend dependencies
-        working-directory: backend
+        working-directory: services/backend
         run: npm ci
       - name: Run backend tests
-        working-directory: backend
+        working-directory: services/backend
         env:
           JWT_SECRET: ci-test-secret-at-least-32-characters-long
           CBT_ADMIN_PASSWORD: admin12345
@@ -33,15 +33,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: apps/teacher/package-lock.json
       - name: Install frontend dependencies
-        working-directory: frontend
+        working-directory: apps/teacher
         run: npm ci
       - name: Build admin app
-        working-directory: frontend
+        working-directory: apps/teacher
         run: npm run build
       - name: Build student app
-        working-directory: frontend
+        working-directory: apps/teacher
         run: npm run build:student
       - name: Verify student bundle contains no admin UI
         run: node scripts/check-student-bundle.js

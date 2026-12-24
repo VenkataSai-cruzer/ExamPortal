@@ -108,13 +108,13 @@ test('lab pull/push via Apps Script web app with pairing key', async () => {
 });
 
 test('Code.gs and template generator carry the contract', async () => {
-  const code = fs.readFileSync(path.join(__dirname, '../../apps-script/Code.gs'), 'utf8');
+  const code = fs.readFileSync(path.join(__dirname, '../../../apps/apps-script/Code.gs'), 'utf8');
   for (const fn of ['setupWorkbook', 'validateDraft', 'publishPackage', 'doPost', 'receiveResults_']) {
     assert.ok(code.includes(`function ${fn}`), fn);
   }
   assert.ok(code.includes('online_student_mode: false'));
   assert.ok(code.includes('PROCTIFY_PAIRING_KEY'));
-  const { generate } = require('../../scripts/generate-apps-script-template');
+  const { generate } = require('../../../scripts/generate-apps-script-template');
   const out = path.join(process.env.CBT_DATA_DIR, 'template.xlsx');
   await generate(out);
   const ExcelJS = require('exceljs');

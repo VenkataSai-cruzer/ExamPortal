@@ -16,7 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const outDir = path.join(__dirname, '..', 'backend', 'certs');
+const outDir = path.join(__dirname, '..', 'services', 'backend', 'certs');
 fs.mkdirSync(outDir, { recursive: true });
 const certFile = path.join(outDir, 'cert.pem');
 const keyFile = path.join(outDir, 'key.pem');

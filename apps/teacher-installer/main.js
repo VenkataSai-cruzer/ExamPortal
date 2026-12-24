@@ -57,7 +57,7 @@ const RESOURCES_PATH = IS_PACKAGED
 
 const BACKEND_DIR = IS_PACKAGED
   ? path.join(RESOURCES_PATH, 'backend')
-  : path.join(__dirname, '..', 'backend');
+  : path.join(__dirname, '..', '..', 'services', 'backend');
 
 const BACKEND_ENTRY = path.join(BACKEND_DIR, 'src', 'server.js');
 

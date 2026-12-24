@@ -12,11 +12,11 @@ const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
 const checks = [
-  ['frontend/dist/index.html', 'cd frontend && npm ci && npm run build'],
-  ['frontend/dist-student/index.html', 'cd frontend && npm run build:student'],
-  ['backend/node_modules/better-sqlite3', 'cd backend && npm ci --omit=dev'],
-  ['kiosk-agent/node_modules/socket.io-client', 'cd kiosk-agent && npm ci --omit=dev'],
-  ['detector/proctify_detector.py', 'detector sources missing from repo'],
+  ['apps/teacher/dist/index.html', 'cd apps/teacher && npm ci && npm run build'],
+  ['apps/teacher/dist-student/index.html', 'cd apps/teacher && npm run build:student'],
+  ['services/backend/node_modules/better-sqlite3', 'cd services/backend && npm ci --omit=dev'],
+  ['services/kiosk-agent/node_modules/socket.io-client', 'cd services/kiosk-agent && npm ci --omit=dev'],
+  ['services/detector/proctify_detector.py', 'detector sources missing from repo'],
 ];
 let failed = false;
 for (const [rel, fix] of checks) {
@@ -29,7 +29,7 @@ const binDir = path.join(root, 'build-resources', 'node-bin');
 fs.mkdirSync(binDir, { recursive: true });
 const exe = process.platform === 'win32' ? 'node.exe' : 'node';
 fs.copyFileSync(process.execPath, path.join(binDir, exe));
-const model = path.join(root, 'detector', 'models', 'yolox_tiny.onnx');
+const model = path.join(root, 'services', 'detector', 'models', 'yolox_tiny.onnx');
 console.log(`Staged bundled Node ${process.versions.node} -> build-resources/node-bin/${exe}`);
 console.log(fs.existsSync(model)
   ? 'Detector model present: bundled into Teacher installer.'

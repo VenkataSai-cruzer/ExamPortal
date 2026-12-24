@@ -19,7 +19,7 @@
     "appId": "com.proctify.studentkiosk",
     "productName": "Proctify Student Kiosk",
     "directories": {
-      "output": "../dist-electron-student"
+      "output": "../../dist-electron-student"
     },
     "files": [
       "main.js",
@@ -54,7 +54,7 @@
     "artifactName": "Proctify-Student-Kiosk-${version}-${os}-${arch}.${ext}",
     "extraResources": [
       {
-        "from": "../kiosk-agent",
+        "from": "../../services/kiosk-agent",
         "to": "kiosk-agent",
         "filter": [
           "agent.js",

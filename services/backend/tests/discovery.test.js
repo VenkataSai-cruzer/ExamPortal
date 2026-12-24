@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const dgram = require('dgram');
 const { buildDiscoveryReply, startDiscoveryResponder, DISCOVERY_MESSAGE } = require('../src/utils/discovery');
-const { discoverServers } = require('../../kiosk-agent/discover');
+const { discoverServers } = require('../../../services/kiosk-agent/discover');
 
 test('discovery reply contains no secrets and announces protocol/port', () => {
   const reply = JSON.parse(buildDiscoveryReply({ protocol: 'https', port: 3000, name: 'Lab Server' }));

@@ -70,7 +70,7 @@ function run(cmd, cwd = ROOT) {
 if (unique.includes('staff-frontend')) run('npm run build:frontend');
 if (unique.includes('student-frontend')) run('npm run build:frontend:student');
 if (unique.includes('electron')) {
-  run('npm run dist:win', path.join(ROOT, 'electron-student'));
+  run('npm run dist:win', path.join(ROOT, 'apps', 'student-kiosk'));
 }
 
 function zipDirectory(srcDir, outPath, ignore) {
@@ -106,7 +106,7 @@ async function main() {
       const stage = path.join(releaseDir, '_server_stage');
       if (fs.existsSync(stage)) fs.rmSync(stage, { recursive: true, force: true });
       fs.mkdirSync(stage, { recursive: true });
-      const backend = path.join(ROOT, 'backend');
+      const backend = path.join(ROOT, 'services', 'backend');
       function copyDir(src, dest) {
         if (!fs.existsSync(src)) return;
         fs.mkdirSync(dest, { recursive: true });
@@ -127,15 +127,15 @@ async function main() {
       await addZipComponent('server', stage, 'server.zip', []);
       fs.rmSync(stage, { recursive: true, force: true });
     } else if (c === 'staff-frontend') {
-      const dist = path.join(ROOT, 'frontend', 'dist');
+      const dist = path.join(ROOT, 'apps', 'teacher', 'dist');
       if (!fs.existsSync(dist)) { console.error('Staff frontend build missing'); process.exit(1); }
       await addZipComponent('staff-frontend', dist, 'staff-frontend.zip', []);
     } else if (c === 'student-frontend') {
-      const dist = path.join(ROOT, 'frontend', 'dist-student');
+      const dist = path.join(ROOT, 'apps', 'teacher', 'dist-student');
       if (!fs.existsSync(dist)) { console.error('Student frontend build missing'); process.exit(1); }
       await addZipComponent('student-frontend', dist, 'student-frontend.zip', []);
     } else if (c === 'agent') {
-      const agentDir = path.join(ROOT, 'kiosk-agent');
+      const agentDir = path.join(ROOT, 'services', 'kiosk-agent');
       if (!fs.existsSync(agentDir)) { console.error('Agent source missing'); process.exit(1); }
       await addZipComponent('agent', agentDir, 'agent.zip', ['node_modules']);
     } else if (c === 'electron') {

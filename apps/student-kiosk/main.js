@@ -26,7 +26,7 @@ function startBundledAgent() {
   const { spawn } = require('child_process');
   const agentScript = app.isPackaged
     ? path.join(process.resourcesPath, 'kiosk-agent', 'agent.js')
-    : path.join(__dirname, '..', 'kiosk-agent', 'agent.js');
+    : path.join(__dirname, '..', '..', 'services', 'kiosk-agent', 'agent.js');
   if (!fs.existsSync(agentScript)) { console.error('[agent] bundled agent not found:', agentScript); return; }
   agentProc = spawn(process.execPath, [agentScript], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CBT_KIOSK_EXE: process.execPath, CBT_KIOSK_HOSTED: '1' },

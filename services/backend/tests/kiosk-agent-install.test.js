@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const mod = require('../../deployment/scripts/kiosk-agent-install.js');
+const mod = require('../../../deployment/scripts/kiosk-agent-install.js');
 
 test('scheduled task command quotes paths with spaces', () => {
   const cmd = mod.buildScheduledTaskCommand(

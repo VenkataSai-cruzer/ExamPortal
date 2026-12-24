@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const agent = fs.readFileSync(path.join(__dirname, '..', '..', 'kiosk-agent', 'agent.js'), 'utf8');
-const electron = fs.readFileSync(path.join(__dirname, '..', '..', 'electron-student', 'main.js'), 'utf8');
+const electron = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'apps', 'student-kiosk', 'main.js'), 'utf8');
 
 test('agent: stale configured exe falls back to dev Electron with clear log', () => {
   assert.match(agent, /Configured kiosk exe not found/);

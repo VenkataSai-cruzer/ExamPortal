@@ -16,7 +16,7 @@ process.env.CBT_SERVICE_LOG = path.join(DATA_DIR, 'cbt-server-service.log');
 // over plain HTTP, so pin TLS off for every server this suite spawns.
 process.env.CBT_TLS = '0';
 
-const ROOT = path.join(__dirname, '..', '..');
+const ROOT = path.join(__dirname, '..', '..', '..');
 const SERVICE_PATH = path.join(ROOT, 'deployment', 'scripts', 'cbt-server-service.js');
 const LAUNCHER_PATH = path.join(ROOT, 'deployment', 'scripts', 'cbt-admin-launcher.js');
 

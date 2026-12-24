@@ -102,7 +102,7 @@ describe('M2.2 remediation - frontend API path regression', () => {
   // live in `m2-2-final-acceptance.test.js` and this page must not build paths
   // itself at all.
   it('StudentImport.tsx never builds an import path itself', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'src', 'pages', 'admin', 'StudentImport.tsx'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'apps', 'teacher', 'src', 'pages', 'admin', 'StudentImport.tsx'), 'utf8');
     assert.strictEqual(src.includes('/students/import'), false, 'the page must use the centralized helper, not literal paths');
     assert.strictEqual(src.includes('admin/admin'), false, 'doubled admin prefix must never appear');
     assert.ok(src.includes("from '../../api/studentImport'"), 'expected the centralized student import API module');

@@ -66,7 +66,7 @@ async function main() {
   let health;
   try { health = await api('GET', '/api/health'); } catch (e) { health = { status: 0, data: {} }; }
   report(health.status === 200, `Server responding (version ${health.data.version || '?'}, TLS ${health.data.tls ? 'on' : 'off'})`,
-    'Start the server: cd backend && npm start. Check PORT and backend/.env.');
+    'Start the server: cd services/backend && npm start. Check PORT and backend/.env.');
   if (health.status !== 200) { console.log('\nServer is down — fix that first, then re-run.'); process.exit(1); }
 
   report(await checkDiscovery(), 'Auto-discovery responder (UDP 41234)',
@@ -77,7 +77,7 @@ async function main() {
   } else {
     const login = await api('POST', '/api/auth/admin/login', { username: ADMIN_USER, password: ADMIN_PASS });
     report(login.status === 200 && !!login.data.token, 'Admin login',
-      'Check username/password. First run needs CBT_ADMIN_PASSWORD in backend/.env.');
+      'Check username/password. First run needs CBT_ADMIN_PASSWORD in services/backend/.env.');
     if (login.data.token) {
       const token = login.data.token;
       const devices = (await api('GET', '/api/admin/kiosks/devices', null, token)).data.devices || [];

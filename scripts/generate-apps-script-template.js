@@ -6,7 +6,7 @@
 // free-typed — so lab tally never breaks on spelling.
 // Usage: node scripts/generate-apps-script-template.js [output.xlsx]
 const path = require('path');
-const ExcelJS = require(path.join(__dirname, '..', 'backend', 'node_modules', 'exceljs'));
+const ExcelJS = require(path.join(__dirname, '..', 'services', 'backend', 'node_modules', 'exceljs'));
 
 const HEADERS = {
   Registry_Classes: ['canonical_code', 'canonical_name', 'aliases'],
@@ -87,7 +87,7 @@ async function generate(output) {
 }
 if (require.main === module) {
   const output = process.argv[2]
-    || path.join(__dirname, '..', 'apps-script', 'Proctify-Faculty-Template.xlsx');
+    || path.join(__dirname, '..', 'apps', 'apps-script', 'Proctify-Faculty-Template.xlsx');
   generate(output).then((f) => console.log(`Template written: ${f}`))
     .catch((e) => { console.error(e); process.exit(1); });
 }

@@ -729,7 +729,7 @@ function RegistrySection({ ctx, kind }: { ctx: Ctx; kind: 'classes' | 'subjects'
         <div className="row between wrap">
           <h2>Your {kind} <span className="muted">({rows.length})</span></h2>
           <button className="btn secondary" onClick={() => setImporting(!importing)}>
-            Import CSV / Excel
+            Import CSV / Excel / PDF
           </button>
         </div>
         <p className="muted small">
@@ -827,7 +827,7 @@ function StudentsSection({ ctx }: { ctx: Ctx }) {
       <section className="card">
         <div className="row between wrap">
           <h2>Your students <span className="muted">({data.students.length})</span></h2>
-          <button className="btn secondary" onClick={() => setImporting(!importing)}>Import CSV / Excel</button>
+          <button className="btn secondary" onClick={() => setImporting(!importing)}>Import CSV / Excel / PDF</button>
         </div>
         <div className="form-grid">
           <label className="field"><span>Registration number *</span>
@@ -934,7 +934,7 @@ function QuestionsSection({ ctx }: { ctx: Ctx }) {
       <section className="card">
         <div className="row between wrap">
           <h2>Your questions <span className="muted">({data.questions.length})</span></h2>
-          <button className="btn secondary" onClick={() => setImporting(!importing)}>Import CSV / Excel</button>
+          <button className="btn secondary" onClick={() => setImporting(!importing)}>Import CSV / Excel / PDF</button>
         </div>
         <p className="muted small">Correct answers stay in your account here and are encrypted inside the published package — never shown to students.</p>
         <label className="field"><span>Question *</span>

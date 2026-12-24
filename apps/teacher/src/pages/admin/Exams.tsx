@@ -148,18 +148,18 @@ export default function Exams() {
 
   // PDF-spec flow: one primary button per state.
   const FLOW: Record<string, { label: string; endpoint: string; confirm: string; tooltip: string; busyLabel: string }> = {
-    draft: { label: 'Publish Seating', endpoint: 'publish-seating', tooltip: 'Lock seating for this draft. Kiosks do not open yet.', busyLabel: 'Publishing seating…', confirm: 'Publish seating? Normal = roll-number order to systems in physical row/seat order (created automatically if no plan exists). Toast = random systems; make that plan first in Seating Plans and download the faculty PDF to announce systems. Kiosks do not open yet.' },
+    draft: { label: 'Start Kiosk', endpoint: 'start-kiosk', tooltip: 'Seating is prepared automatically, then the lobby opens. Exam/timer do not start yet.', busyLabel: 'Starting kiosks…', confirm: 'Start Kiosk? Seating is prepared automatically (Normal roll order, or your locked Toast plan), students see their assigned identity lobby and wait. The exam does not start yet.' },
     seating_published: { label: 'Start Kiosk', endpoint: 'start-kiosk', tooltip: 'Open the lobby on all assigned PCs. Students verify identity and wait — the exam and timer do not start yet.', busyLabel: 'Starting kiosks…', confirm: 'Start Kiosk on all assigned systems? Students see their assigned identity lobby and wait. The exam does not start yet.' },
     kiosk_lobby: { label: 'Start Exam', endpoint: 'start-exam', tooltip: 'Release questions to students waiting in the lobby. Timers start now.', busyLabel: 'Starting exam…', confirm: 'Start the exam now? Waiting students can begin immediately and their timers start.' },
     live: { label: 'End Exam', endpoint: 'end-exam', tooltip: 'Finalize all answers, close kiosks, generate results and certificates.', busyLabel: 'Ending exam…', confirm: 'End exam for everyone? Answers are finalized, kiosks close, results/certificates stay saved.' },
   };
   const flowOf = (exam: Exam) => exam.flow_state || (exam.is_released ? 'live' : exam.is_published ? 'seating_published' : 'draft');
   const flowLabel = (exam: Exam) => exam.is_paused ? 'Live — Paused'
-    : ({ draft: 'Draft — not started', seating_published: 'Seating published — kiosks closed', kiosk_lobby: 'Kiosk lobby — students waiting', live: 'Live — exam running', ended: 'Ended — exam finished' } as Record<string, string>)[flowOf(exam)];
+    : ({ draft: 'Draft — not started', seating_published: 'Ready — kiosks closed', kiosk_lobby: 'Kiosk lobby — students waiting', live: 'Live — exam running', ended: 'Ended — exam finished' } as Record<string, string>)[flowOf(exam)];
   // Necessary secondary (back) action per state — exact flow, no duplicates.
   const SECONDARY: Record<string, { label: string; endpoint: string; confirm: string; tooltip: string; busyLabel: string }> = {
-    seating_published: { label: 'Unpublish Seating', endpoint: 'unpublish-seating', tooltip: 'Back to Draft so exam/seating can be edited.', busyLabel: 'Unpublishing…', confirm: 'Unpublish seating and return to Draft? You can edit the exam/seating, then Publish Seating again.' },
-    kiosk_lobby: { label: 'Stop Kiosk', endpoint: 'stop-kiosk', tooltip: 'Close the lobby on all PCs. Seating stays published.', busyLabel: 'Stopping kiosks…', confirm: 'Stop kiosk on all systems and return to “Seating published — kiosks closed”? Students leave the lobby; no answers exist yet.' },
+    seating_published: { label: 'Back to Draft', endpoint: 'unpublish-seating', tooltip: 'Back to Draft so exam/seating can be edited.', busyLabel: 'Returning…', confirm: 'Return to Draft? You can edit the exam/seating, then Start Kiosk again.' },
+    kiosk_lobby: { label: 'Stop Kiosk', endpoint: 'stop-kiosk', tooltip: 'Close the lobby on all PCs. Seating stays ready.', busyLabel: 'Stopping kiosks…', confirm: 'Stop kiosk on all systems? Students leave the lobby; no answers exist yet. Start Kiosk again when ready.' },
   };
   const runFlow = async () => {
     if (!flowTarget || busyAction) return;
@@ -185,7 +185,7 @@ export default function Exams() {
         <div>
           <h1 className="page-title">Exams</h1>
           <p className="page-subtitle">
-            Flow: Create exam (draft) → Seating → Publish Seating → Start Kiosk (lobby) → Start Exam → End Exam → Results PDF/Excel + Certificates.
+            Simple flow: Create exam → Start Kiosk → Start Exam → End Exam → Results. Seating is automatic (Normal roll order; Toast from Seating).
             <span className="block mt-1">Seating — <strong>Normal:</strong> roll-number order to systems in physical row/seat order. <strong>Toast:</strong> random systems; download the faculty PDF to announce each student’s system.</span>
           </p>
         </div>
@@ -200,7 +200,7 @@ export default function Exams() {
         <select className="input w-48" aria-label="Filter by exam stage" value={flowFilter} onChange={(e) => setFlowFilter(e.target.value)}>
           <option value="">All stages</option>
           <option value="draft">Draft — not started</option>
-          <option value="seating_published">Seating published — kiosks closed</option>
+          <option value="seating_published">Ready — kiosks closed</option>
           <option value="kiosk_lobby">Kiosk lobby — students waiting</option>
           <option value="live">Live — exam running</option>
           <option value="ended">Ended — exam finished</option>
@@ -216,7 +216,7 @@ export default function Exams() {
         ) : loadError ? (
           <ErrorState description={loadError} onRetry={loadExams} />
         ) : exams.length === 0 ? (
-          <EmptyState title="No exams yet" description="Create your first exam as draft, make seating, then Publish Seating." actionLabel="Create Exam" onAction={openAdd} />
+          <EmptyState title="No exams yet" description="Create your first exam, then Start Kiosk. Seating is automatic." actionLabel="Create Exam" onAction={openAdd} />
         ) : visibleExams.length === 0 ? (
           <EmptyState title="No exams match your filters" description="Try a different search or stage." actionLabel="Clear filters" onAction={() => { setSearch(''); setFlowFilter(''); }} />
         ) : (
@@ -226,7 +226,7 @@ export default function Exams() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="font-semibold text-gray-900 break-words" title={displayExamTitle(exam)}>{displayExamTitle(exam)}</h3>
-                  <span title={flowOf(exam) === 'draft' ? 'Draft — not started. Edit, make seating, then Publish Seating.' : flowLabel(exam)}
+                  <span title={flowOf(exam) === 'draft' ? 'Draft — not started. Start Kiosk prepares seating automatically.' : flowLabel(exam)}
                     className={exam.is_paused ? 'badge-warning' : flowOf(exam) === 'live' ? 'badge-success' : flowOf(exam) === 'ended' ? 'badge-neutral' : 'badge-warning'}>
                     {flowLabel(exam)}
                   </span>

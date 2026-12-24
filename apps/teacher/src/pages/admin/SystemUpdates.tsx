@@ -46,14 +46,14 @@ export default function SystemUpdates() {
       <div className="page-header flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="page-title">System Updates</h1>
-          <p className="page-subtitle">Centralized release management and device update status.</p>
+          <p className="page-subtitle">Updates install automatically when idle. Check manually only if needed.</p>
         </div>
-        <button className="btn-primary" onClick={checkUpdates}>Check for Updates</button>
+        <button className="btn-secondary" onClick={checkUpdates}>Check now</button>
       </div>
 
       <div className="card p-2">
-        <h2 className="font-semibold px-2 pt-2 pb-2">Releases</h2>
-        {releases.length === 0 && <div className="text-gray-400 text-sm px-2 py-2">No releases.</div>}
+        <h2 className="font-semibold px-2 pt-2 pb-2">Available updates</h2>
+        {releases.length === 0 && <div className="text-gray-400 text-sm px-2 py-2">You are up to date.</div>}
         <ul className="border-t border-gray-100 divide-y divide-gray-100">
           {releases.map((r) => (
             <li key={r.release_id} className="px-2 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -72,7 +72,7 @@ export default function SystemUpdates() {
       </div>
 
       <div className="card p-2">
-        <h2 className="font-semibold px-2 pt-2 pb-2">Server Update History</h2>
+        <h2 className="font-semibold px-2 pt-2 pb-2">Advanced — update history</h2>
         {history.length === 0 && <div className="text-gray-400 text-sm px-2 py-2">No history.</div>}
         <ul className="border-t border-gray-100 divide-y divide-gray-100 text-sm">
           {history.map((h) => (
@@ -85,7 +85,7 @@ export default function SystemUpdates() {
       </div>
 
       <div className="card p-2">
-        <h2 className="font-semibold px-2 pt-2 pb-2">Device Update Jobs</h2>
+        <h2 className="font-semibold px-2 pt-2 pb-2">Advanced — lab PC updates</h2>
         {jobs.length === 0 && <div className="text-gray-400 text-sm px-2 py-2">No jobs.</div>}
         <ul className="border-t border-gray-100 divide-y divide-gray-100 text-sm">
           {jobs.map((j) => (

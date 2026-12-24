@@ -85,15 +85,15 @@ export default function App() {
         });
         setData(merged);
         const localOnlyCount = (Object.keys(merged) as TableName[]).reduce((n,t)=>n+((merged[t] as any[]).length-(remoteData[t] as any[]).length),0);
-        if (localOnlyCount>0) { await pushAllRemote(merged); setSyncNote(`Loaded from Supabase; ${localOnlyCount} local-only row(s) uploaded.`); }
-        else setSyncNote('Loaded from Supabase; local cache updated.');
+        if (localOnlyCount>0) { await pushAllRemote(merged); setSyncNote('Saved online.'); }
+        else setSyncNote('Saved online.');
       } else {
         setData(remoteData);
-        setSyncNote('Loaded from Supabase; local cache updated.');
+        setSyncNote('Saved online.');
       }
     } catch (e: any) {
       setData(local || emptyData());
-      setBanner(`Could not load from Supabase (${e.message}). Working from the local cache — `
+      setBanner(`Could not load online (${e.message}). Working from this browser — `
         + 'check that supabase/schema.sql has been run in this project.');
     }
   }, []);
@@ -163,9 +163,9 @@ export default function App() {
     if (mode === 'supabase') {
       try {
         for (const [table, row] of entries) await upsertRemote(table, row);
-        setSyncNote(`Synced to Supabase · ${new Date().toLocaleTimeString()}`);
+        setSyncNote(`Saved · ${new Date().toLocaleTimeString()}`);
       } catch (e: any) {
-        setBanner(`Saved locally, but Supabase sync failed: ${e.message}`); throw e;
+        setBanner(`Saved in this browser, but online save failed: ${e.message}`); throw e;
       }
     }
   }, [mode]);
@@ -174,7 +174,7 @@ export default function App() {
     setData((prev) => ({ ...prev, [table]: (prev[table] as any[]).filter((r) => r.id !== id) }));
     if (mode === 'supabase') {
       try { await deleteRemote(table, id, facultyId); }
-      catch (e: any) { setBanner(`Deleted locally, but Supabase delete failed: ${e.message}`); throw e; }
+      catch (e: any) { setBanner(`Deleted in this browser, but online delete failed: ${e.message}`); throw e; }
     }
   }, [mode, facultyId]);
 
@@ -213,7 +213,7 @@ export default function App() {
         <div className="row gap wrap">
           {mode === 'demo'
             ? <span className="badge warn">DEMO MODE — local data only</span>
-            : <span className="badge ok">Supabase connected</span>}
+            : <span className="badge ok">Saved online</span>}
           <span className="small muted">{profile.full_name || profile.email}</span>
           <button className="btn ghost small" onClick={leave}>Sign out</button>
         </div>
@@ -230,7 +230,7 @@ export default function App() {
           <p className="alert warn">
             <strong>Demo mode:</strong> {supabaseConfigured
               ? 'you chose the local demo. Nothing is uploaded.'
-              : 'Supabase is not configured (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are empty), so Google sign-in is off and data stays in this browser.'}
+              : 'Online sign-in is not set up here, so data stays in this browser.'}
             {' '}Sample data is included so you can explore; publishing needs a Google account with a paired lab.
           </p>
         )}
@@ -1199,7 +1199,7 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
         questions, students, packageKey,
       });
       setBuilt(pkg);
-      ctx.notify(`Signed package built for ${selectedLab.lab_name} and self-checked (checksum, signature, encrypted answer key).`);
+      ctx.notify(`Exam ready for ${selectedLab.lab_name}.`);
     } catch (e: any) { setError(e.message || String(e)); }
     finally { setBusy(''); }
   };
@@ -1259,7 +1259,7 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
     try {
       await recordPackage(built);
       ctx.notify(ctx.mode === 'supabase'
-        ? 'Package uploaded to the Supabase packages table for the lab to pull.'
+        ? 'Sent to the lab. In the lab: Receive Exam.'
         : 'Package saved in this browser (demo mode — nothing uploaded).');
     } catch (e: any) { setError(e.message || String(e)); }
     finally { setBusy(''); }
@@ -1402,7 +1402,7 @@ function ResultsSection({ ctx, refresh }: { ctx: Ctx; refresh: () => Promise<voi
     try {
       const pkg = JSON.parse(await file.text());
       if (pkg.format !== 'proctify-sync-v1' || pkg.kind !== 'results') {
-        throw new Error('That is not a Proctify results package (expected proctify-sync-v1, kind "results"). Export it from the lab: Hybrid Sync → Export results package.');
+        throw new Error('That is not a Proctify results file. Send results from the lab, or export the results file under Receive Exam → Advanced.');
       }
       if (!selectedLab) {
         throw new Error('Select the lab that produced this results package first (pair one in Labs if needed) — its automatic package key verifies the signature.');
@@ -1468,24 +1468,23 @@ function ResultsSection({ ctx, refresh }: { ctx: Ctx; refresh: () => Promise<voi
             {ctx.mode === 'supabase' && (
               <button className="btn ghost" disabled={busy} onClick={async () => {
                 setBusy(true);
-                try { await refresh(); ctx.notify('Refreshed from Supabase (packages + results).'); }
+                try { await refresh(); ctx.notify('Results refreshed.'); }
                 finally { setBusy(false); }
-              }}>Refresh from Supabase</button>
+              }}>Refresh results</button>
             )}
             <input ref={fileRef} type="file" accept=".json,.sync.json,application/json" className="hidden"
               onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ''; }} />
-            <button className="btn secondary" disabled={busy || labsLoading} onClick={() => fileRef.current?.click()}>
-              {busy ? 'Importing…' : 'Import results package'}
-            </button>
           </div>
         </div>
+        <details><summary className="muted small">Advanced — import results file (no internet)</summary>
+          <button className="btn secondary" disabled={busy || labsLoading} onClick={() => fileRef.current?.click()}>
+            {busy ? 'Importing…' : 'Import results file'}
+          </button>
+        </details>
         <p className="muted small">
-          After End Exam in the lab, export the signed results package there and import
-          it here{ctx.mode === 'supabase' ? ', or refresh to pull results already in Supabase' : ''}.
-          Select the lab that produced the package — your latest active lab
-          is selected by default, and the same selection as Publish is kept.
-          Its automatic package key verifies the checksum and HMAC signature
-          before anything is saved; there is no key to enter.
+          After End Exam, the lab sends results here automatically.
+          Refresh to see them. Proctify verifies results automatically;
+          there is no key to enter.
         </p>
         <div className="form-grid">
           <LabSelect label="Lab that produced these results" labs={labs}

@@ -34,7 +34,7 @@ export default function Guide() {
   return (
     <main className="container wide">
       <section className="page-hero">
-        <p className="eyebrow">Hybrid guide</p>
+        <p className="eyebrow">How it works</p>
         <h1>How Proctify works, end to end</h1>
         <p className="muted lead">
           Prepare anywhere. Publish to lab. Receive, Start Kiosk, Start Exam,

@@ -133,7 +133,7 @@ export default function Seating() {
     setError('');
     try {
       await api.post(`/admin/seating/plans/${activePlan.id}/lock`);
-      showToast('Seating locked. Next: Exams page -> Publish Seating -> Start Kiosk.');
+      showToast('Seating ready. Next: Exams → Start Kiosk.');
       const detail = await api.get(`/admin/seating/plans/${activePlan.id}`);
       setActivePlan(detail.data.plan);
       setActiveAssignments(detail.data.assignments);
@@ -203,7 +203,7 @@ export default function Seating() {
     <div className="page-section">
       <div className="page-header">
         <h1 className="page-title">Seating Plans</h1>
-        <p className="page-subtitle">Select exam, choose Normal or Toast, save and lock. Then Exams: Publish Seating, Start Kiosk, Start Exam.</p>
+        <p className="page-subtitle">Optional: choose Normal or Toast and lock. Or skip — Start Kiosk prepares Normal seating automatically.</p>
       </div>
 
       {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
@@ -345,7 +345,7 @@ export default function Seating() {
         title={confirmAction?.kind === 'lock' ? 'Lock seating?' : confirmAction?.kind === 'regenerate' ? 'Regenerate seating?' : 'Delete seating plan?'}
         message={
           confirmAction?.kind === 'lock'
-            ? 'Locking freezes these assignments. You cannot regenerate or delete a locked plan. Next step is Publish Seating on the Exams page.'
+            ? 'Locking freezes these assignments. You cannot regenerate or delete a locked plan. Next: Start Kiosk on the Exams page.'
             : confirmAction?.kind === 'regenerate'
               ? 'Regenerating replaces every current assignment in this draft plan. Students may get different systems.'
               : 'Delete this draft seating plan? Its assignments will be removed. This cannot be undone.'

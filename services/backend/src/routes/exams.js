@@ -650,12 +650,10 @@ function lockedPlanFor(examId) {
 // Publish seating: lock Normal seating automatically if teacher has not
 // made a plan (roll order -> physical PC order), then mark seating published.
 // Kiosks do NOT open yet.
-router.post('/:id/publish-seating', (req, res) => {
-  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
-  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
-  if ((exam.flow_state || 'draft') !== 'draft') return res.status(409).json({ error: `Seating is already published (state: ${exam.flow_state}).` });
+function publishSeating(exam, adminId, ip) {
+  if ((exam.flow_state || 'draft') !== 'draft') return { status: 409, error: `Seating is already ready (state: ${exam.flow_state}).` };
   const poolSize = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(exam.id).c;
-  if (poolSize < exam.num_questions) return res.status(400).json({ error: `Not enough questions in the pool. Need ${exam.num_questions}, have ${poolSize}.` });
+  if (poolSize < exam.num_questions) return { status: 400, error: `Not enough questions. Need ${exam.num_questions}, have ${poolSize}.` };
   let plan = lockedPlanFor(exam.id);
   if (plan) {
     const studentCount = exam.class_id
@@ -663,7 +661,7 @@ router.post('/:id/publish-seating', (req, res) => {
       : db.prepare('SELECT COUNT(*) as c FROM students WHERE active = 1').get().c;
     const seatedCount = db.prepare('SELECT COUNT(*) as c FROM seating_assignments WHERE plan_id = ?').get(plan.id).c;
     if (seatedCount < studentCount) {
-      return res.status(409).json({ error: `Locked seating covers ${seatedCount} of ${studentCount} students. Delete/regenerate seating so every student has a system, then Publish Seating.` });
+      return { status: 409, error: `Seating covers ${seatedCount} of ${studentCount} students. Open Seating and regenerate so every student has a system.` };
     }
   }
   if (!plan) {
@@ -672,10 +670,10 @@ router.post('/:id/publish-seating', (req, res) => {
       : db.prepare('SELECT id, admission_number FROM students WHERE active = 1 ORDER BY admission_number').all();
     const partition = seatingDevices(db);
     const devices = partition.eligible;
-    if (!students.length) return res.status(400).json({ error: 'No students for this exam yet. Add/import students first.' });
-    if (devices.length < students.length) return res.status(400).json({ error: seatingShortageMessage(partition, students.length) });
+    if (!students.length) return { status: 400, error: 'No students for this exam yet. Add/import students first.' };
+    if (devices.length < students.length) return { status: 400, error: seatingShortageMessage(partition, students.length) };
     plan = db.transaction(() => {
-      const r = db.prepare(`INSERT INTO seating_plans (exam_id, mode, status, generated_by, locked_by, locked_at) VALUES (?, 'normal', 'locked', ?, ?, datetime('now'))`).run(exam.id, req.admin.id, req.admin.id);
+      const r = db.prepare(`INSERT INTO seating_plans (exam_id, mode, status, generated_by, locked_by, locked_at) VALUES (?, 'normal', 'locked', ?, ?, datetime('now'))`).run(exam.id, adminId, adminId);
       const ins = db.prepare('INSERT INTO seating_assignments (plan_id, student_id, device_id, seat_position) VALUES (?,?,?,?)');
       students.forEach((st, i) => ins.run(r.lastInsertRowid, st.id, devices[i].device_id, i + 1));
       return db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(r.lastInsertRowid);
@@ -685,20 +683,36 @@ router.post('/:id/publish-seating', (req, res) => {
     db.prepare(`UPDATE exams SET is_published = 1, published_at = COALESCE(published_at, datetime('now')), is_released = 0, flow_state = 'seating_published' WHERE id = ?`).run(exam.id);
     ensureSnapshot(exam.id);
   })();
-  logActivity('admin', 'SEATING_PUBLISHED', `${exam.title} (ID ${exam.id}) plan=${plan.id}`, req.ip);
-  res.json({ message: 'Seating published. Next: Start Kiosk to open the lobby on all systems.', flow_state: 'seating_published', planId: plan.id });
+  logActivity('admin', 'SEATING_PUBLISHED', `${exam.title} (ID ${exam.id}) plan=${plan.id}`, ip);
+  return { plan };
+}
+
+// Kept for compatibility/advanced use; daily UI goes Draft -> Start Kiosk.
+router.post('/:id/publish-seating', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  const result = publishSeating(exam, req.admin.id, req.ip);
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  res.json({ message: 'Seating ready. Next: Start Kiosk.', flow_state: 'seating_published', planId: result.plan.id });
 });
+
+
 
 // Start Kiosk: open fullscreen lobby on every assigned system showing the
 // assigned student/exam. Exam itself is NOT started yet.
 router.post('/:id/start-kiosk', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
-  if (!['seating_published', 'kiosk_lobby'].includes(exam.flow_state)) {
-    return res.status(409).json({ error: 'Publish seating first, then Start Kiosk.' });
+  // Simple flow: Draft -> Start Kiosk. Seating (Normal auto, or the
+  // locked Toast plan) is prepared automatically in the same click.
+  if ((exam.flow_state || 'draft') === 'draft') {
+    const prepared = publishSeating(exam, req.admin.id, req.ip);
+    if (prepared.error) return res.status(prepared.status).json({ error: prepared.error });
+  } else if (!['seating_published', 'kiosk_lobby'].includes(exam.flow_state)) {
+    return res.status(409).json({ error: 'This exam cannot open kiosks in its current state.' });
   }
   const plan = lockedPlanFor(exam.id);
-  if (!plan) return res.status(400).json({ error: 'No locked seating plan. Publish seating first.' });
+  if (!plan) return res.status(400).json({ error: 'Seating could not be prepared. Open Seating and check students/systems.' });
   if (rejectIfLabBusy(req, res, exam.id)) return;
   db.prepare(`UPDATE exams SET flow_state = 'kiosk_lobby', is_released = 0 WHERE id = ?`).run(exam.id);
   const result = startKiosksForPlan({ examId: exam.id, planId: plan.id, io: req.app.get('io'), serverUrl: `${req.protocol}://${req.get('host')}`, actorId: req.admin.id, ip: req.ip });
@@ -730,7 +744,7 @@ router.post('/:id/stop-kiosk', (req, res) => {
     }
   } catch (e) { console.error('Kiosk close on stop-kiosk failed:', e); }
   logActivity('admin', 'KIOSK_LOBBY_STOPPED', `${exam.title} (ID ${exam.id}) systems=${sessions.length}`, req.ip);
-  res.json({ message: `Kiosks stopped on ${sessions.length} system(s). Back to Seating Published — Start Kiosk again when ready.`, flow_state: 'seating_published', stopped: sessions.length });
+  res.json({ message: `Kiosks stopped on ${sessions.length} system(s). Start Kiosk again when ready.`, flow_state: 'seating_published', stopped: sessions.length });
 });
 
 // Unpublish Seating: back to Draft to change exam/seating. Safe only
@@ -739,12 +753,12 @@ router.post('/:id/unpublish-seating', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (exam.flow_state === 'draft') return res.json({ message: 'Already Draft.', flow_state: 'draft' });
-  if (exam.flow_state !== 'seating_published') return res.status(409).json({ error: 'Stop Kiosk first, then Unpublish Seating.' });
+  if (exam.flow_state !== 'seating_published') return res.status(409).json({ error: 'Stop Kiosk first, then go back to Draft.' });
   const attempts = db.prepare('SELECT COUNT(*) as c FROM exam_attempts WHERE exam_id = ?').get(exam.id).c;
   if (attempts > 0) return res.status(409).json({ error: 'Students have attempts for this exam; seating cannot be unpublished.' });
   db.prepare(`UPDATE exams SET is_published = 0, is_released = 0, released_at = NULL, flow_state = 'draft' WHERE id = ?`).run(exam.id);
   logActivity('admin', 'SEATING_UNPUBLISHED', `${exam.title} (ID ${exam.id})`, req.ip);
-  res.json({ message: 'Seating unpublished. Exam is Draft again — edit exam/seating, then Publish Seating.', flow_state: 'draft' });
+  res.json({ message: 'Back to Draft. Edit exam/seating, then Start Kiosk when ready.', flow_state: 'draft' });
 });
 
 // Start Exam: release questions to the waiting lobby.

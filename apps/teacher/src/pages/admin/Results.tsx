@@ -209,7 +209,7 @@ export default function Results() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Results</h1>
-          <p className="page-subtitle">View and export student exam results. <a className="text-indigo-600 hover:underline" href="/admin/certificates">Certificates</a> · <a className="text-indigo-600 hover:underline" href="/admin/reports">Reports</a></p>
+          <p className="page-subtitle">Marks, PDF/Excel, certificates. Send to faculty from Receive Exam. <a className="text-indigo-600 hover:underline" href="/admin/certificates">Certificates</a> · <a className="text-indigo-600 hover:underline" href="/admin/reports">Reports</a></p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select className="input w-56" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>
@@ -269,7 +269,7 @@ export default function Results() {
 
       {/* Tabs */}
       <div className="page-tabs flex gap-0 border-b border-gray-200 overflow-x-auto" role="tablist" aria-label="Results views">
-        {([['results', 'Results'], ['analysis', 'Item analysis']] as const).map(([key, label]) => (
+        {([['results', 'Results'], ['analysis', 'Advanced: question analysis']] as const).map(([key, label]) => (
           <button key={key} role="tab" aria-selected={tab === key}
             onClick={() => setTab(key)}
             className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors duration-150 ${tab === key ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>

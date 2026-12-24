@@ -98,7 +98,7 @@ detector\.venv\Scripts\python.exe detector\proctify_detector.py --mock
 |---|---|
 | `running scripts is disabled on this system` | Use `powershell -ExecutionPolicy Bypass -File .\scripts\setup-native-detection.ps1` |
 | Typing `python` opens the Microsoft Store / "Python was not found" | That is the Store stub, not Python. Install Python 3.12 from python.org (tick "Add to PATH"), then Settings → Apps → Advanced app settings → App execution aliases → turn OFF `python.exe` and `python3.exe`. Reopen PowerShell, re-run setup |
-| Setup: `No usable Python 3.10-3.13 found` | Setup already searches refreshed PATH, the Python registry keys, `%LOCALAPPDATA%\Programs\Python\Python312`, Program Files and the py launcher, so no need to reopen PowerShell. Install Python 3.12 (or `winget install Python.Python.3.12`) and re-run setup. A newer Python (3.14+) may have no OpenCV wheel yet |
+| Setup: `No usable Python 3.10-3.13 found` | Setup already searches refreshed PATH, the Python registry keys, `C:\Users\*\AppData\Local\Programs\Python\Python312` (every profile, in case winget installed under another user), Program Files and the py launcher, so no need to reopen PowerShell. Install Python 3.12 (or `winget install Python.Python.3.12`) and re-run setup. A newer Python (3.14+) may have no OpenCV wheel yet |
 | Setup fails at pip install (network/proxy) | Check internet, re-run setup — the venv is reused. ~110 MB one-time download |
 | Setup fails at model download | Check internet, re-run setup — the partial download resumes and is SHA256-verified; a corrupt file is re-downloaded automatically |
 | CCTV panel: "Setup needed: Python found but OpenCV/numpy missing" | Run the one-time setup (step 2). Proctify uses `detector\.venv`, not system pip |

@@ -69,6 +69,54 @@ test('windows known-path candidates find winget Python312 without PATH', () => {
     windowsKnownPythonCandidates(env, () => false).length, 0);
 });
 
+test('windows candidates search every C:\\Users profile for Python312', () => {
+  const { windowsKnownPythonCandidates } = nativeDetector._test;
+  // Backend runs as VenkatSai, but winget installed Python under Admin:
+  // own %LOCALAPPDATA% has nothing, the other profile must still be found.
+  const env = {
+    LOCALAPPDATA: 'C:\\Users\\VenkatSai\\AppData\\Local',
+    SystemDrive: 'C:',
+    SystemRoot: 'C:\\Windows',
+  };
+  const installed = new Set([
+    'C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Python312\\python.exe',
+    'C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Launcher\\py.exe',
+  ]);
+  const candidates = windowsKnownPythonCandidates(
+    env, (p) => installed.has(p),
+    (dir) => (dir === 'C:\\Users' ? ['Admin', 'VenkatSai', 'Public', 'Default'] : []));
+  assert.deepStrictEqual(candidates[0], [
+    'C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Python312\\python.exe', []]);
+  assert.ok(candidates.some(([cmd, prefix]) =>
+    cmd === 'C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Launcher\\py.exe'
+    && prefix[0] === '-3.12'));
+  assert.ok(candidates.every(([cmd]) => installed.has(cmd)));
+  // Unreadable C:\Users (no permission) must not throw.
+  assert.strictEqual(windowsKnownPythonCandidates(
+    env, () => false, () => { throw new Error('EPERM'); }).length, 0);
+});
+
+test('setup + final-batch scripts search all profiles and verify served build', () => {
+  const repo = path.join(__dirname, '..', '..', '..');
+  const setup = fs.readFileSync(
+    path.join(repo, 'scripts', 'setup-native-detection.ps1'), 'utf8');
+  assert.match(setup, /Get-ChildItem -LiteralPath \$usersRoot -Directory/);
+  assert.match(setup, /AppData\\Local\\Programs\\Python/);
+  const batch = fs.readFileSync(
+    path.join(repo, 'scripts', 'final-batch.ps1'), 'utf8');
+  // Kills ALL node owners on 3000 (loop + taskkill tree), twice:
+  // before install and before start.
+  assert.match(batch, /function Stop-BackendOnPort3000/);
+  assert.match(batch, /taskkill\.exe \/PID \$ownerId \/T \/F/);
+  assert.ok((batch.match(/Stop-BackendOnPort3000/g) || []).length >= 3);
+  // Served build must match the new dist hash + downloadAuthenticated
+  // markers + backend version, else kill/restart/re-verify.
+  assert.match(batch, /function Test-ServedBuildIsCurrent/);
+  assert.match(batch, /content-disposition/);
+  assert.match(batch, /Export failed/);
+  assert.match(batch, /stale build served/);
+});
+
 test('log redaction strips camera credentials', () => {
   const { redactLogLine } = nativeDetector._test;
   const line = redactLogLine(

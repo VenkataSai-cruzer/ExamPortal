@@ -47,10 +47,15 @@ const secret = process.env.CBT_CCTV_WEBHOOK_SECRET
 // Windows: a backend started from a shell opened before Python was
 // installed inherits a stale PATH, so `py`/`python` resolve to nothing
 // (or the Store stub) even though winget installed Python 3.12 into
-// %LOCALAPPDATA%\Programs\Python\Python312. Probe the standard
-// per-user/all-users install folders and the py launcher by full path
-// before falling back to PATH names.
-function windowsKnownPythonCandidates(env = process.env, exists = fs.existsSync) {
+// %LOCALAPPDATA%\Programs\Python\Python312. Worse, winget/elevation can
+// install under a DIFFERENT profile than the shell's %LOCALAPPDATA%
+// (e.g. C:\Users\Admin\... while the backend runs as another user), so
+// probe EVERY profile under C:\Users\*\AppData\Local\Programs\Python,
+// own profile first, plus all-users folders and the py launcher by
+// full path, before falling back to PATH names.
+function windowsKnownPythonCandidates(
+  env = process.env, exists = fs.existsSync,
+  listDir = (dir) => fs.readdirSync(dir)) {
   const candidates = [];
   const seen = new Set();
   const add = (cmd, prefix = []) => {
@@ -60,8 +65,26 @@ function windowsKnownPythonCandidates(env = process.env, exists = fs.existsSync)
     candidates.push([cmd, prefix]);
   };
   const versions = ['312', '311', '313', '310'];
-  const roots = [];
-  if (env.LOCALAPPDATA) roots.push(path.win32.join(env.LOCALAPPDATA, 'Programs', 'Python'));
+  const pythonRoots = []; // ...\Programs\Python folders, own profile first
+  if (env.LOCALAPPDATA) {
+    pythonRoots.push(path.win32.join(env.LOCALAPPDATA, 'Programs', 'Python'));
+  }
+  const usersRoots = new Set();
+  if (env.SystemDrive) usersRoots.add(`${env.SystemDrive}\\Users`);
+  const ownProfile = /^([A-Za-z]:\\Users)\\/i.exec(env.LOCALAPPDATA || '');
+  if (ownProfile) usersRoots.add(ownProfile[1]);
+  if (!usersRoots.size) usersRoots.add('C:\\Users');
+  for (const usersRoot of usersRoots) {
+    let profiles = [];
+    try { profiles = listDir(usersRoot) || []; } catch (e) { /* no access */ }
+    for (const profile of profiles) {
+      const name = typeof profile === 'string' ? profile : profile.name;
+      if (!name || /^(public|default|default user|all users)$/i.test(name)) continue;
+      pythonRoots.push(path.win32.join(
+        usersRoot, name, 'AppData', 'Local', 'Programs', 'Python'));
+    }
+  }
+  const roots = [...pythonRoots];
   if (env.ProgramFiles) roots.push(env.ProgramFiles);
   if (env['ProgramFiles(x86)']) roots.push(env['ProgramFiles(x86)']);
   for (const version of versions) {
@@ -70,11 +93,7 @@ function windowsKnownPythonCandidates(env = process.env, exists = fs.existsSync)
     }
     add(`C:\\Python${version}\\python.exe`);
   }
-  const launchers = [];
-  if (env.LOCALAPPDATA) {
-    launchers.push(path.win32.join(
-      env.LOCALAPPDATA, 'Programs', 'Python', 'Launcher', 'py.exe'));
-  }
+  const launchers = pythonRoots.map((root) => path.win32.join(root, 'Launcher', 'py.exe'));
   if (env.SystemRoot) launchers.push(path.win32.join(env.SystemRoot, 'py.exe'));
   for (const launcher of launchers) {
     for (const v of ['-3.12', '-3.11', '-3.13', '-3.10', '-3']) {

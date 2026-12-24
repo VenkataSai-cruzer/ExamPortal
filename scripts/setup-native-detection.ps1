@@ -130,8 +130,25 @@ function Get-PythonCandidates {
   # 2. Standard install folders: winget per-user installs land in
   #    %LOCALAPPDATA%\Programs\Python\Python312, all-users installs in
   #    Program Files, and neither is on this shell's stale PATH.
-  $roots = @()
-  if ($env:LOCALAPPDATA) { $roots += Join-Path $env:LOCALAPPDATA 'Programs\Python' }
+  #    winget/elevation may also have installed under a DIFFERENT
+  #    profile than this shell's %LOCALAPPDATA% (e.g. C:\Users\Admin
+  #    while setup runs as another user), so search EVERY profile:
+  #    C:\Users\*\AppData\Local\Programs\Python\Python312 etc.,
+  #    own profile first.
+  $pythonRoots = @()
+  if ($env:LOCALAPPDATA) { $pythonRoots += Join-Path $env:LOCALAPPDATA 'Programs\Python' }
+  $usersRoots = @()
+  if ($env:SystemDrive) { $usersRoots += "$env:SystemDrive\Users" }
+  if ($env:LOCALAPPDATA -match '^([A-Za-z]:\\Users)\\') { $usersRoots += $Matches[1] }
+  if (-not $usersRoots.Count) { $usersRoots += 'C:\Users' }
+  foreach ($usersRoot in ($usersRoots | Select-Object -Unique)) {
+    $profiles = Get-ChildItem -LiteralPath $usersRoot -Directory -ErrorAction SilentlyContinue
+    foreach ($profile in $profiles) {
+      if ($profile.Name -match '^(Public|Default|Default User|All Users)$') { continue }
+      $pythonRoots += Join-Path $profile.FullName 'AppData\Local\Programs\Python'
+    }
+  }
+  $roots = @($pythonRoots | Select-Object -Unique)
   if ($env:ProgramFiles) { $roots += $env:ProgramFiles }
   if (${env:ProgramFiles(x86)}) { $roots += ${env:ProgramFiles(x86)} }
   foreach ($version in $versions) {
@@ -141,11 +158,11 @@ function Get-PythonCandidates {
     }
     Add-Candidate "C:\$folder\python.exe" @()
   }
-  # 3. py launcher by full path (per-user Launcher folder / System32),
-  #    then whatever PATH now resolves.
+  # 3. py launcher by full path (any profile's Launcher folder /
+  #    System32), then whatever PATH now resolves.
   $launchers = @()
-  if ($env:LOCALAPPDATA) {
-    $launchers += Join-Path $env:LOCALAPPDATA 'Programs\Python\Launcher\py.exe'
+  foreach ($pythonRoot in ($pythonRoots | Select-Object -Unique)) {
+    $launchers += Join-Path $pythonRoot 'Launcher\py.exe'
   }
   if ($env:SystemRoot) { $launchers += Join-Path $env:SystemRoot 'py.exe' }
   $launchers += 'py'
@@ -179,7 +196,8 @@ if (-not $py -and (Get-Command winget -ErrorAction SilentlyContinue)) {
 if (-not $py) {
   Write-Host 'No usable Python 3.10-3.13 found (the Microsoft Store stub does not count).'
   Write-Host 'Searched: refreshed PATH, Python registry keys,'
-  Write-Host '  %LOCALAPPDATA%\Programs\Python\Python312, Program Files, py launcher.'
+  Write-Host '  C:\Users\*\AppData\Local\Programs\Python\Python312 (every profile),'
+  Write-Host '  Program Files, py launcher.'
   Write-Host 'Fix, in order:'
   Write-Host '  1. Install Python 3.12 from https://www.python.org/downloads/'
   Write-Host '     and tick "Add python.exe to PATH" in the installer.'

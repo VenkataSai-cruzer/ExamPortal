@@ -70,6 +70,68 @@ function Update-PathFromRegistry {
   }
   if ($merged.Count) { $env:Path = $merged -join ';' }
 }
+function Stop-BackendOnPort3000 {
+  # Kill ALL node backends listening on 3000, not just the first owner:
+  # an old backend left running serves the STALE dist (old asset hash,
+  # exports without downloadAuthenticated) while health still answers,
+  # and also locks better-sqlite3 during npm ci. Loop until the port
+  # is really free; refuse to continue if something else holds it.
+  foreach ($attempt in 1..10) {
+    $owners = @(Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue |
+      Select-Object -ExpandProperty OwningProcess -Unique)
+    if (-not $owners.Count) { return }
+    foreach ($ownerId in $owners) {
+      $proc = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+      if (-not $proc) { continue }
+      if ($proc.ProcessName -ne 'node') {
+        throw "Port 3000 is held by $($proc.ProcessName) (PID $ownerId), not the Proctify backend. Close it, then re-run."
+      }
+      Write-Host "Stopping old backend node PID $ownerId on port 3000..."
+      & taskkill.exe /PID $ownerId /T /F 2>$null | Out-Null
+      Stop-Process -Id $ownerId -Force -ErrorAction SilentlyContinue
+    }
+    Start-Sleep -Seconds 1
+  }
+  $left = @(Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue)
+  if ($left.Count) { throw 'Port 3000 is still busy after stopping old backends. Close the old backend window, then re-run.' }
+}
+function Test-ServedBuildIsCurrent {
+  # Prove the backend now answering on 3000 serves THIS build, not a
+  # stale dist from an old backend: served index must reference the
+  # same hashed JS asset as apps\teacher\dist\index.html, that asset
+  # must contain the authenticated-download code (the
+  # downloadAuthenticated marker strings that survive minification:
+  # 'content-disposition' + 'Export failed'), and /api/health version
+  # must match services\backend\package.json.
+  $distIndex = Join-Path $root 'apps\teacher\dist\index.html'
+  if (-not (Test-Path $distIndex)) { return 'apps\teacher\dist\index.html missing - build did not produce dist' }
+  $localHtml = Get-Content $distIndex -Raw
+  if ($localHtml -notmatch 'assets/(index-[A-Za-z0-9_-]+\.js)') { return 'no hashed JS asset in local dist\index.html' }
+  $localAsset = $Matches[1]
+  try {
+    $servedHtml = (Invoke-WebRequest -Uri 'http://localhost:3000/' -UseBasicParsing -TimeoutSec 5).Content
+  } catch { return "served index fetch failed: $($_.Exception.Message)" }
+  if ($servedHtml -notmatch 'assets/(index-[A-Za-z0-9_-]+\.js)') { return 'no hashed JS asset in served index' }
+  $servedAsset = $Matches[1]
+  if ($servedAsset -ne $localAsset) {
+    return "stale build served: backend serves $servedAsset, this build is $localAsset"
+  }
+  try {
+    $servedJs = (Invoke-WebRequest -Uri "http://localhost:3000/assets/$servedAsset" -UseBasicParsing -TimeoutSec 10).Content
+  } catch { return "served asset fetch failed: $($_.Exception.Message)" }
+  if ($servedJs -notmatch 'content-disposition' -or $servedJs -notmatch 'Export failed') {
+    return "served $servedAsset lacks downloadAuthenticated export code (stale dist)"
+  }
+  try {
+    $health = Invoke-RestMethod -Uri 'http://localhost:3000/api/health' -TimeoutSec 5
+  } catch { return "health fetch failed: $($_.Exception.Message)" }
+  $backendVersion = (Get-Content (Join-Path $root 'services\backend\package.json') -Raw | ConvertFrom-Json).version
+  if ($health.version -ne $backendVersion) {
+    return "stale backend version: health reports $($health.version), package.json is $backendVersion"
+  }
+  Write-Host "Served build verified: $servedAsset (downloadAuthenticated present), backend v$backendVersion."
+  return $null
+}
 
 # --- 1. Pull latest main ----------------------------------------------
 Step '1/7 Pull latest main'
@@ -103,8 +165,7 @@ if ($SkipSupabase) {
 
 # --- 3. Install + build ------------------------------------------------
 Step '3/7 Install dependencies and build Teacher'
-Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
-Start-Sleep -Seconds 2
+Stop-BackendOnPort3000
 Require-Command 'node' 'Install Node 22 from https://nodejs.org, reopen PowerShell, re-run.'
 Require-Command 'npm.cmd'  'Install Node 22 from https://nodejs.org, reopen PowerShell, re-run.'
 $nodeMajor = [int]((& node -p 'process.versions.node.split(String.fromCharCode(46))[0]'))
@@ -153,23 +214,44 @@ if ($NoStart) {
 } else {
   $backendDir = Join-Path $root 'services\backend'
   $agentDir   = Join-Path $root 'services\kiosk-agent'
-  Start-Process powershell -ArgumentList @(
-    '-NoExit', '-Command', "Set-Location '$backendDir'; npm start"
-  ) | Out-Null
+  # Nothing old may answer on 3000 (CCTV setup takes minutes; an old
+  # backend could have been restarted meanwhile and would serve the
+  # stale dist while the new one fails with EADDRINUSE).
+  Stop-BackendOnPort3000
+  $startBackend = {
+    Start-Process powershell -ArgumentList @(
+      '-NoExit', '-Command', "Set-Location '$backendDir'; npm start"
+    ) | Out-Null
+  }
+  $waitHealthy = {
+    foreach ($i in 1..30) {
+      Start-Sleep -Seconds 2
+      try {
+        $r = Invoke-RestMethod -Uri 'http://localhost:3000/api/health' -TimeoutSec 3
+        if ($r) { return $true }
+      } catch { }
+    }
+    return $false
+  }
+  & $startBackend
   Start-Process powershell -ArgumentList @(
     '-NoExit', '-Command', "`$env:CBT_KIOSK_WINDOWED='1'; Set-Location '$agentDir'; npm start"
   ) | Out-Null
 
   Write-Host 'Waiting for backend health (up to 60s)...'
-  $healthy = $false
-  foreach ($i in 1..30) {
-    Start-Sleep -Seconds 2
-    try {
-      $r = Invoke-RestMethod -Uri 'http://localhost:3000/api/health' -TimeoutSec 3
-      if ($r) { $healthy = $true; break }
-    } catch { }
-  }
+  $healthy = & $waitHealthy
   if ($healthy) {
+    $stale = Test-ServedBuildIsCurrent
+    if ($stale) {
+      Write-Host "Served build check failed ($stale). Killing all backends on 3000 and restarting once..." -ForegroundColor Yellow
+      Stop-BackendOnPort3000
+      & $startBackend
+      $healthy = & $waitHealthy
+      if ($healthy) { $stale = Test-ServedBuildIsCurrent }
+    }
+    if (-not $healthy -or $stale) {
+      throw "Backend on port 3000 is not serving this build ($stale). Close every old backend window, then re-run."
+    }
     Write-Host 'Backend healthy: http://localhost:3000'
     Start-Process 'http://localhost:3000'
   } else {

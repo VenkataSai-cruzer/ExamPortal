@@ -242,7 +242,7 @@ export default function Questions() {
         </select>
         <select className="input w-36" value={classFilter} onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}>
           <option value="">All sections</option>
-          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {classes.filter((c) => c.question_count === undefined || c.question_count > 0 || String(c.id) === classFilter).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         {(search || subjectFilter || classFilter) && (
           <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); setSubjectFilter(''); setClassFilter(''); setPage(1); }}>Clear filters</button>

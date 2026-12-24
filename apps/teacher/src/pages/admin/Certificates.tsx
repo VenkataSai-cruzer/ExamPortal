@@ -7,7 +7,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import Modal from '../../components/Modal';
 import CertificateTemplates from '../../components/CertificateTemplates';
 import { formatDbDateTime } from '../../utils/dateTime';
-import { defaultCertificatesExamId, examStageLabel, sortExamsByRecency } from '../../utils/examSelection';
+import { defaultCertificatesExamId, displayExamTitle, examStageLabel, sortExamsByRecency } from '../../utils/examSelection';
 
 interface CertRow {
   id: number;
@@ -175,7 +175,7 @@ export default function Certificates() {
         <div className="flex gap-2 items-center">
           <select className="input max-w-xs" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>
             {exams.length === 0 && <option value="">{examsLoading ? 'Loading exams…' : 'No exams yet'}</option>}
-            {exams.map((e) => (<option key={e.id} value={e.id}>{e.title} — {examStageLabel(e)}</option>))}
+            {exams.map((e) => (<option key={e.id} value={e.id}>{displayExamTitle(e)} — {examStageLabel(e)}</option>))}
           </select>
         </div>
       </div>
@@ -185,7 +185,7 @@ export default function Certificates() {
           <input type="checkbox" checked={regenerate} onChange={(e) => setRegenerate(e.target.checked)} className="rounded border-gray-300" />
           Regenerate existing
         </label>
-        <button className="btn-primary btn-sm" onClick={() => (regenerate ? setRegenerateOpen(true) : handleGenerate())} disabled={generating || !examId || loading || examsLoading}>
+        <button className="btn-primary btn-sm" onClick={() => (regenerate ? setRegenerateOpen(true) : handleGenerate())} disabled={generating || !examId || loading || examsLoading || exams.find((e) => String(e.id) === examId)?.flow_state !== 'ended'} title={exams.find((e) => String(e.id) === examId)?.flow_state !== 'ended' ? 'End the exam first — certificates generate for passed students when it ends' : undefined}>
           {generating ? 'Generating…' : regenerate ? 'Regenerate Certificates' : 'Generate Missing'}
         </button>
         <button className="btn-secondary btn-sm" onClick={downloadAll} disabled={!examId || loading || examsLoading || busyAction === 'download-all' || certs.filter((c) => c.status === 'issued').length === 0} title={certs.filter((c) => c.status === 'issued').length === 0 ? 'No issued certificates to download yet' : undefined}>

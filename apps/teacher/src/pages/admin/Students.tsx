@@ -120,6 +120,7 @@ export default function Students() {
       // read differently from a plain sign-out (see backend message).
       showToast(`${logoutTarget.admission_number}: ${res.data.message || 'signed out.'}`);
       setLogoutTarget(null);
+      loadStudents();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
     finally { setBusyAction(false); }
   };
@@ -162,7 +163,7 @@ export default function Students() {
         <select className="input w-40" value={classFilter} onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}>
           <option value="">All sections</option>
           <option value="none">No section</option>
-          {classes.map((c) => (
+          {classes.filter((c) => (c.total_student_count ?? c.student_count) === undefined || (c.total_student_count ?? c.student_count ?? 0) > 0 || String(c.id) === classFilter).map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}{typeof c.student_count === 'number' ? ` (${c.student_count} student${c.student_count !== 1 ? 's' : ''})` : ''}
             </option>
@@ -208,7 +209,7 @@ export default function Students() {
                 <td className="text-gray-500">{s.class_name || <span className="text-gray-300">—</span>}</td>
                 <td className="text-right">
                   <div className="flex justify-end gap-1">
-                    <button className="btn-ghost btn-sm" onClick={() => setLogoutTarget(s)}>Force logout</button>
+                    {s.has_session && <button className="btn-ghost btn-sm" title="End this student's active session / kiosk assignment" onClick={() => setLogoutTarget(s)}>Force logout</button>}
                     <button className="btn-ghost btn-sm" onClick={() => openEdit(s)}>Edit</button>
                     <button className="btn-ghost btn-sm text-red-600 hover:text-red-700 hover:bg-red-50" onClick={() => setDeleteTarget(s)}>Delete</button>
                   </div>

@@ -5,6 +5,7 @@ import { Exam } from '../../types';
 import { useToast } from '../../context/ToastContext';
 import { ErrorState, SkeletonRows } from '../../components/ui';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import { displayExamTitle, examStageLabel } from '../../utils/examSelection';
 
 interface Device {
   id: number;
@@ -215,7 +216,7 @@ export default function Seating() {
               <option value="">{exams.length === 0 ? 'No exams yet — create one on the Exams page' : 'Select exam'}</option>
               {publishedExams.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.title} ({e.flow_state === 'draft' || !e.is_published ? 'Draft' : e.flow_state || 'Published'})
+                  {displayExamTitle(e)} — {examStageLabel(e)}
                 </option>
               ))}
             </select>

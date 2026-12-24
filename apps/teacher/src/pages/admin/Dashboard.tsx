@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client';
 import SetupWizard from '../../components/SetupWizard';
-import { sortExamsByRecency } from '../../utils/examSelection';
+import { sortExamsByRecency, displayExamTitle } from '../../utils/examSelection';
 
 interface Summary {
   totalStudents: number;
@@ -191,8 +191,8 @@ export default function Dashboard() {
       {/* ── Next action: one clear path, no hunting ── */}
       <div className="card">
         <div className="px-5 py-4 border-b border-gray-100">
-          <h2 className="text-sm font-semibold text-gray-900 truncate" title={nextExam?.title}>Next action{nextExam ? ` — ${nextExam.title}` : ''}</h2>
-          <p className="text-xs text-gray-400 mt-0.5">Follow top to bottom. Each step opens the right page.</p>
+          <h2 className="text-sm font-semibold text-gray-900 truncate" title={nextExam?.title}>Next action{nextExam ? ` — ${displayExamTitle(nextExam)}` : ''}</h2>
+          <p className="text-xs text-gray-400 mt-0.5">Follow top to bottom. Each step opens the right page.{nextExam ? ` ${nextExam.num_questions} questions per student · ${nextExam.pool_size ?? nextExam.num_questions} in pool · ${nextExam.duration_minutes} minutes.` : ''}</p>
         </div>
         <div className="divide-y divide-gray-100">
           {(() => {
@@ -201,7 +201,7 @@ export default function Dashboard() {
             const flow = nextExam ? (nextExam.flow_state || 'draft') : null;
             const activeStep = !examsLoaded ? -1
               : !nextExam ? 0
-              : flow === 'draft' ? 1
+              : flow === 'draft' ? (nextExam.seating_locked ? 2 : 1)
               : flow === 'seating_published' ? 3
               : flow === 'kiosk_lobby' ? 4
               : 5; // live -> End Exam, ended -> Results
@@ -249,7 +249,7 @@ export default function Dashboard() {
           sub={summary?.inactiveStudents ? `${summary.registeredStudents ?? summary.totalStudents + summary.inactiveStudents} registered · ${summary.inactiveStudents} inactive` : 'Registered and eligible for seating'}
           to="/admin/students"
         />
-        <StatCard label="Questions"         value={summary?.totalQuestions} to="/admin/questions" />
+        <StatCard label="Questions in bank" value={summary?.totalQuestions} sub="All subjects — each exam uses its selected pool" to="/admin/questions" />
         <StatCard
           label="Exams beyond draft"
           value={summary?.publishedExams}
@@ -271,7 +271,7 @@ export default function Dashboard() {
         />
         <StatCard
           label="Average score"
-          value={summary ? `${summary.averageScore}%` : undefined}
+          value={summary ? (summary.totalAttempts ? `${summary.averageScore}%` : '—') : undefined}
           sub="Submitted attempts, all exams"
           to="/admin/results"
         />

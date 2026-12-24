@@ -7,7 +7,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import Modal from '../../components/Modal';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { formatDbDateTime } from '../../utils/dateTime';
-import { defaultResultsExamId, examStageLabel, sortExamsByRecency, ExamListRow } from '../../utils/examSelection';
+import { defaultResultsExamId, displayExamTitle, examStageLabel, sortExamsByRecency, ExamListRow } from '../../utils/examSelection';
 
 interface ResultRow {
   id: number; student_id: number; admission_number: string; surname: string; first_name: string;
@@ -15,7 +15,7 @@ interface ResultRow {
   score: number; total_marks: number | null; marking_status?: string;
   percentage: number; passed: number; submitted_at: string; tab_switch_count: number;
 }
-interface Stats { totalAttempts: number; highest: number; lowest: number; average: number; passCount: number; failCount: number; }
+interface Stats { totalAttempts: number; scoredAttempts?: number; markingPending?: number; highest: number; lowest: number; average: number; passCount: number; failCount: number; }
 interface ItemRow {
   question_id: number; question_text: string; difficulty: string | null;
   question_type?: string; marked?: number;
@@ -201,7 +201,7 @@ export default function Results() {
         <div className="flex flex-wrap items-center gap-2">
           <select className="input w-56" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>
             {exams.length === 0 && <option value="">{examsLoading ? 'Loading exams…' : 'No exams yet'}</option>}
-            {exams.map((e) => <option key={e.id} value={e.id}>{e.title} — {examStageLabel(e)}</option>)}
+            {exams.map((e) => <option key={e.id} value={e.id}>{displayExamTitle(e)} — {examStageLabel(e)}</option>)}
           </select>
           <button className="btn-secondary btn-sm" onClick={() => exportFile('excel')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export Excel</button>
           <button className="btn-secondary btn-sm" onClick={() => exportFile('pdf')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export PDF</button>
@@ -213,8 +213,8 @@ export default function Results() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
             { label: 'Submitted attempts', value: stats.totalAttempts },
-            { label: 'Average', value: `${stats.average}%` },
-            { label: 'Highest', value: `${stats.highest}%` },
+            { label: 'Average (submitted)', value: (stats.scoredAttempts ?? stats.totalAttempts) ? `${stats.average}%` : '—' },
+            { label: 'Highest', value: (stats.scoredAttempts ?? stats.totalAttempts) ? `${stats.highest}%` : '—' },
             { label: 'Pass / Fail', value: `${stats.passCount} / ${stats.failCount}` },
           ].map((s) => (
             <div key={s.label} className="card p-4">
@@ -352,7 +352,8 @@ export default function Results() {
 
       {absentees.length > 0 && (
         <div className="card p-5">
-          <div className="text-sm font-semibold text-gray-900 mb-3">Did not attempt ({absentees.length})</div>
+          <div className="text-sm font-semibold text-gray-900">Did not attempt ({absentees.length})</div>
+          <p className="text-xs text-gray-400 mt-1 mb-3">Active students in this exam's section (or on the locked seating plan) with no attempt. Students in other sections and inactive students are not counted here.</p>
           <div className="flex flex-wrap gap-2">
             {absentees.map((a) => (
               <span key={a.admission_number} className="badge badge-neutral">

@@ -62,18 +62,36 @@ export default function AdminLayout() {
   // null until the first status reply — showing 0 before that reads as
   // "nobody online" even while students are connected.
   const [connectedCount, setConnectedCount] = useState<number | null>(null);
+  const [serverState, setServerState] = useState<'ok' | 'down' | 'restarted'>('ok');
+  const lastUptimeRef = useRef<number | null>(null);
+  const wasDownRef = useRef(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     let mounted = true;
     const fetchStatus = () => {
-      api.get('/admin/server-status').then((res) => {
+      api.get('/admin/server-status', { timeout: 5000 }).then((res) => {
         if (!mounted) return;
         setPrimaryIP(res.data.primaryIP);
         setPort(res.data.port);
         setConnectedCount(res.data.connectedClients);
-      }).catch(() => {});
+        const up = typeof res.data.uptimeSeconds === 'number' ? res.data.uptimeSeconds : null;
+        const restarted = wasDownRef.current || (up !== null && lastUptimeRef.current !== null && up < lastUptimeRef.current);
+        if (up !== null) lastUptimeRef.current = up;
+        wasDownRef.current = false;
+        if (restarted) {
+          setServerState('restarted');
+          setTimeout(() => { if (mounted) setServerState((s) => (s === 'restarted' ? 'ok' : s)); }, 12000);
+        } else {
+          setServerState((s) => (s === 'restarted' ? s : 'ok'));
+        }
+      }).catch(() => {
+        if (!mounted) return;
+        wasDownRef.current = true;
+        setServerState('down');
+        setConnectedCount(null);
+      });
     };
     fetchStatus();
     const interval = setInterval(fetchStatus, 8000);
@@ -290,7 +308,7 @@ export default function AdminLayout() {
               className="flex items-center gap-1.5 text-xs font-medium text-gray-600"
               title="Students currently connected (each student counted once)"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${serverState === 'down' ? 'bg-red-500' : 'bg-emerald-500'}`} />
               {connectedCount ?? '—'}<span className="hidden sm:inline">students online</span>
             </div>
 
@@ -309,6 +327,16 @@ export default function AdminLayout() {
           className="admin-main flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain"
         >
           <div className="admin-page">
+            {serverState === 'down' && (
+              <div className="card p-3 mb-4 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+                Server unreachable — it may be restarting. Figures on this page may be stale; this banner clears automatically when the server responds again. Do not start or end an exam until it clears.
+              </div>
+            )}
+            {serverState === 'restarted' && (
+              <div className="card p-3 mb-4 text-sm text-emerald-800 bg-emerald-50 border-emerald-200/40" role="status">
+                Server restarted / reconnected — live counts are fresh again. Reload the page if any figure still looks stale.
+              </div>
+            )}
             <Outlet />
           </div>
         </main>

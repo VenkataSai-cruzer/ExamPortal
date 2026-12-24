@@ -6,6 +6,8 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { EmptyState, SkeletonRows } from '../../components/ui';
 import { useToast } from '../../context/ToastContext';
 import type { Exam } from '../../types';
+import { formatDbDateTime } from '../../utils/dateTime';
+import { displayExamTitle } from '../../utils/examSelection';
 
 // Faculty mobile companion + lab readiness.
 //
@@ -188,11 +190,11 @@ export default function LabCompanion() {
     api.get('/admin/kiosks/devices')
       .then((res) => setDevices(res.data.devices || []))
       .catch(() => setDevices(null));
-    api.get('/cctv/events?limit=50')
+    api.get('/cctv/events?limit=50&exclude_mock=1')
       .then((res) => {
         const events = res.data.events || [];
         setCctvUnack(events.filter(
-          (e: any) => e.alert_type && e.alert_type !== 'person' && !e.acknowledged_at,
+          (e: any) => e.source !== 'mock' && e.alert_type && e.alert_type !== 'person' && !e.acknowledged_at,
         ).length);
       })
       .catch(() => setCctvUnack(null));
@@ -347,7 +349,8 @@ export default function LabCompanion() {
     {
       label: 'Start Kiosk', endpoint: 'start-kiosk',
       enabled: flow === 'seating_published',
-      reason: flow === 'draft' ? 'Publish seating first' : 'Needs Seating Published',
+      reason: flow === 'kiosk_lobby' ? 'Kiosk lobby already open — Start Exam when students are seated' : flow === 'draft' ? 'Publish seating first' : 'Needs Seating Published',
+      tooltip: 'Open the lobby on all assigned PCs. Students verify identity and wait — the exam and timer do not start yet.',
       message: 'Start Kiosk on all assigned systems? Students see their assigned identity lobby and wait.',
       cls: 'btn-primary',
     },
@@ -355,6 +358,7 @@ export default function LabCompanion() {
       label: 'Start Exam', endpoint: 'start-exam',
       enabled: flow === 'kiosk_lobby',
       reason: 'Needs Kiosk Lobby',
+      tooltip: 'Release questions to students waiting in the lobby. Timers start now.',
       message: 'Start the exam now? Waiting students can begin immediately.',
       cls: 'btn-primary',
     },
@@ -463,7 +467,7 @@ export default function LabCompanion() {
             >
               {exams.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.title} — {FLOW_LABEL[flowOf(e)] || flowOf(e)}{e.is_paused ? ' (paused)' : ''}
+                  {displayExamTitle(e)} — {FLOW_LABEL[flowOf(e)] || flowOf(e)}{e.is_paused ? ' (paused)' : ''}
                 </option>
               ))}
             </select>
@@ -570,7 +574,7 @@ export default function LabCompanion() {
                       <button
                         className={`${c.cls} w-full min-h-[56px] text-base px-3`}
                         disabled={!c.enabled || Boolean(busyAction)}
-                        title={c.enabled ? undefined : c.reason}
+                        title={c.enabled ? ((c as any).tooltip || undefined) : c.reason}
                         onClick={() => setConfirm(c)}
                       >
                         {busyAction === c.endpoint ? 'Working…' : c.label}
@@ -800,7 +804,7 @@ export default function LabCompanion() {
                             <div className="text-xs text-gray-400 break-words">
                               {[d.hostname, d.ip_address, d.app_version ? `v${d.app_version}` : null]
                                 .filter(Boolean).join(' · ') || 'No details reported'}
-                              {d.last_heartbeat ? ` · last seen ${d.last_heartbeat}` : ''}
+                              {d.last_heartbeat ? ` · last seen ${formatDbDateTime(d.last_heartbeat)}` : ''}
                             </div>
                             {flagged && d.flag_reasons && d.flag_reasons.length > 0 && (
                               <div className="text-xs text-amber-700 font-medium mt-0.5 break-words">

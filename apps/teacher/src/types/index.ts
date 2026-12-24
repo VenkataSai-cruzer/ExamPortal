@@ -17,6 +17,8 @@ export interface Student {
   class_name?: string | null;
   password_reset?: boolean;
   active?: boolean;
+  online?: boolean;
+  has_session?: boolean;
   created_at?: string;
 }
 
@@ -27,6 +29,7 @@ export interface ClassItem {
   code?: string;
   aliases?: string[];
   student_count?: number;
+  total_student_count?: number;
   question_count?: number;
 }
 
@@ -78,6 +81,9 @@ export interface Exam {
   pass_mark_percent: number;
   shuffle_questions: boolean;
   shuffle_options: boolean;
+  submitted_attempt_count?: number;
+  seating_locked?: boolean;
+  seated_count?: number;
   instructions: string | null;
   is_published: boolean;
   description?: string | null;

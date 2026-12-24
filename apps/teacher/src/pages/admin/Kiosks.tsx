@@ -4,6 +4,7 @@ import Modal from '../../components/Modal';
 import { ErrorState, SkeletonRows } from '../../components/ui';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useToast } from '../../context/ToastContext';
+import { formatDbDateTime } from '../../utils/dateTime';
 
 interface Device {
   id: number;
@@ -354,7 +355,7 @@ export default function Kiosks() {
                       <td>{d.device_label || d.hostname || '—'}</td>
                       <td className="font-mono text-xs">{d.ip_address || '—'}</td>
                       <td>{d.app_version || '—'}</td>
-                      <td className="text-xs">{d.last_heartbeat || 'never'}</td>
+                      <td className="text-xs">{d.last_heartbeat ? formatDbDateTime(d.last_heartbeat) : 'never'}</td>
                       <td className="text-right">
                         <div className="flex justify-end gap-2">
                           {!d.approved && !!d.is_active && <button className="btn-secondary btn-sm" disabled={busyId === `device-${d.id}`} onClick={() => approveDevice(d)}>Approve</button>}
@@ -407,7 +408,7 @@ export default function Kiosks() {
                       <td>
                         <span className={r.is_approved ? 'badge-success' : 'badge-neutral'}>{r.is_approved ? 'Approved' : 'Not approved'}</span>
                       </td>
-                      <td className="text-xs">{r.uploaded_at}</td>
+                      <td className="text-xs">{formatDbDateTime(r.uploaded_at)}</td>
                       <td className="text-right">
                         <div className="flex justify-end gap-2">
                           <button className="btn-secondary btn-sm" disabled={busyId === `release-${r.id}`} onClick={() => r.is_approved
@@ -445,8 +446,8 @@ export default function Kiosks() {
                         <span className={d.status === 'healthy' ? 'badge-success' : d.status === 'failed' ? 'badge-danger' : 'badge-warning'}>{d.status}</span>
                       </td>
                       <td className="text-xs">{d.backup_ref || '—'}</td>
-                      <td className="text-xs">{d.started_at}</td>
-                      <td className="text-xs">{d.finished_at || '—'}</td>
+                      <td className="text-xs">{formatDbDateTime(d.started_at)}</td>
+                      <td className="text-xs">{d.finished_at ? formatDbDateTime(d.finished_at) : '—'}</td>
                       <td className="text-right">
                         <div className="flex justify-end gap-2">
                           {d.status !== 'healthy' && <button className="btn-ghost btn-sm" onClick={() => markDeployment(d, 'healthy')}>Mark Healthy</button>}

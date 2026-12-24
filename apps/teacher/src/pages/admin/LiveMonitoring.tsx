@@ -7,6 +7,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { EmptyState, SkeletonRows } from '../../components/ui';
 import { useToast } from '../../context/ToastContext';
 import { Link } from 'react-router-dom';
+import { displayExamTitle } from '../../utils/examSelection';
 
 // Live monitoring + projector mode.
 // The teacher sees every student writing right now: progress, time left,
@@ -363,7 +364,7 @@ export default function LiveMonitoring() {
         <div className="flex items-start justify-between gap-6">
           <div>
             <div className="text-indigo-300 text-sm font-semibold uppercase tracking-widest">Examination in progress</div>
-            <h1 className="text-5xl font-bold mt-2">{snapshot.exam.title}</h1>
+            <h1 className="text-5xl font-bold mt-2">{displayExamTitle(snapshot.exam)}</h1>
           </div>
           <button className="btn-secondary" onClick={toggleProjector}>Exit projector mode</button>
         </div>
@@ -424,7 +425,7 @@ export default function LiveMonitoring() {
             )}
             {exams.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.title} — {FLOW_LABELS[flowOf(e)] || flowOf(e)} ({e.in_progress_count} writing)
+                {displayExamTitle(e)} — {FLOW_LABELS[flowOf(e)] || flowOf(e)} ({e.in_progress_count} writing)
               </option>
             ))}
           </select>

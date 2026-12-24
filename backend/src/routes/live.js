@@ -3,6 +3,7 @@ const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
 const { assignedSubjectIds, requireExamAccess } = require('../utils/facultyScope');
 const { isOnline, physicalOrder, startKiosksForPlan } = require('../utils/kioskLaunch');
+const { presenceMap, setAbsent } = require('../utils/presence');
 
 // Live monitoring for teachers: who is writing, progress, flags, event feed.
 // Faculty (admin + teacher) access; the page polls this snapshot and also
@@ -68,6 +69,7 @@ router.get('/exams/:examId', (req, res) => {
      WHERE a.exam_id = ?`
   ).all(exam.id);
   const attemptByStudent = new Map(attempts.map((a) => [a.student_id, a]));
+  const presenceByStudent = presenceMap(db, exam.id);
   const now = Date.now();
   const rows = assignments.length ? assignments : attempts.map((a) => ({
     student_id: a.student_id, assigned_device_id: a.device_id, seat_position: null,
@@ -86,8 +88,14 @@ router.get('/exams/:examId', (req, res) => {
     const stale = !!(a && a.status === 'in_progress' && !exam.is_paused && a.last_seen_at
       && now - new Date(a.last_seen_at.replace(' ', 'T') + 'Z').getTime() > 60000);
     const submitted = !!(a && a.status !== 'in_progress');
+    const presence = presenceByStudent.get(row.student_id) || null;
+    // An attempt means the student is evidently present even if they
+    // never tapped confirm (e.g. exam started before this feature).
+    const identityStatus = presence ? presence.status : (a ? 'confirmed' : 'not_confirmed');
+    const absent = identityStatus === 'absent' && !a;
     const flagReasons = [];
-    if (!submitted && ['kiosk_lobby', 'live'].includes(exam.flow_state)) {
+    // A known absentee's offline PC is expected — never flag it.
+    if (!submitted && !absent && ['kiosk_lobby', 'live'].includes(exam.flow_state)) {
       if (!device || !device.approved || !device.is_active) flagReasons.push('Assigned system is not approved/active');
       else if (!deviceOnline) flagReasons.push('System offline / no heartbeat');
       if (latestCommand?.command === 'START_KIOSK' && latestCommand.status === 'failed') {
@@ -96,6 +104,7 @@ router.get('/exams/:examId', (req, res) => {
       if (stale) flagReasons.push('Student screen has no signal');
     }
     const presenceStatus = submitted ? 'submitted'
+      : absent ? 'absent'
       : exam.is_paused && a?.status === 'in_progress' ? 'paused'
       : flagReasons.length ? 'system_flagged'
       : a?.status === 'in_progress' ? 'writing'
@@ -107,6 +116,9 @@ router.get('/exams/:examId', (req, res) => {
       student_id: row.student_id,
       status: a?.status || 'not_started',
       presence_status: presenceStatus,
+      identity_status: absent ? 'absent' : identityStatus,
+      identity_confirmed_at: presence?.confirmed_at || null,
+      absent,
       admission_number: row.admission_number,
       surname: row.surname, first_name: row.first_name,
       name: [row.surname, row.first_name].filter(Boolean).join(' '),
@@ -141,8 +153,15 @@ router.get('/exams/:examId', (req, res) => {
       device_id: d.device_id, system_number: d.system_number, hostname: d.hostname || d.device_label,
       lab_row: d.lab_row, lab_seat: d.lab_seat, online: true,
     }));
+  const absentCount = students.filter((s) => s.absent).length;
   const summary = {
     total: students.length,
+    // Absent students are excluded from every "expected" count so a
+    // known absentee never reads as a mismatch / not-ready.
+    absent: absentCount,
+    expected_present: students.length - absentCount,
+    confirmed: students.filter((s) => !s.absent && s.identity_status === 'confirmed').length,
+    not_confirmed: students.filter((s) => !s.absent && s.identity_status === 'not_confirmed').length,
     in_progress: students.filter((s) => s.status === 'in_progress').length,
     submitted: students.filter((s) => s.presence_status === 'submitted').length,
     flagged: students.filter((s) => s.tab_switch_count > 0).length,
@@ -159,6 +178,64 @@ router.get('/exams/:examId', (req, res) => {
      WHERE ev.exam_id = ? ORDER BY ev.id DESC LIMIT 100`
   ).all(exam.id);
   res.json({ exam, planId: plan?.id || null, summary, students, spareDevices, events, server_time: now });
+});
+
+// Faculty attendance: mark a seated student absent (or undo with
+// absent:false). Absent students drop out of expected-present counts
+// (live summary, CCTV person count, preflight) and their offline PC is
+// not flagged. A student who is writing/submitted cannot be marked
+// absent; a late arrival can also clear it by confirming on their PC.
+router.post('/exams/:examId/students/:studentId/absent', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
+  const flow = exam.flow_state || (exam.is_released ? 'live' : exam.is_published ? 'seating_published' : 'draft');
+  if (!['seating_published', 'kiosk_lobby', 'live'].includes(flow)) {
+    return res.status(409).json({ error: 'Attendance can be marked only after seating is published and before the exam ends.' });
+  }
+  const studentId = Number(req.params.studentId);
+  const student = db.prepare('SELECT * FROM students WHERE id = ?').get(studentId);
+  if (!student) return res.status(404).json({ error: 'Student not found.' });
+  const plan = db.prepare(
+    `SELECT * FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`
+  ).get(exam.id);
+  if (plan) {
+    const seated = db.prepare('SELECT id FROM seating_assignments WHERE plan_id = ? AND student_id = ?')
+      .get(plan.id, studentId);
+    if (!seated) return res.status(404).json({ error: 'Student is not seated in this exam.' });
+  } else if (exam.class_id && student.class_id !== exam.class_id) {
+    return res.status(404).json({ error: 'Student is not in this exam class.' });
+  }
+  const absent = req.body?.absent !== false;
+  const attempt = db.prepare('SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?')
+    .get(exam.id, studentId);
+  if (absent && attempt) {
+    return res.status(409).json({
+      error: attempt.status === 'in_progress'
+        ? 'Student is writing the exam and cannot be marked absent.'
+        : 'Student has already submitted and cannot be marked absent.',
+    });
+  }
+  const { row, changed } = setAbsent(db, { examId: exam.id, studentId, absent, adminId: req.admin.id });
+  if (changed) {
+    recordExamEvent(req, {
+      examId: exam.id, studentId,
+      type: absent ? 'marked_absent' : 'absent_undone',
+      detail: absent ? 'Marked absent by faculty' : 'Absent mark removed by faculty',
+    });
+    logActivity(req.admin.username, absent ? 'STUDENT_MARKED_ABSENT' : 'STUDENT_ABSENT_UNDONE',
+      `exam=${exam.id} student=${studentId}`, req.ip);
+    const io = req.app.get('io');
+    if (io) io.to('admins').emit('live:event', { exam_id: exam.id, type: absent ? 'marked_absent' : 'absent_undone' });
+  }
+  res.json({
+    ok: true,
+    student_id: studentId,
+    identity_status: row ? row.status : 'not_confirmed',
+    absent: !!(row && row.status === 'absent'),
+    message: absent ? 'Marked absent. They are excluded from expected-present counts.'
+      : 'Absent mark removed.',
+  });
 });
 
 // Fallback: a seated system is stuck/offline/failed. Student comes to

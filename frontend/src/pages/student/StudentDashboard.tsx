@@ -12,6 +12,8 @@ export default function StudentDashboard() {
   const [exams, setExams] = useState<StudentExamListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState<number | null>(null);
+  const [confirming, setConfirming] = useState<number | null>(null);
+  const [confirmError, setConfirmError] = useState<Record<number, string>>({});
   const [loadError, setLoadError] = useState('');
   const [connected, setConnected] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
@@ -60,6 +62,25 @@ export default function StudentDashboard() {
   const startExam = async (exam: StudentExamListItem) => {
     setStarting(exam.id);
     navigate(`/student/exam/${exam.id}`);
+  };
+
+  // Lobby identity confirm on this assigned PC (no phones in the lab).
+  const confirmPresence = async (exam: StudentExamListItem) => {
+    setConfirming(exam.id);
+    setConfirmError((prev) => ({ ...prev, [exam.id]: '' }));
+    try {
+      const res = await api.post(`/exam-session/${exam.id}/confirm-presence`, {});
+      setExams((prev) => prev.map((e) => (e.id === exam.id
+        ? { ...e, identity_status: 'confirmed' as const, identity_confirmed_at: res.data.confirmed_at }
+        : e)));
+    } catch (err: any) {
+      setConfirmError((prev) => ({
+        ...prev,
+        [exam.id]: err?.response?.data?.error || 'Could not confirm. Stay on this screen and tell your teacher.',
+      }));
+    } finally {
+      setConfirming(null);
+    }
   };
 
   const availableExams = exams.filter(
@@ -157,18 +178,39 @@ export default function StudentDashboard() {
                           <div className="mt-3 text-sm text-gray-700 bg-gray-50 rounded-lg px-3 py-2">
                             <div><b>{student?.first_name} {student?.surname}</b> · Roll No. <span className="font-mono">{student?.admission_number}</span>{exam.system_number ? <> · Assigned system <b>{exam.system_number}</b></> : null}</div>
                             <div className="mt-1">
-                              {waiting
-                                ? 'Please verify this is your identity and system, then wait here — your teacher will start the exam.'
-                                : 'Please verify this is your identity and system before you start.'}
+                              {exam.identity_status === 'absent'
+                                ? 'You are marked absent for this exam. If this is you, tap "I am present" — or tell your teacher.'
+                                : exam.identity_status === 'confirmed'
+                                  ? 'Presence confirmed on this system.'
+                                  : waiting
+                                    ? 'Please verify this is your identity and system, then tap "I am present" and wait here — your teacher will start the exam.'
+                                    : 'Please verify this is your identity and system, then tap "I am present" before you start.'}
                             </div>
+                            {confirmError[exam.id] && (
+                              <div className="mt-1 text-red-700" role="alert">{confirmError[exam.id]}</div>
+                            )}
                             {exam.instructions && <div className="mt-1 text-gray-600">{exam.instructions}</div>}
                           </div>
                         </div>
 
-                        {waiting ? (
-                          <div className="flex items-center gap-2 text-amber-900 bg-amber-50 px-4 py-2 rounded-xl text-sm font-medium shrink-0" role="status">
-                            <div aria-hidden="true" className="w-2 h-2 rounded-full bg-amber-600 animate-pulse" />
-                            Waiting — your teacher will start the exam
+                        {exam.identity_status !== 'confirmed' && !inProgress ? (
+                          <div className="flex flex-col items-stretch gap-2 shrink-0">
+                            <button
+                              className="btn-primary px-8 py-3 text-base min-h-[52px]"
+                              disabled={confirming === exam.id}
+                              aria-label={`Confirm I am present for ${exam.title}`}
+                              onClick={() => confirmPresence(exam)}
+                            >
+                              {confirming === exam.id ? 'Confirming…' : 'I am present — this is me'}
+                            </button>
+                            <span className="text-xs text-gray-600 text-center">
+                              {exam.identity_status === 'absent' ? 'Marked absent — confirm if you are here' : 'Confirm on your assigned system'}
+                            </span>
+                          </div>
+                        ) : waiting ? (
+                          <div className="flex items-center gap-2 text-emerald-900 bg-emerald-50 px-4 py-2 rounded-xl text-sm font-medium shrink-0" role="status">
+                            <div aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
+                            Present ✓ — waiting, your teacher will start the exam
                           </div>
                         ) : (
                           <button

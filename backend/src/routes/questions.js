@@ -6,6 +6,7 @@ const { requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { sanitizeText } = require('../utils/sanitize');
 const { assignedSubjectIds, requireSubjectAccess } = require('../utils/facultyScope');
+const { analyzeQuestions, duplicatesOf } = require('../utils/questionQuality');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -37,6 +38,34 @@ router.get('/', (req, res) => {
 
   const rows = db.prepare(query).all(...params);
   res.json({ questions: rows, total: countRow.total, page: Number(page), pageSize: Number(pageSize) });
+});
+
+// Non-blocking quality check for a selected set (exam wizard) or a
+// subject's bank: near-duplicate pairs + difficulty-balance warnings.
+// Body: { question_ids?: number[], subject_id?: number, adaptive?: bool }
+router.post('/quality-check', (req, res) => {
+  const ids = Array.isArray(req.body?.question_ids)
+    ? [...new Set(req.body.question_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 1000)
+    : [];
+  let rows;
+  if (ids.length) {
+    rows = db.prepare(
+      `SELECT id, question_text, difficulty, subject_id FROM questions
+       WHERE id IN (${ids.map(() => '?').join(',')})`
+    ).all(...ids);
+    const scope = assignedSubjectIds(req.admin);
+    if (scope !== null && rows.some((q) => !scope.includes(q.subject_id))) {
+      return res.status(403).json({ error: 'Some questions belong to a subject not assigned to you.' });
+    }
+  } else if (req.body?.subject_id) {
+    if (!requireSubjectAccess(req, res, req.body.subject_id)) return;
+    rows = db.prepare(
+      'SELECT id, question_text, difficulty, subject_id FROM questions WHERE subject_id = ? LIMIT 1000'
+    ).all(req.body.subject_id);
+  } else {
+    return res.status(400).json({ error: 'Provide question_ids or subject_id to check.' });
+  }
+  res.json(analyzeQuestions(rows, { adaptive: !!req.body?.adaptive }));
 });
 
 router.get('/:id', (req, res) => {
@@ -93,6 +122,18 @@ function questionColumns(body) {
   };
 }
 
+// Near-duplicates already in the same subject bank (warning only —
+// saving is never blocked; a repeated concept may be deliberate).
+function duplicateWarnings(subjectId, candidate) {
+  const bank = db.prepare(
+    'SELECT id, question_text FROM questions WHERE subject_id = ? LIMIT 1000'
+  ).all(subjectId);
+  return duplicatesOf(candidate, bank).map((d) => ({
+    ...d,
+    message: `Near-duplicate of question #${d.question_id} (${Math.round(d.similarity * 100)}% similar): "${d.preview}"`,
+  }));
+}
+
 router.post('/', (req, res) => {
   const err = validateQuestionBody(req.body);
   if (err) return res.status(400).json({ error: err });
@@ -119,7 +160,11 @@ router.post('/', (req, res) => {
     );
 
   logActivity('admin', 'QUESTION_CREATED', `ID ${result.lastInsertRowid}`, req.ip);
-  res.status(201).json({ id: result.lastInsertRowid, message: 'Question added successfully.' });
+  const dupWarnings = duplicateWarnings(subject_id, { id: Number(result.lastInsertRowid), question_text });
+  res.status(201).json({
+    id: result.lastInsertRowid, message: 'Question added successfully.',
+    duplicate_warnings: dupWarnings,
+  });
 });
 
 router.put('/:id', (req, res) => {
@@ -158,7 +203,10 @@ router.put('/:id', (req, res) => {
   );
 
   logActivity('admin', 'QUESTION_UPDATED', `ID ${req.params.id}`, req.ip);
-  res.json({ message: 'Question updated successfully.' });
+  const dupWarnings = duplicateWarnings(merged.subject_id, {
+    id: Number(req.params.id), question_text: sanitizeText(merged.question_text),
+  });
+  res.json({ message: 'Question updated successfully.', duplicate_warnings: dupWarnings });
 });
 
 router.delete('/:id', (req, res) => {

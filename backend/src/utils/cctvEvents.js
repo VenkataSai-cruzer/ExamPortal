@@ -91,8 +91,10 @@ function activeExamId() {
   return exam ? exam.id : null;
 }
 
-// Expected people = seated students for the active exam (+1 teacher when
-// live), unless the teacher set an override in CCTV settings (home test).
+// Expected people = seated students for the active exam, minus students
+// faculty marked absent (+1 teacher when live), unless the teacher set
+// an override in CCTV settings (home test). A known absentee must never
+// trigger a person-count mismatch.
 function expectedPeopleCount() {
   try {
     const settings = db.prepare('SELECT expected_people_override FROM cctv_settings WHERE id = 1').get();
@@ -111,6 +113,19 @@ function expectedPeopleCount() {
        WHERE sp.exam_id = ?`
     ).get(exam.id).c;
   } catch (e) { seated = 0; }
+  if (seated) {
+    try {
+      const absent = db.prepare(
+        `SELECT COUNT(*) AS c FROM exam_presence ep
+         JOIN seating_assignments sa ON sa.student_id = ep.student_id
+         JOIN seating_plans sp ON sp.id = sa.plan_id AND sp.exam_id = ep.exam_id
+         WHERE ep.exam_id = ? AND ep.status = 'absent'`
+      ).get(exam.id).c;
+      seated = Math.max(0, seated - absent);
+      // Everyone absent: only the teacher (when live) is expected.
+      if (!seated) return exam.flow_state === 'live' ? 1 : null;
+    } catch (e) { /* presence table appears via migration */ }
+  }
   if (!seated) {
     seated = db.prepare(
       "SELECT COUNT(*) AS c FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'"

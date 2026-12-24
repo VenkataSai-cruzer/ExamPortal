@@ -63,6 +63,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const [metaLoading, setMetaLoading] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [creatingQuestion, setCreatingQuestion] = useState(false);
+  const [quality, setQuality] = useState<{ warnings: string[]; difficulty_counts: { easy: number; medium: number; hard: number }; duplicate_count: number } | null>(null);
 
   async function importQuestionsCSV(file: File) {
     setImportingQuestions(true);
@@ -137,6 +138,19 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       setError(`Could not load classes, subjects and questions: ${apiErrorMessage(e)} Close and reopen Create Exam to retry.`);
     } finally { setMetaLoading(false); }
   }
+
+  // Non-blocking duplicate / difficulty-balance warnings for the
+  // selected set, refreshed as faculty tick questions. Saving is
+  // never blocked by these — they are a heads-up only.
+  useEffect(() => {
+    if (!open || step !== 2 || selected.length === 0) { setQuality(null); return; }
+    const t = setTimeout(() => {
+      api.post('/questions/quality-check', { question_ids: selected.map((x) => x.id), adaptive })
+        .then((res) => setQuality(res.data))
+        .catch(() => setQuality(null));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [open, step, selected, adaptive]);
 
   const availableQuestions = allQuestions.filter((q) => {
     const matched = subjects.find((x) => x.name.toLowerCase() === subject_name.trim().toLowerCase());
@@ -285,6 +299,9 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       localStorage.setItem('proctify-last-class', class_id);
       const res = await api.post('/exams', payload);
       const id = res.data.id;
+      if (Array.isArray(res.data.quality_warnings) && res.data.quality_warnings.length) {
+        showToast(`Saved with ${res.data.quality_warnings.length} question-quality warning(s) — review duplicates/difficulty when you can.`, 'info');
+      }
       setCreatedExamId(id);
       // The exam is saved as a draft here; publishing is a separate explicit action.
       onCreated(id, false);
@@ -486,6 +503,16 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
                 <button className="btn-primary btn-sm" onClick={createQuestion} disabled={creatingQuestion}>{creatingQuestion ? 'Creating…' : 'Create & select question'}</button>
                 <button className="btn-ghost btn-sm" onClick={() => setShowNewQuestion(false)}>Cancel</button>
               </div>
+            </div>
+          )}
+          {quality && selected.length > 0 && (
+            <div className={quality.warnings.length ? 'rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900' : 'rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm text-emerald-900'} role="status">
+              <div className="font-medium">
+                Question check: {quality.difficulty_counts.easy} easy · {quality.difficulty_counts.medium} medium · {quality.difficulty_counts.hard} hard
+                {quality.duplicate_count ? ` · ${quality.duplicate_count} near-duplicate pair(s)` : ' · no near-duplicates'}
+              </div>
+              {quality.warnings.map((w) => <div key={w} className="mt-1">{w}</div>)}
+              {quality.warnings.length > 0 && <div className="mt-1 text-xs">Warnings only — you can still save this exam.</div>}
             </div>
           )}
           {selected.length > 0 && (

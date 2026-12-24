@@ -121,8 +121,10 @@ export default function Questions() {
     setSaving(true); setFormError('');
     try {
       const payload = { ...form, class_id: form.class_id || null };
-      if (editingId) { await api.put(`/questions/${editingId}`, payload); showToast('Question updated.'); }
-      else { await api.post('/questions', payload); showToast('Question added.'); }
+      const res = editingId ? await api.put(`/questions/${editingId}`, payload) : await api.post('/questions', payload);
+      showToast(editingId ? 'Question updated.' : 'Question added.');
+      const dupWarnings = res.data?.duplicate_warnings || [];
+      if (dupWarnings.length) showToast(`Heads-up: ${dupWarnings[0].message}`, 'info');
       setModalOpen(false); loadQuestions();
     } catch (err) { setFormError(apiErrorMessage(err)); }
     finally { setSaving(false); }

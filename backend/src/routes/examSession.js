@@ -7,6 +7,7 @@ const { recordExamEvent } = require('../utils/examEvents');
 const { nextDifficulty, higherDifficulty, pickNextQuestion } = require('../utils/adaptive');
 const { ensureSnapshot, snapshotForAttempt, questionSource, marksSource } = require('../utils/examSnapshot');
 const { isImportRunning } = require('../services/importActivity');
+const { getPresence, confirmPresence } = require('../utils/presence');
 
 const router = express.Router();
 router.use(requireStudent);
@@ -85,6 +86,7 @@ router.get('/available', (req, res) => {
       FROM seating_assignments sa JOIN seating_plans sp ON sp.id = sa.plan_id
       LEFT JOIN kiosk_devices kd ON kd.device_id = sa.device_id
       WHERE sp.exam_id = ? AND sa.student_id = ? ORDER BY sp.id DESC LIMIT 1`).get(e.id, student.id);
+    const presence = getPresence(db, e.id, student.id);
     return {
       id: e.id,
       title: e.title,
@@ -102,6 +104,10 @@ router.get('/available', (req, res) => {
       system_number: seat?.system_number || null,
       lab_row: seat?.lab_row ?? null,
       lab_seat: seat?.lab_seat ?? null,
+      // Lobby identity: 'confirmed' | 'absent' | 'not_confirmed'.
+      // An existing attempt means the student is evidently present.
+      identity_status: presence ? presence.status : (attempt ? 'confirmed' : 'not_confirmed'),
+      identity_confirmed_at: presence?.confirmed_at || null,
       attempt_status: attempt ? attempt.status : 'not_started',
       attempt_id: attempt ? attempt.id : null,
       can_resume: attempt && attempt.status === 'in_progress',
@@ -115,6 +121,55 @@ router.get('/available', (req, res) => {
   });
 
   res.json({ exams: withStatus });
+});
+
+// Lobby identity confirm: "I am present — this is me", tapped on the
+// assigned lab PC (students have no phones in the lab). Requires the
+// same device binding as starting, so presence can only be confirmed
+// from the assigned system. Idempotent; confirming after being marked
+// absent (late arrival) flips the student back to present.
+router.post('/:examId/confirm-presence', (req, res) => {
+  const binding = getDeviceBinding(req, req.params.examId);
+  if (!binding) return rejectBinding(req, res, 'confirm-presence without binding');
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.examId);
+  if (!exam || !exam.is_published) return res.status(404).json({ error: 'Exam not found or not available.' });
+  if (binding.examId !== Number(exam.id)) return rejectBinding(req, res, 'exam mismatch');
+  const flow = exam.flow_state || (exam.is_released ? 'live' : 'seating_published');
+  if (!['seating_published', 'kiosk_lobby', 'live'].includes(flow)) {
+    return res.status(409).json({ error: 'This exam is not in the lobby right now. Please wait for your teacher.' });
+  }
+  const student = db.prepare('SELECT * FROM students WHERE id = ?').get(req.student.id);
+  if (!student) return res.status(404).json({ error: 'Student not found.' });
+  if (exam.class_id && student.class_id !== exam.class_id) {
+    return res.status(403).json({ error: 'This exam is not assigned to your class.' });
+  }
+  const attempt = db.prepare('SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?').get(exam.id, student.id);
+  if (attempt && attempt.status !== 'in_progress') {
+    return res.status(409).json({ error: 'You have already completed this exam.' });
+  }
+  const { row, changed, wasAbsent } = confirmPresence(db, {
+    examId: exam.id, studentId: student.id, deviceId: binding.deviceId,
+  });
+  if (changed) {
+    logActivity(req.student.admissionNumber, 'IDENTITY_CONFIRMED',
+      `exam=${exam.id} system=${binding.device.system_number || binding.deviceId}${wasAbsent ? ' (was marked absent)' : ''}`, req.ip);
+    recordExamEvent(req, {
+      examId: exam.id, attemptId: attempt?.id || null, studentId: student.id,
+      type: 'identity_confirmed',
+      detail: wasAbsent ? 'Confirmed present on assigned system (was marked absent)' : 'Confirmed present on assigned system',
+    });
+  }
+  res.json({
+    ok: true,
+    identity_status: 'confirmed',
+    confirmed_at: row?.confirmed_at || null,
+    name: [student.surname, student.first_name].filter(Boolean).join(' '),
+    admission_number: student.admission_number,
+    system_number: binding.device.system_number || null,
+    lab_row: binding.device.lab_row ?? null,
+    lab_seat: binding.device.lab_seat ?? null,
+    message: 'Presence confirmed. Please wait for your teacher to start the exam.',
+  });
 });
 
 // Start (or resume) an exam attempt
@@ -154,6 +209,17 @@ router.post('/:examId/start', (req, res) => {
   }
   if (!existingAttempt && !exam.is_released) {
     return res.status(403).json({ error: 'This exam has not been started by your teacher yet. Please wait.' });
+  }
+  // Marked absent by faculty: confirm presence on this PC first (late
+  // arrival) or ask the teacher to undo the absent mark.
+  if (!existingAttempt) {
+    const presence = getPresence(db, exam.id, req.student.id);
+    if (presence && presence.status === 'absent') {
+      return res.status(403).json({
+        error: 'You are marked absent for this exam. Tap "I am present" on this screen, or tell your teacher.',
+        code: 'MARKED_ABSENT',
+      });
+    }
   }
   // A new attempt must not start (and burn timer) during a pause.
   // Students already writing resume into the paused screen instead.

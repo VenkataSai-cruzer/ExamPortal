@@ -241,6 +241,19 @@ addColumnIfMissing('attempt_answers', 'manual_feedback', 'TEXT');
 addColumnIfMissing('attempt_answers', 'marked_by', 'INTEGER');
 addColumnIfMissing('attempt_answers', 'marked_at', 'TEXT');
 
+// Lobby identity/attendance (see utils/presence.js). Existing DBs gain
+// the table here; fresh DBs already have it from schema.sql.
+db.exec(`CREATE TABLE IF NOT EXISTS exam_presence (
+  exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('confirmed','absent')),
+  confirmed_at TEXT, absent_at TEXT,
+  marked_by INTEGER REFERENCES admin(id) ON DELETE SET NULL,
+  device_id TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (exam_id, student_id))`);
+try { db.exec('CREATE INDEX IF NOT EXISTS idx_exam_presence_exam ON exam_presence(exam_id, status)'); } catch (e) {}
+
 // Seed admin account on first run only. Password must be provided securely via env.
 if (isNewDb) {
   const adminUsername = (process.env.CBT_ADMIN_USERNAME || 'admin').trim();

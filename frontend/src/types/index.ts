@@ -114,6 +114,8 @@ export interface StudentExamListItem {
   system_number?: string | null;
   lab_row?: number | null;
   lab_seat?: number | null;
+  identity_status?: 'confirmed' | 'absent' | 'not_confirmed';
+  identity_confirmed_at?: string | null;
   attempt_status: 'not_started' | 'in_progress' | 'submitted' | 'auto_submitted';
   attempt_id: number | null;
   can_resume: boolean;

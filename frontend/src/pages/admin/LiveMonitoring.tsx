@@ -54,6 +54,9 @@ interface LiveStudent {
   device_id: string | null;
   current_difficulty?: string;
   difficulty_reached?: string;
+  identity_status?: 'confirmed' | 'absent' | 'not_confirmed';
+  identity_confirmed_at?: string | null;
+  absent?: boolean;
 }
 
 interface LiveEvent {
@@ -68,7 +71,7 @@ interface LiveEvent {
 
 interface Snapshot {
   exam: { id: number; title: string; duration_minutes: number; adaptive?: number; flow_state?: string; is_paused?: boolean; paused_at?: string | null; pause_reason?: string | null };
-  summary: { total: number; in_progress: number; submitted: number; flagged: number; stale: number; waiting: number; system_flagged: number; spare_systems: number };
+  summary: { total: number; in_progress: number; submitted: number; flagged: number; stale: number; waiting: number; system_flagged: number; spare_systems: number; absent?: number; expected_present?: number; confirmed?: number; not_confirmed?: number };
   students: LiveStudent[];
   spareDevices: SpareDevice[];
   events: LiveEvent[];
@@ -92,6 +95,9 @@ const EVENT_LABELS: Record<string, string> = {
   exam_paused: 'Exam paused by teacher',
   exam_resumed: 'Exam resumed by teacher',
   system_reassigned: 'Moved to spare system',
+  identity_confirmed: 'Confirmed present on assigned system',
+  marked_absent: 'Marked absent by faculty',
+  absent_undone: 'Absent mark removed by faculty',
 };
 
 function formatTime(seconds: number): string {
@@ -122,7 +128,8 @@ export default function LiveMonitoring() {
   const [cctvPopup, setCctvPopup] = useState<any | null>(null);
   const [examsLoading, setExamsLoading] = useState(true);
   const [studentSearch, setStudentSearch] = useState('');
-  const [studentFilter, setStudentFilter] = useState<'all' | 'writing' | 'submitted' | 'flagged' | 'waiting'>('all');
+  const [studentFilter, setStudentFilter] = useState<'all' | 'writing' | 'submitted' | 'flagged' | 'waiting' | 'absent' | 'not_confirmed'>('all');
+  const [absentBusy, setAbsentBusy] = useState<number | null>(null);
   const [endExamOpen, setEndExamOpen] = useState(false);
   const [endingExam, setEndingExam] = useState(false);
   const cctvSettingsRef = useRef({ sound_enabled: true, popup_enabled: true });
@@ -173,6 +180,19 @@ export default function LiveMonitoring() {
       setError(apiErrorMessage(err));
     } finally {
       setReassignBusy(false);
+    }
+  };
+  const toggleAbsent = async (s: LiveStudent) => {
+    if (!examId || absentBusy !== null) return;
+    setAbsentBusy(s.student_id);
+    try {
+      const res = await api.post(`/admin/live/exams/${examId}/students/${s.student_id}/absent`, { absent: !s.absent });
+      showToast(res.data.message || (s.absent ? 'Absent mark removed.' : 'Marked absent.'));
+      loadSnapshot(examId);
+    } catch (err) {
+      setError(apiErrorMessage(err));
+    } finally {
+      setAbsentBusy(null);
     }
   };
   const [pauseBusy, setPauseBusy] = useState(false);
@@ -302,6 +322,8 @@ export default function LiveMonitoring() {
     if (studentFilter === 'submitted') return s.presence_status === 'submitted';
     if (studentFilter === 'flagged') return s.tab_switch_count > 0 || s.system_flagged || s.stale;
     if (studentFilter === 'waiting') return ['waiting_lobby', 'not_started', 'assigned'].includes(s.presence_status);
+    if (studentFilter === 'absent') return !!s.absent;
+    if (studentFilter === 'not_confirmed') return !s.absent && s.identity_status === 'not_confirmed';
     if (studentFilter === 'writing') return !!s.attempt_id && s.presence_status !== 'submitted';
     return true;
   });
@@ -321,7 +343,7 @@ export default function LiveMonitoring() {
           {[
             { label: 'Writing now', value: summary.in_progress },
             { label: 'Submitted', value: summary.submitted },
-            { label: 'Total students', value: summary.total },
+            { label: 'Expected present', value: summary.expected_present ?? summary.total },
             { label: 'Flagged', value: summary.flagged },
           ].map((c) => (
             <div key={c.label} className="rounded-2xl bg-white/10 border border-white/10 p-8 text-center">
@@ -414,7 +436,7 @@ export default function LiveMonitoring() {
       )}
       {!examsLoading && exams.length > 0 && !snapshot && !error && <SkeletonRows rows={4} />}
 
-      {summary && summary.total > 0 && summary.in_progress === 0 && summary.submitted >= summary.total && examId !== null && (
+      {summary && summary.total > 0 && summary.in_progress === 0 && (summary.expected_present ?? summary.total) > 0 && summary.submitted >= (summary.expected_present ?? summary.total) && examId !== null && (
         <div className="card p-3 flex flex-wrap items-center justify-between gap-3 bg-emerald-50 border-emerald-200/30">
           <div className="text-emerald-700 font-medium">
             Everyone has submitted. End the exam to close kiosk mode on all systems.
@@ -466,11 +488,14 @@ export default function LiveMonitoring() {
       )}
 
       {summary && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-5 xl:grid-cols-10 gap-3">
           {[
+            { label: 'Present (confirmed)', value: summary.confirmed ?? 0, dot: 'status-dot-green' },
+            { label: 'Not confirmed', value: summary.not_confirmed ?? 0, dot: 'status-dot-amber' },
+            { label: 'Absent', value: summary.absent ?? 0, dot: 'status-dot-grey' },
+            { label: 'Expected present', value: summary.expected_present ?? summary.total, dot: 'status-dot-blue' },
             { label: 'Writing now', value: summary.in_progress, dot: 'status-dot-green' },
             { label: 'Submitted', value: summary.submitted, dot: 'status-dot-blue' },
-            { label: 'Total', value: summary.total, dot: 'status-dot-blue' },
             { label: 'Flagged (tab switch)', value: summary.flagged, dot: 'status-dot-amber' },
             { label: 'Waiting / not started', value: summary.waiting, dot: 'status-dot-blue' },
             { label: 'System flagged', value: summary.system_flagged, dot: 'status-dot-amber' },
@@ -493,6 +518,8 @@ export default function LiveMonitoring() {
             <option value="submitted">Submitted</option>
             <option value="flagged">Flagged / system issue</option>
             <option value="waiting">Waiting / not started</option>
+            <option value="not_confirmed">Not confirmed present</option>
+            <option value="absent">Absent</option>
           </select>
           {(studentSearch || studentFilter !== 'all') && (
             <>
@@ -518,6 +545,8 @@ export default function LiveMonitoring() {
                   : 'student-card-writing';
             const dot = submitted ? 'status-dot-grey' : s.system_flagged || s.stale ? 'status-dot-amber' : s.tab_switch_count > 0 ? 'status-dot-amber' : 'status-dot-green';
             const statusText = submitted ? 'Submitted'
+              : s.absent ? 'Absent'
+              : s.presence_status === 'waiting_lobby' && s.identity_status === 'confirmed' ? 'Present — waiting in lobby'
               : s.system_flagged ? 'System flagged — see faculty'
               : s.presence_status === 'paused' ? 'Paused — timer frozen'
               : s.presence_status === 'waiting_lobby' ? 'Waiting in lobby'
@@ -541,6 +570,9 @@ export default function LiveMonitoring() {
                   {s.flag_reasons?.map((reason) => (
                     <div key={reason} className="text-amber-700 font-medium">{reason}</div>
                   ))}
+                  <div className={s.absent ? 'text-gray-500 font-medium' : s.identity_status === 'confirmed' ? 'text-emerald-700 font-medium' : 'text-amber-700 font-medium'}>
+                    {s.absent ? 'Absent (excluded from counts)' : s.identity_status === 'confirmed' ? 'Present — identity confirmed' : 'Not confirmed present yet'}
+                  </div>
                   <div>{s.answered_count}/{s.total_questions ?? '—'} answered{s.flagged_count > 0 ? ` · ${s.flagged_count} marked` : ''}</div>
                   {snapshot?.exam?.adaptive && <div className="capitalize">Level: {s.current_difficulty || '—'}</div>}
                   <div className="font-mono">{submitted || !s.attempt_id ? '—' : formatTime(s.remaining_seconds)} left</div>
@@ -548,14 +580,20 @@ export default function LiveMonitoring() {
                     {s.tab_switch_count > 0 ? `${s.tab_switch_count} tab switch${s.tab_switch_count > 1 ? 'es' : ''}` : 'No flags'}
                   </div>
                 </div>
-                {(s.attempt_id && !submitted) || canReassign ? (
+                {(s.attempt_id && !submitted) || canReassign || !s.attempt_id ? (
                   <div className="flex flex-wrap gap-1.5 mt-3 pt-2 border-t border-gray-100">
                     {s.attempt_id && !submitted && <>
                       <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id!, name: s.name, action: 'warn' })}>Warn</button>
                       <button className="btn-secondary btn-sm" onClick={() => setControl({ attemptId: s.attempt_id!, name: s.name, action: 'extend' })}>+ Time</button>
                       <button className="btn-danger btn-sm" onClick={() => setControl({ attemptId: s.attempt_id!, name: s.name, action: 'force-submit' })}>Force submit</button>
                     </>}
-                    {canReassign && (
+                    {!s.attempt_id && (
+                      <button className="btn-secondary btn-sm" disabled={absentBusy === s.student_id}
+                        onClick={() => toggleAbsent(s)}>
+                        {absentBusy === s.student_id ? 'Saving…' : s.absent ? 'Undo absent' : 'Mark absent'}
+                      </button>
+                    )}
+                    {canReassign && !s.absent && (
                       <button className={s.system_flagged ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}
                         onClick={() => { setReassign(s); setReassignDeviceId(snapshot?.spareDevices?.[0]?.device_id || ''); setNotice(''); }}>
                         Reassign system

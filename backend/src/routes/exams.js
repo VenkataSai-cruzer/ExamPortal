@@ -27,6 +27,17 @@ function fireAutoBackup(reason, exam, req) {
     return { attempted: true, status: 'failed_to_start', reason };
   }
 }
+const { analyzeQuestions } = require('../utils/questionQuality');
+const { presenceCounts } = require('../utils/presence');
+
+// Non-blocking duplicate/difficulty warnings for an exam's question pool.
+function poolQuality(examId, adaptive) {
+  const rows = db.prepare(
+    `SELECT q.id, q.question_text, q.difficulty FROM exam_questions eq
+     JOIN questions q ON q.id = eq.question_id WHERE eq.exam_id = ?`
+  ).all(examId);
+  return analyzeQuestions(rows, { adaptive: !!adaptive });
+}
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -305,7 +316,11 @@ router.post('/', (req, res) => {
     return res.status(500).json({ error: 'Failed to create exam.' });
   }
   logActivity('admin', 'EXAM_CREATED', `${title} (ID ${examId})`, req.ip);
-  res.status(201).json({ id: examId, subject_id: resolvedSubjectId, message: 'Exam created successfully.' });
+  const quality = poolQuality(examId, adaptive);
+  res.status(201).json({
+    id: examId, subject_id: resolvedSubjectId, message: 'Exam created successfully.',
+    quality_warnings: quality.warnings, quality,
+  });
 });
 
 router.put('/:id', (req, res) => {
@@ -381,7 +396,8 @@ router.put('/:id', (req, res) => {
   }
 
   logActivity('admin', 'EXAM_UPDATED', `ID ${req.params.id}`, req.ip);
-  res.json({ message: 'Exam updated successfully.' });
+  const quality = poolQuality(req.params.id, merged.adaptive);
+  res.json({ message: 'Exam updated successfully.', quality_warnings: quality.warnings, quality });
 });
 
 router.delete('/:id', (req, res) => {
@@ -417,12 +433,16 @@ router.get('/:id/preflight', (req, res) => {
   const spareOnline = onlineDevices.filter((d) => !assignedIds.has(d.device_id)).length;
   const layoutMissing = devices.filter((d) => !d.system_number || !d.lab_row || !d.lab_seat).length;
   const running = otherRunningExam(exam.id);
+  // Known absentees need no PC and must not make readiness look short.
+  const presence = presenceCounts(db, exam.id);
+  const expectedPresent = Math.max(0, students - presence.absent);
+  const quality = poolQuality(exam.id, exam.adaptive);
   const warnings = [];
   if (questions < exam.num_questions) warnings.push(`Question pool has ${questions}, exam needs ${exam.num_questions}.`);
   if (!students) warnings.push('No active students in the exam class yet.');
-  if (devices.length < students) warnings.push(`Only ${devices.length} approved lab system(s) for ${students} students. Approve more systems in Laboratory.`);
-  if (!onlineDevices.length) warnings.push('No approved student PCs are online — kiosk mode will not open anywhere yet.');
-  else if (onlineDevices.length < students) warnings.push(`Only ${onlineDevices.length} of ${students} student PCs are online; offline assigned PCs are flagged in Live Monitor and can be moved to a spare.`);
+  if (devices.length < expectedPresent) warnings.push(`Only ${devices.length} approved lab system(s) for ${expectedPresent} expected students${presence.absent ? ` (${presence.absent} marked absent)` : ''}. Approve more systems in Laboratory.`);
+  if (!onlineDevices.length && expectedPresent) warnings.push('No approved student PCs are online — kiosk mode will not open anywhere yet.');
+  else if (onlineDevices.length < expectedPresent) warnings.push(`Only ${onlineDevices.length} of ${expectedPresent} expected student PCs are online; offline assigned PCs are flagged in Live Monitor and can be moved to a spare.`);
   if (lockedPlan && seated < students) warnings.push(`Locked seating covers ${seated} of ${students} students. Unpublish/regenerate seating before Start Kiosk.`);
   if (layoutMissing) warnings.push(`${layoutMissing} approved PC(s) have no system number/row/seat. Set the lab layout so Normal seating follows physical order.`);
   if (!spareOnline && ['kiosk_lobby', 'live'].includes(exam.flow_state)) warnings.push('No spare approved online system for fallback if a PC gets stuck.');
@@ -434,6 +454,11 @@ router.get('/:id/preflight', (req, res) => {
     seating: lockedPlan ? `${lockedPlan.mode === 'random' ? 'Toast' : 'Normal'} locked plan` : 'Normal auto-assign on Publish Seating',
     flow_state: exam.flow_state || 'draft',
     runningExamId: running?.id || null,
+    absent: presence.absent, confirmed: presence.confirmed,
+    notConfirmed: Math.max(0, expectedPresent - presence.confirmed),
+    expectedPresent,
+    // Quality warnings are advisory only: they never flip `ready`.
+    quality_warnings: quality.warnings, quality,
     ready: warnings.length === 0, warnings,
   });
 });

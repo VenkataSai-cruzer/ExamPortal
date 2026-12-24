@@ -215,6 +215,23 @@ CREATE TABLE IF NOT EXISTS exam_events (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_exam_events_exam ON exam_events(exam_id, id);
+
+-- Lobby identity/attendance: student confirms "I am present" on the
+-- assigned lab PC (no phones in lab); faculty may mark absent (undoable).
+-- No row = not confirmed yet. Absent rows are excluded from expected-
+-- present counts (CCTV person count, preflight, live summary).
+CREATE TABLE IF NOT EXISTS exam_presence (
+  exam_id      INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  student_id   INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  status       TEXT NOT NULL CHECK (status IN ('confirmed','absent')),
+  confirmed_at TEXT,
+  absent_at    TEXT,
+  marked_by    INTEGER REFERENCES admin(id) ON DELETE SET NULL,
+  device_id    TEXT,
+  updated_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (exam_id, student_id)
+);
+CREATE INDEX IF NOT EXISTS idx_exam_presence_exam ON exam_presence(exam_id, status);
 CREATE INDEX IF NOT EXISTS idx_attempts_student ON exam_attempts(student_id);
 CREATE INDEX IF NOT EXISTS idx_attempts_status ON exam_attempts(status);
 CREATE INDEX IF NOT EXISTS idx_attempts_expires ON exam_attempts(expires_at, status);

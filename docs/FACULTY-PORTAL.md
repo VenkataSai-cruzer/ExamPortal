@@ -28,6 +28,15 @@ Website "Faculty Login" ──link──────▶  Faculty Portal URL
 
 ## 1. Create the Supabase project
 
+> **Existing Proctify project?** It still contains the paused online
+> student system (join links, attempts, SEB, webcam bucket, old Edge
+> Functions). Do not create a second project and do not paste the portal
+> migration over it: follow [SUPABASE-CLEANUP.md](SUPABASE-CLEANUP.md) —
+> `supabase db push` applies the cleanup migration
+> (`20261223500000`) before the portal schema (`20261224000000`), Auth
+> logins and the Google provider are preserved, and the old Edge
+> Functions/secrets are deleted by hand. Then continue at step 3 below.
+
 1. Sign in to [supabase.com](https://supabase.com) with the dedicated
    project account (the same account that owns the website/contact setup —
    not a personal faculty account).

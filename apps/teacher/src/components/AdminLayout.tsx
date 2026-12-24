@@ -149,8 +149,11 @@ export default function AdminLayout() {
           <div className="w-7 h-7 rounded-lg bg-gray-900 flex items-center justify-center shrink-0 text-white">
             <Icon name="pencil" size={14} />
           </div>
-          <span className={`font-semibold text-sm text-gray-900 tracking-tight truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-            {admin?.school_name || 'Proctify'}
+          <span className={`min-w-0 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            <span className="block font-semibold text-sm text-gray-900 tracking-tight truncate">Proctify</span>
+            {admin?.school_name && !['My School', 'My College'].includes(admin.school_name) && (
+              <span className="block text-[11px] text-gray-500 truncate">{admin.school_name}</span>
+            )}
           </span>
         </div>
 

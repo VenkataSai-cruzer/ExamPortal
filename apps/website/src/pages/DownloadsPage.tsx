@@ -63,8 +63,7 @@ export default function DownloadsPage() {
         </div>
         <p className="muted">
           After installing, follow the <Link to="/setup">lab setup guide</Link> for the
-          one-time layout setup and your first practice exam. How the hybrid flow
-          works is explained in the <Link to="/guide">guide</Link>.
+          one-time layout setup and your first practice exam. How it works is explained in the <Link to="/guide">guide</Link>, and the security layers are on the <Link to="/security">security page</Link>.
         </p>
       </section>
     </main>

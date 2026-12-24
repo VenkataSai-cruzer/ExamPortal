@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
 const KEY = 'proctify-cookie-consent';
 export const COOKIE_SETTINGS_EVENT = 'proctify:cookie-settings';
 type Choice = 'accepted' | 'rejected' | 'custom';
 
 export default function CookieConsent() {
+  const { pathname } = useLocation();
   const [visible, setVisible] = useState(false);
   const [customizing, setCustomizing] = useState(false);
   const [analytics, setAnalytics] = useState(false);
@@ -29,7 +30,7 @@ export default function CookieConsent() {
     setConfirmed(choice === 'rejected' ? 'Optional analytics rejected. Essential storage only.' : analyticsAllowed ? 'Choices saved. Optional analytics allowed.' : 'Choices saved. Optional analytics off.');
   };
   return (
-    <div className="cookie-banner" role="region" aria-label="Cookie choices">
+    <div className={pathname === '/' ? 'cookie-banner above-cta' : 'cookie-banner'} role="region" aria-label="Cookie choices">
       <div>
         {confirmed ? <p role="status"><strong>{confirmed}</strong></p> : <>
         <p>Proctify uses essential local storage to remember this choice and keep faculty signed in on the Faculty Portal. Optional analytics is off unless you allow it; there are no advertising cookies. <Link to="/cookies">Cookie Policy</Link></p>

@@ -4,8 +4,8 @@ export interface PageMeta { title: string; description: string; image?: string; 
 
 const SITE = 'Proctify';
 export const DEFAULT_META: PageMeta = {
-  title: 'Proctify — Prepare Anywhere, Examine Offline',
-  description: 'Faculty prepare exams anywhere in the Faculty Portal, publish a package, and the college lab pulls it down. Students write offline in locked kiosks — automatic seating, readiness checks, results back. No online student mode.',
+  title: 'Proctify — Lab examinations for colleges',
+  description: 'Faculty prepare exams in the Faculty Portal and publish them to the college lab. Students write offline in locked kiosks on Windows or Ubuntu lab PCs. Automatic seating, live monitoring, results and certificates.',
   image: '/og-image.png',
 };
 

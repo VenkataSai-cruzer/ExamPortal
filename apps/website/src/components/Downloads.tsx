@@ -140,7 +140,7 @@ export default function Downloads() {
         : (
           <>
             {groups.map((g) => (
-              <div key={g.title}>
+              <div key={g.title} className="download-group">
                 <h3>{g.title}</h3>
                 <p className="muted">{g.note}</p>
                 <ul className="download-list">
@@ -150,7 +150,7 @@ export default function Downloads() {
                         <strong>{label(a.name)}</strong>
                         <span className="muted download-detail">{detail(a.name)} · {fmtSize(a.size)}</span>
                       </div>
-                      <a className="btn" href={a.browser_download_url}
+                      <a className="btn" href={a.browser_download_url} rel="noopener noreferrer"
                         aria-label={`Download ${label(a.name)} for ${g.title} (${fmtSize(a.size)})`}>
                         Download {label(a.name)}
                       </a>
@@ -170,7 +170,7 @@ export default function Downloads() {
                         <strong>{label(a.name)}</strong>
                         <span className="muted download-detail">{detail(a.name)} · {fmtSize(a.size)}</span>
                       </div>
-                      <a className="btn secondary" href={a.browser_download_url}
+                      <a className="btn secondary" href={a.browser_download_url} rel="noopener noreferrer"
                         aria-label={`Download ${label(a.name)} AppImage (${fmtSize(a.size)})`}>
                         Download {label(a.name)}
                       </a>
@@ -181,7 +181,7 @@ export default function Downloads() {
             )}
           </>
         )}
-      {release.assets.find((a)=>/sha256/i.test(a.name)) && <details><summary className="muted">Advanced — verify download</summary><p className="muted"><a href={release.assets.find((a)=>/sha256/i.test(a.name))!.browser_download_url}>SHA256 checksums</a>. Windows may show a warning for a new installer: More info → Run anyway.</p></details>}
+      {release.assets.find((a)=>/sha256/i.test(a.name)) && <details><summary className="muted">Advanced — verify download</summary><p className="muted"><a href={release.assets.find((a)=>/sha256/i.test(a.name))!.browser_download_url} rel="noopener noreferrer">SHA256 checksums</a>. Windows may show a warning for a new installer: More info → Run anyway.</p></details>}
     </div>
   );
 }

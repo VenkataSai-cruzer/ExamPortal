@@ -35,11 +35,10 @@ function safeMessage(raw: unknown, fallback = 'Something went wrong. Please try 
     return 'That file could not be read. Choose the exam file sent by faculty and try again.';
   }
   s = s
-    .replace(/[A-Za-z0-9][A-Za-z0-9_-]{23,}/g, '••••••••')
-    .replace(/CBT_[A-Z_]+/g, 'the lab setup')
-    .replace(/services\/backend\/\.env/g, 'the teacher PC setup')
-    .replace(/Supabase/gi, 'Faculty Portal')
-    .replace(/_/g, ' ');
+    // Mask secret-looking values, but keep setup variable names and
+    // the exact .env path: faculty need those to fix a key mismatch.
+    .replace(/[A-Za-z0-9][A-Za-z0-9_-]{23,}/g, (m) => (/^CBT_[A-Z_]+$/.test(m) ? m : '••••••••'))
+    .replace(/Supabase/gi, 'Faculty Portal');
   return s;
 }
 const plainDetail = (s?: string) => safeMessage(s || '', '');
@@ -61,28 +60,35 @@ export default function Sync() {
   // Monotonic request id: a slow readiness reply for a previously
   // selected exam must never overwrite the current exam's preview.
   const readinessSeq = useRef(0);
+  const readinessTarget = useRef('');
+  const supabaseSeq = useRef(0);
+  const [initialLoading, setInitialLoading] = useState(true);
 
   const loadExams = async () => {
     const r = await api.get('/exams').catch(() => null);
     if (r) setExams(r.data.exams || r.data || []);
     return r?.data.exams || r?.data || [];
   };
-  const loadReadiness = async (id: string | number) => {
-    if (!id) return;
+  const loadReadiness = async (id: string | number, onlyIfCurrent = false) => {
+    if (!id || (onlyIfCurrent && readinessTarget.current !== String(id))) return;
+    readinessTarget.current = String(id);
     const seq = ++readinessSeq.current;
     setExamId(String(id));
     const r = await api.get(`/sync/readiness/${id}`);
-    if (seq !== readinessSeq.current || String(r.data?.exam?.id) !== String(id)) return;
+    if (seq !== readinessSeq.current || readinessTarget.current !== String(id) || String(r.data?.exam?.id) !== String(id)) return;
     setReady(r.data);
   };
   const loadSupabase = async () => {
+    const seq = ++supabaseSeq.current;
     try {
       const st = await api.get('/sync/supabase/status');
+      if (seq !== supabaseSeq.current) return;
       const configured = st.data?.configured === true;
       setPairing(configured ? 'paired' : 'unpaired');
       setMissingEnv(Array.isArray(st.data?.missing) ? st.data.missing : []);
       if (configured) {
         const r = await api.get('/sync/supabase/packages');
+        if (seq !== supabaseSeq.current) return;
         const pkgs: SupaPkg[] = r.data.packages || [];
         setSupaPkgs(pkgs);
         // Drop a stale selection (unpublished/removed since last load)
@@ -93,6 +99,7 @@ export default function Sync() {
         setSupaPkgs([]); setSupaPkgId('');
       }
     } catch {
+      if (seq !== supabaseSeq.current) return;
       // A failed check is not proof the lab is unpaired — say so
       // instead of showing one-time setup instructions again.
       setPairing((p) => (p === 'paired' ? p : 'error'));
@@ -104,12 +111,14 @@ export default function Sync() {
     // exam showed an unrelated (possibly ready/ended) preview and
     // conduct steps even when this lab was unpaired and had received
     // nothing.
-    loadExams().then(async () => {
-      const st = await api.get('/sync/status').catch(() => null);
-      const importedId = st?.data?.latest_imported_exam_id;
-      if (importedId) loadReadiness(importedId).catch(() => {});
-    });
-    loadSupabase();
+    Promise.allSettled([
+      loadExams().then(async () => {
+        const st = await api.get('/sync/status').catch(() => null);
+        const importedId = st?.data?.latest_imported_exam_id;
+        if (importedId) await loadReadiness(importedId).catch(() => {});
+      }),
+      loadSupabase(),
+    ]).finally(() => setInitialLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -118,7 +127,7 @@ export default function Sync() {
   const shownExamId = ready?.exam?.id;
   useEffect(() => {
     if (!shownExamId) return undefined;
-    const t = setInterval(() => { loadReadiness(shownExamId).catch(() => {}); }, 10000);
+    const t = setInterval(() => { loadReadiness(shownExamId, true).catch(() => {}); }, 10000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownExamId]);
@@ -131,14 +140,14 @@ export default function Sync() {
   const pull = () => run(async () => {
     const r = await api.post('/sync/supabase/pull', supaPkgId ? { package_id: supaPkgId } : {});
     showToast('Exam received and seating done. Check the preview in Step 2.');
-    readinessSeq.current += 1;
+    readinessSeq.current += 1; supabaseSeq.current += 1; readinessTarget.current = String(r.data.exam_id);
     setReady(r.data.readiness); setExamId(String(r.data.exam_id)); await loadExams();
   });
   const importFile = (file: File) => run(async () => {
     const pkg = JSON.parse(await file.text());
     const r = await api.post('/sync/import', { package: pkg });
     showToast('Exam imported and seating done. Check the preview in Step 2.');
-    readinessSeq.current += 1;
+    readinessSeq.current += 1; supabaseSeq.current += 1; readinessTarget.current = String(r.data.exam_id);
     setReady(r.data.readiness); setExamId(String(r.data.exam_id)); await loadExams();
   });
   const act = (path: string, msg: string) => run(async () => {
@@ -195,8 +204,8 @@ export default function Sync() {
       <ol className="flex flex-wrap items-center gap-2" aria-label="Progress">
         {steps.map((label, i) => {
           const n = i + 1;
-          const done = n < step || (state === 'ended' && n === 3);
-          const current = n === step && !done;
+          const done = !initialLoading && (n < step || (state === 'ended' && n === 3));
+          const current = !initialLoading && n === step && !done;
           return (
             <li key={label} className="flex items-center gap-2">
               <span
@@ -206,7 +215,7 @@ export default function Sync() {
                   : done ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100'
                   : 'bg-gray-100 text-gray-500'}`}
               >
-                {done ? '✓' : n}. {label}{current ? ' — now' : ''}
+                {done ? '✓' : n}. {label}{initialLoading && n === 1 ? ' — checking…' : current ? ' — now' : ''}
               </span>
               {n < steps.length && <span aria-hidden="true" className="text-gray-300">→</span>}
             </li>
@@ -352,16 +361,16 @@ export default function Sync() {
         <ol className="flex flex-wrap items-center gap-2 text-sm" aria-label="Conduct exam sub-steps">
           {['Start kiosk', 'Start exam', 'End exam', 'Send results'].map((label, i) => (
             <li key={label} className="flex items-center gap-2">
-              <span className={i === conductSubStep && state !== 'draft'
+              <span className={!initialLoading && i === conductSubStep && state !== 'draft'
                 ? 'font-semibold text-indigo-700'
-                : i < conductSubStep || state === 'ended' && i < 3 ? 'text-emerald-700' : 'text-gray-400'}>
-                {i < conductSubStep ? '✓ ' : ''}3.{i + 1} {label}
+                : !initialLoading && (i < conductSubStep || state === 'ended' && i < 3) ? 'text-emerald-700' : 'text-gray-400'}>
+                {!initialLoading && i < conductSubStep ? '✓ ' : ''}3.{i + 1} {label}
               </span>
               {i < 3 && <span aria-hidden="true" className="text-gray-300">→</span>}
             </li>
           ))}
         </ol>
-        <p className="text-sm text-gray-600">Status: <strong>{flowLabel(state)}</strong></p>
+        <p className="text-sm text-gray-600">Status: <strong>{initialLoading ? 'Checking…' : flowLabel(state)}</strong></p>
 
         {state === 'seating_published' && (
           <div className="space-y-2">

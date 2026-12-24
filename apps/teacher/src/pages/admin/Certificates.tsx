@@ -35,7 +35,11 @@ export default function Certificates() {
   const [searchParams, setSearchParams] = useSearchParams();
   const certsSeq = useRef(0);
   const [exams, setExams] = useState<Exam[]>([]);
-  const [examId, setExamId] = useState(searchParams.get('examId') || '');
+  // Never initialise from ?examId=: this page used to write that
+  // parameter itself, so an old empty exam pinned every later visit.
+  // The eligible default below wins until faculty manually select.
+  const [examId, setExamId] = useState('');
+  const manuallySelected = useRef(false);
   const [certs, setCerts] = useState<CertRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -56,10 +60,7 @@ export default function Certificates() {
       // Valid deep-link wins; otherwise latest ended exam with
       // certificate-eligible submissions — not API list order.
       const fallback = defaultCertificatesExamId(list);
-      const linked = list.find((e) => String(e.id) === examId);
-      // A stale ?examId= written by an earlier visit must not pin the
-      // page to an empty exam when an eligible one exists.
-      if (!keepSelection && (!linked || ((linked.certificate_eligible_count ?? 0) === 0 && fallback !== examId))) setExamId(fallback);
+      if (!keepSelection && !manuallySelected.current) setExamId(fallback);
       if (list.length === 0) setLoading(false);
     }).catch((err) => { setLoadError(apiErrorMessage(err)); setLoading(false); })
       .finally(() => setExamsLoading(false));
@@ -82,7 +83,7 @@ export default function Certificates() {
     // Wait for the exam list so an invalid deep-link never flashes an
     // error/empty table; clear the previous exam's certs immediately.
     if (!examId || examsLoading || !exams.some((e) => String(e.id) === examId)) return;
-    setSearchParams({ examId }, { replace: true });
+    if (manuallySelected.current) setSearchParams({ examId }, { replace: true });
     setCerts([]);
     loadCerts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -191,7 +192,7 @@ export default function Certificates() {
           <p className="page-subtitle">Certificates are generated automatically when an exam ends (passed students). Download, verify by QR, revoke, or reissue here.</p>
         </div>
         <div className="flex gap-2 items-center">
-          <select className="input max-w-xs" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>
+          <select className="input max-w-xs" aria-label="Select exam" value={examId} onChange={(e) => { manuallySelected.current = true; setExamId(e.target.value); }}>
             {exams.length === 0 && <option value="">{examsLoading ? 'Loading exams…' : 'No exams yet'}</option>}
             {exams.map((e) => (<option key={e.id} value={e.id}>{displayExamTitle(e)} — {examStageLabel(e)}</option>))}
           </select>

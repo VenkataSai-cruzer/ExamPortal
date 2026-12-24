@@ -13,5 +13,5 @@ test('status names missing vars, never values', () => {
 });
 test('stale cert deep-link cannot pin empty exam', () => {
   const s=fs.readFileSync(path.join(root,'apps/teacher/src/pages/admin/Certificates.tsx'),'utf8');
-  assert.match(s,/certificate_eligible_count \?\? 0\) === 0 && fallback !== examId/);
+  assert.match(s,/!manuallySelected\.current\) setExamId\(fallback\)/);
 });

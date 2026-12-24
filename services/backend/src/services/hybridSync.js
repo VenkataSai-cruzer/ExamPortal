@@ -56,7 +56,7 @@ function encrypt(obj) {
 function hmacStreamDecrypt(enc) {
   const key = packageKey();
   const keyId = crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
-  if (enc.key_id !== keyId) throw new Error('Answer-key encryption key does not match this lab server. Configure the same CBT_SYNC_PACKAGE_KEY used by the preparation portal.');
+  if (enc.key_id !== keyId) throw new Error('Answer-key encryption key does not match this lab server. In Faculty Portal Publish, use the same package key as CBT_SYNC_PACKAGE_KEY in services/backend/.env on this lab PC; if you change the lab key, restart Proctify. Then publish again and pull the new package.');
   const iv = Buffer.from(enc.iv, 'base64url');
   const data = Buffer.from(enc.data, 'base64url');
   const tag = crypto.createHmac('sha256', key).update(Buffer.concat([Buffer.from('proctify-tag:'), iv, data])).digest('base64url');
@@ -73,7 +73,7 @@ function decrypt(enc) {
   if (!enc) return null;
   if (enc.alg === 'HMAC-STREAM-V1') return hmacStreamDecrypt(enc);
   if (enc.key_id !== sha(packageKey()).slice(0, 16)) {
-    throw new Error('Answer-key encryption key does not match this lab server. Configure the same CBT_SYNC_PACKAGE_KEY used by the preparation portal.');
+    throw new Error('Answer-key encryption key does not match this lab server. In Faculty Portal Publish, use the same package key as CBT_SYNC_PACKAGE_KEY in services/backend/.env on this lab PC; if you change the lab key, restart Proctify. Then publish again and pull the new package.');
   }
   const d = crypto.createDecipheriv('aes-256-gcm', packageKey(), Buffer.from(enc.iv, 'base64url'));
   d.setAuthTag(Buffer.from(enc.tag, 'base64url'));
@@ -101,17 +101,17 @@ function signPackage(payload) {
 function verifyPackage(pkg) {
   if (!pkg || pkg.format !== 'proctify-sync-v1') throw new Error('Not a Proctify sync package.');
   const { checksum, signature, signing_public_key, signing_key_id, signature_alg, hmac_signature, ...rest } = pkg;
-  if (sha(rest) !== checksum) throw new Error('Package checksum mismatch — file was changed or corrupted.');
+  if (sha(rest) !== checksum) throw new Error('Package checksum mismatch — the package was changed or corrupted after publishing. Do not edit it; ask faculty to publish it again in the Faculty Portal, then pull the new package.');
   const trusted = process.env.CBT_SYNC_TRUSTED_PUBLIC_KEY;
   if (trusted && trusted.trim() !== String(signing_public_key || '').trim()) {
-    throw new Error('Package signer is not trusted by this lab server.');
+    throw new Error('Package signer is not trusted by this lab server. Check CBT_SYNC_TRUSTED_PUBLIC_KEY on this PC, or ask faculty to publish from the trusted Faculty Portal account, then pull again.');
   }
   if (signature_alg === 'HMAC-SHA256') {
     const expected = crypto.createHmac('sha256', packageKey())
       .update(canonical({ ...rest, checksum })).digest('base64url');
     const a = Buffer.from(expected); const b = Buffer.from(String(signature || ''));
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      throw new Error('Package signature verification failed.');
+      throw new Error('Package signature verification failed — the package key does not match. In Faculty Portal Publish, use the same package key as CBT_SYNC_PACKAGE_KEY in services/backend/.env on this lab PC; if you change the lab key, restart Proctify. Then publish again and pull the new package. If the keys already match, the package was changed after publishing — publish it again.');
     }
     return true;
   }
@@ -120,7 +120,7 @@ function verifyPackage(pkg) {
     ok = crypto.verify(null, Buffer.from(canonical({ ...rest, checksum })),
       crypto.createPublicKey(signing_public_key), Buffer.from(signature, 'base64url'));
   } catch { /* handled below */ }
-  if (!ok) throw new Error('Package signature verification failed.');
+  if (!ok) throw new Error('Package signature verification failed — the package was changed after publishing or came from another signer. Ask faculty to publish it again in the Faculty Portal, then pull the new package; do not edit the package file.');
   return true;
 }
 function record(db, pkg, direction, examId, status = 'ready', summary = pkg.summary || {}) {

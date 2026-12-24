@@ -9,9 +9,9 @@ export default function DownloadsPage() {
     <main className="container wide">
       <section className="page-hero">
         <p className="eyebrow">Downloads</p>
-        <h1>Install Proctify in your lab</h1>
+        <h1>Lab downloads</h1>
         <p className="muted lead">
-          Two installers, installed once: Proctify Teacher on the lab teacher PC
+          When the first release is published, two installers are installed once: Proctify Teacher on the lab teacher PC
           and Student Kiosk on every student PC. Faculty preparation needs no
           installation — sign in to the Faculty Portal from any browser.
         </p>
@@ -22,7 +22,7 @@ export default function DownloadsPage() {
       </section>
 
       <section className="card download-card" id="download" aria-label="Installers">
-        <h2>Latest installers</h2>
+        <h2>Installer availability</h2>
         <Downloads />
       </section>
 
@@ -56,7 +56,7 @@ export default function DownloadsPage() {
               <tr><td>Network</td><td>Your existing lab LAN. Internet only on the teacher PC, briefly, to pull packages and return results.</td></tr>
               <tr><td>Extra components</td><td>None for faculty to install by hand — no databases, containers or detection tooling.</td></tr>
               <tr><td>Updates</td><td>Automatic. Installed apps check for new versions and update themselves, never during an exam.</td></tr>
-              <tr><td>Cost</td><td>Free for colleges, including downloads and updates for educational use.</td></tr>
+              <tr><td>Cost</td><td>No licence fee for colleges for educational use. The first public installer release is still pending.</td></tr>
             </tbody>
           </table>
         </div>

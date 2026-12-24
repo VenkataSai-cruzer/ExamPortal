@@ -252,3 +252,31 @@ a, code { overflow-wrap: anywhere; }
   .brand-text small { display: none; }
   .mock-row { font-size: 14px; }
 }
+
+/* QA fixes: anchors, cookie choices, FAQ/legal tools, footer spacing */
+[id] { scroll-margin-top: 92px; }
+.brand-text small, .footer-col h2 { text-transform: none; letter-spacing: .02em; }
+.cookie-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.cookie-options { display: grid; gap: 8px; margin-top: 12px; }
+.cookie-options label, .consent-check { display: flex; gap: 9px; align-items: flex-start; font-weight: 600; }
+.cookie-options input, .consent-check input { width: auto; margin-top: 3px; flex: none; }
+.footer-settings { background: none; border: 0; padding: 0; color: #bfdbfe; font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
+.faq-tools { display: flex; gap: 14px; align-items: end; justify-content: space-between; flex-wrap: wrap; margin: 16px 0; }
+.faq-search { flex: 1 1 320px; }
+.faq-search input { margin-bottom: 0; }
+.faq-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.trouble-item summary { cursor: pointer; font-weight: 700; font-size: 18px; }
+.trouble-item p { margin-top: 10px; }
+.legal-nav a.active { color: #fff; background: var(--blue); border-radius: 999px; padding: 5px 11px; }
+.legal-toc { margin: 18px 0 26px; }
+.legal-toc h2 { font-size: 18px; margin-top: 0; }
+.legal-toc ol { margin: 8px 0 0; padding-left: 22px; columns: 2; }
+.legal-backtop { margin: 36px 0 0; font-weight: 700; }
+.skeleton-card { margin: 16px 0; }
+@media (max-width: 768px) {
+  body { padding-bottom: 0; }
+  .site-footer { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .cookie-actions { justify-content: stretch; }
+  .cookie-actions .btn { flex: 1 1 auto; }
+  .legal-toc ol { columns: 1; }
+}

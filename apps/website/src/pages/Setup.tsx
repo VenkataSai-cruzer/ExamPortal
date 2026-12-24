@@ -19,7 +19,7 @@ export default function Setup() {
           the Faculty Portal — nothing to install for that.
         </p>
         <div className="hero-actions">
-          <a className="btn" href="#download">Download installers</a>
+          <a className="btn" href="#download">Check installer availability</a>
           <FacultyLoginButton className="btn secondary" />
           <Link className="btn secondary" to="/guide">How the hybrid flow works</Link>
         </div>

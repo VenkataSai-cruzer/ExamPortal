@@ -172,6 +172,7 @@ export default function App() {
     }
   }, [mode, facultyId]);
 
+  if (window.location.pathname !== '/') return <PortalNotFound />;
   if (loading) return <div className="center-page"><p className="muted">Loading Faculty Portal…</p></div>;
   if (!mode || !profile) {
     return (
@@ -197,7 +198,7 @@ export default function App() {
     <div className="shell">
       <header className="topbar">
         <div className="brand">
-          <img src="/favicon.svg" alt="" width={26} height={26} />
+          <BrandMark />
           <div>
             <strong>Proctify Faculty Portal</strong>
             <span>Prepare anywhere · exams run only in the lab</span>
@@ -238,7 +239,65 @@ export default function App() {
         {tab === 'labs' && <LabsSection ctx={ctx} />}
         {tab === 'results' && <ResultsSection ctx={ctx} refresh={() => loadData(facultyId, mode === 'supabase')} />}
       </main>
+      <PortalFooter />
       {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+
+const WEBSITE_URL = 'https://proctify.pages.dev';
+
+function BrandMark({ size = 26 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 32 32" width={size} height={size} role="img" aria-label="Proctify logo">
+      <rect x="1" y="1" width="30" height="30" rx="8" fill="#1d4ed8" />
+      <path d="M10 23V9h6.2a5 5 0 0 1 0 10H13" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="22.5" cy="22.5" r="2.4" fill="#38bdf8" />
+    </svg>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      <path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.1 3.7-8.8z"/>
+      <path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5l-3.9 3C3.2 21.3 7.3 24 12 24z"/>
+      <path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4l-3.9-3C.5 8.2 0 10 0 12s.5 3.8 1.3 5.4l3.9-3z"/>
+      <path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.2 2.7 1.3 6.6l3.9 3c.9-2.9 3.6-4.9 6.8-4.9z"/>
+    </svg>
+  );
+}
+
+function PortalFooter() {
+  return (
+    <footer className="portal-footer">
+      <span>© {new Date().getFullYear()} Proctify Faculty Portal</span>
+      <nav aria-label="Portal links">
+        <a href={WEBSITE_URL}>Website</a>
+        <a href={`${WEBSITE_URL}/privacy`}>Privacy</a>
+        <a href={`${WEBSITE_URL}/terms`}>Terms</a>
+        <a href={`${WEBSITE_URL}/support`}>Support</a>
+        <a href="mailto:proctify.support@gmail.com">Contact</a>
+      </nav>
+    </footer>
+  );
+}
+
+function PortalNotFound() {
+  return (
+    <div className="center-page">
+      <section className="card login-card">
+        <BrandMark size={44} />
+        <p className="eyebrow">404</p>
+        <h1>Page not found</h1>
+        <p className="muted">This Faculty Portal page does not exist or has moved.</p>
+        <div className="row gap wrap">
+          <a className="btn" href="/">Faculty Portal home</a>
+          <a className="btn secondary" href={`${WEBSITE_URL}/support`}>Support</a>
+        </div>
+        <PortalFooter />
+      </section>
     </div>
   );
 }
@@ -249,7 +308,7 @@ function LoginScreen({ onDemo, onGmail, banner }: {
   return (
     <div className="center-page">
       <section className="card login-card">
-        <img src="/favicon.svg" alt="" width={44} height={44} />
+        <BrandMark size={44} />
         <h1>Proctify Faculty Portal</h1>
         <p className="muted">
           Prepare your classes, students, questions and exam drafts, then publish a
@@ -260,7 +319,7 @@ function LoginScreen({ onDemo, onGmail, banner }: {
         {supabaseConfigured ? (
           <>
             <button className="btn google" onClick={onGmail}>
-              <span className="g-mark">G</span> Continue with Gmail
+              <GoogleMark /> Continue with Gmail
             </button>
             <p className="muted small">
               First login creates your faculty account automatically. You only ever
@@ -284,6 +343,12 @@ function LoginScreen({ onDemo, onGmail, banner }: {
             {DEMO_ALLOWED && <button className="btn wide" onClick={onDemo}>Enter demo mode</button>}
           </>
         )}
+        <p className="muted small consent-note">
+          By continuing, you agree to the <a href={`${WEBSITE_URL}/terms`}>Terms of Service</a> and
+          acknowledge the <a href={`${WEBSITE_URL}/privacy`}>Privacy Policy</a>. Your Gmail
+          address and profile are used only to create and secure your faculty account.
+        </p>
+        <PortalFooter />
       </section>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { FACULTY_PORTAL_URL, LEGAL_UPDATED, LEGAL_VERSION, SUPPORT_EMAIL } from '../lib/site';
+import { COOKIE_SETTINGS_EVENT } from './CookieConsent';
 
 const NAV: Array<[string, string]> = [
   ['/guide', 'How it works'],
@@ -103,8 +104,10 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="footer-legal muted">
-        <p>© {new Date().getFullYear()} Proctify. Built for college labs — free for colleges.</p>
-        <p>Legal documents version {LEGAL_VERSION} · Last updated {LEGAL_UPDATED}</p>
+        <p>© {new Date().getFullYear()} Proctify. Built for college labs — no licence fee for educational use.</p>
+        <p>Legal documents version {LEGAL_VERSION} · Last updated {LEGAL_UPDATED} ·{' '}
+          <button type="button" className="footer-settings" onClick={() => window.dispatchEvent(new Event(COOKIE_SETTINGS_EVENT))}>Cookie settings</button>
+        </p>
       </div>
     </footer>
   );

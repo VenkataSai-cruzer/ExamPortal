@@ -11,7 +11,9 @@ const PRIVATE_PREFIXES: string[] = [];
 export default function Analytics() {
   const { pathname } = useLocation();
   useEffect(() => {
-    if (!SRC || PRIVATE_PREFIXES.some((p) => pathname.startsWith(p))) return;
+    let allowed = false;
+    try { allowed = Boolean(JSON.parse(localStorage.getItem('proctify-cookie-consent') || '{}').analytics); } catch { allowed = false; }
+    if (!SRC || !allowed || PRIVATE_PREFIXES.some((p) => pathname.startsWith(p))) return;
     if (document.querySelector('script[data-proctify-analytics]')) return;
     const s = document.createElement('script');
     s.src = SRC; s.defer = true; s.dataset.proctifyAnalytics = 'true';

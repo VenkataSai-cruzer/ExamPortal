@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import Landing from './pages/Landing';
 import Guide from './pages/Guide';
 import DownloadsPage from './pages/DownloadsPage';
@@ -21,8 +21,8 @@ import { usePageMeta, DEFAULT_META, type PageMeta } from './lib/usePageMeta';
 // "/faculty" placeholder). Students have no online mode anywhere.
 const ROUTE_META: Array<[RegExp, PageMeta]> = [
   [/^\/$/, DEFAULT_META],
-  [/^\/guide/, { title: 'How Proctify Works — Hybrid Guide', description: 'Faculty prepare anywhere, publish a package, the lab pulls it (internet only for sync), automatic Normal/Toast seating, readiness checks, fully offline exam, results back. No online student mode.' }],
-  [/^\/downloads/, { title: 'Downloads', description: 'Download Proctify Teacher for the lab teacher PC and Student Kiosk for lab PCs. Free for colleges, automatic updates.' }],
+  [/^\/guide/, { title: 'How Proctify works', description: 'Faculty prepare anywhere, publish a package, the lab pulls it (internet only for sync), automatic Normal/Toast seating, readiness checks, fully offline exam, results back. No online student mode.' }],
+  [/^\/downloads/, { title: 'Downloads', description: 'Proctify Teacher and Student Kiosk installer availability for college labs, including first-release status.' }],
   [/^\/setup/, { title: 'Lab Setup Guide', description: 'Install Proctify in your college lab: teacher PC, student kiosks, one-time layout, practice exam and the exam-day routine.' }],
   [/^\/support/, { title: 'Support & FAQ', description: 'Help for faculty and lab staff: package pulls, seating, readiness, offline exams, results sync, and frequently asked questions.' }],
   [/^\/contact/, { title: 'Contact', description: 'Contact the Proctify team about adopting hybrid offline lab exams for your college.' }],
@@ -44,14 +44,23 @@ function RouteMeta() {
   return null;
 }
 
+function CanonicalPath() {
+  const { pathname, search, hash } = useLocation();
+  const canonical = pathname === '/' ? '/' : pathname.toLowerCase().replace(/\/+$/, '');
+  if (canonical !== pathname) return <Navigate to={`${canonical}${search}${hash}`} replace />;
+  return null;
+}
+
 function ScrollManager() {
   const { pathname, hash } = useLocation();
   useEffect(() => {
-    if (hash) {
-      document.querySelector(hash)?.scrollIntoView({ behavior: 'smooth' });
-    } else {
-      window.scrollTo({ top: 0 });
-    }
+    if (!hash) { window.scrollTo({ top: 0 }); return; }
+    let id = hash.slice(1);
+    try { id = decodeURIComponent(id); } catch { /* keep raw id */ }
+    const scroll = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const frame = requestAnimationFrame(scroll);
+    const timer = window.setTimeout(scroll, 120);
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
   }, [pathname, hash]);
   return null;
 }
@@ -59,6 +68,7 @@ function ScrollManager() {
 export default function App() {
   return (
     <BrowserRouter>
+      <CanonicalPath />
       <RouteMeta />
       <ScrollManager />
       <Analytics />

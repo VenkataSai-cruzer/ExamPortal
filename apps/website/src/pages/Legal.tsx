@@ -40,9 +40,7 @@ export function Privacy() {
         app), we receive your name, email address and message, and use them
         only to reply. Our hosting provider processes standard technical data
         such as IP address, browser type and request timestamps for security
-        and reliability. Optional privacy-friendly, cookieless analytics may be
-        enabled by the operator; it is disabled by default and, if enabled,
-        this page and the Cookie Policy will name the provider. We do not sell
+        and reliability. Optional privacy-friendly analytics is off unless the operator enables it and you allow optional analytics in Cookie settings; if enabled, this page and the Cookie Policy will name the provider. We do not sell
         personal data, and this website contains no advertising or third-party
         tracking cookies.</p>
 
@@ -129,8 +127,7 @@ export function Terms() {
         <Link to="/acceptable-use">Acceptable Use</Link>).</p>
 
       <h2>Availability</h2>
-      <p>Downloads, updates and the Faculty Portal are provided free for
-        educational use, as available. Features may change between releases.
+      <p>Downloads, updates and the Faculty Portal carry no licence fee for educational use and are provided as available. The first public installer release may still be pending; asking support about availability does not require an invitation or payment. Features may change between releases.
         The lab exam itself runs offline once a package is pulled, so a
         network outage does not interrupt an exam in progress; package pulls
         and results sync simply wait for connectivity.</p>
@@ -160,11 +157,7 @@ export function Cookies() {
       <p>This website uses only essential browser local storage. There are no
         student accounts, no advertising and no third-party tracking cookies.
         The Faculty Portal (a separate application) uses essential storage to
-        keep faculty signed in and remember preferences. Optional
-        privacy-friendly, cookieless analytics may be enabled by the operator
-        on this public website only, and only if configured; it is disabled by
-        default, and if enabled this page and the Privacy Policy will name the
-        provider.</p>
+        keep faculty signed in and remember preferences. Optional privacy-friendly analytics may be enabled by the operator on this public website only if configured and you allow optional analytics in Cookie settings. Rejecting optional analytics keeps it off. If enabled, this page and the Privacy Policy will name the provider.</p>
       <div className="table-wrap"><table className="legal-table">
         <thead>
           <tr><th>Name / key</th><th>Where</th><th>Purpose</th><th>Duration</th></tr>
@@ -172,7 +165,7 @@ export function Cookies() {
         <tbody>
           <tr>
             <td>proctify-cookie-consent</td><td>This website</td>
-            <td>Remembers that you accepted this notice</td><td>Until cleared</td>
+            <td>Remembers your accept, reject or custom cookie choice</td><td>Until cleared</td>
           </tr>
           <tr>
             <td>Interface preferences (local storage)</td><td>This website</td>
@@ -196,14 +189,7 @@ export function Licence() {
   return (
     <LegalLayout title="Software Licence">
       <h2>Proctify software</h2>
-      <p>Proctify is provided free for colleges and faculty for educational
-        use: downloading and using the lab software (Proctify Teacher and
-        Student Kiosk) and using the Faculty Portal for your institution’s
-        examinations is permitted. Proctify is intended to be released as open
-        source so colleges can adopt it freely; until a licence file is
-        published with the software, all rights are reserved by {OWNER_NAME}{' '}
-        and redistribution, resale, or offering Proctify as a service to third
-        parties requires prior written permission.</p>
+      <p>Proctify carries no licence fee for colleges and faculty for educational use: downloading and using the lab software (Proctify Teacher and Student Kiosk) and using the Faculty Portal for your institution’s examinations is permitted once a release is available. No invitation is required to ask about first-release availability. Proctify is not yet open source; until a licence file is published with the software, all other rights are reserved by {OWNER_NAME}, and redistribution, resale, or offering Proctify as a service to third parties requires prior written permission.</p>
 
       <h2>Third-party software</h2>
       <p>Proctify builds on open-source components, each under its own licence,

@@ -10,13 +10,15 @@ interface ConfirmDialogProps {
   danger?: boolean;
   /** Disable both actions while the confirmed action is in flight. */
   busy?: boolean;
+  /** Confirm-button label while busy, e.g. "Starting kiosk…". */
+  busyLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 export default function ConfirmDialog({
   open, title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel',
-  danger = true, busy = false, onConfirm, onCancel,
+  danger = true, busy = false, busyLabel, onConfirm, onCancel,
 }: ConfirmDialogProps) {
   const messageId = useId();
   return (
@@ -40,7 +42,7 @@ export default function ConfirmDialog({
           aria-busy={busy || undefined}
           onClick={onConfirm}
         >
-          {confirmLabel}
+          {busy && busyLabel ? busyLabel : confirmLabel}
         </button>
       </div>
     </Modal>

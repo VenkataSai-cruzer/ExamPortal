@@ -55,6 +55,13 @@ export default function StudentDashboard() {
     socket.emit('student:identify', { token });
     socket.on('exam:released', load);
     socket.on('exam:ended', load);
+    socket.on('student:forceLogout', () => {
+      // Clear the assignment token too, or the login screen would
+      // auto-log this kiosk straight back in.
+      try { localStorage.removeItem('cbt_assignment_token'); } catch { /* ignore */ }
+      logout();
+      navigate('/student/login', { replace: true });
+    });
     socketRef.current = socket;
     return () => { socket.disconnect(); };
   }, []);

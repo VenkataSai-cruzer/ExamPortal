@@ -140,11 +140,37 @@ async function runCheck(candidate) {
 }
 
 let checkCache = { at: 0, value: null };
+let checkInFlight = null;
 async function checkEnvironment(force = false) {
   const ttl = checkCache.value && checkCache.value.ready ? 60000 : 15000;
   if (!force && checkCache.value && Date.now() - checkCache.at < ttl) {
     return checkCache.value;
   }
+  // One probe at a time: the CCTV page polls every 5s and a probe can
+  // spawn several Pythons (5s probe + 15s --check each). Overlapping
+  // polls used to stack duplicate probe process trees.
+  if (checkInFlight) return checkInFlight;
+  checkInFlight = probeEnvironment().finally(() => { checkInFlight = null; });
+  return checkInFlight;
+}
+// Non-blocking variant for page loads: return the last known result
+// (or "checking") immediately and refresh in the background, so the
+// CCTV page never sits on a skeleton while Python candidates probe.
+// Start detection still awaits a forced checkEnvironment().
+function checkEnvironmentCached() {
+  const ttl = checkCache.value && checkCache.value.ready ? 60000 : 15000;
+  if (!checkCache.value || Date.now() - checkCache.at >= ttl) {
+    checkEnvironment().catch(() => {});
+  }
+  if (checkCache.value) return { ...checkCache.value, checking: !!checkInFlight };
+  return {
+    command: null, python: null, opencv: null, numpy: null,
+    model: MODEL_PATH, model_exists: fs.existsSync(MODEL_PATH),
+    ready: false, checking: true,
+    error: 'Checking Python/detector on this PC…',
+  };
+}
+async function probeEnvironment() {
   // Try every candidate and prefer a READY one: the first Python found
   // (e.g. `py -3`) may lack OpenCV while another (the venv, or
   // `python`) has it. Previously the first answer won and Start
@@ -177,7 +203,7 @@ async function checkEnvironment(force = false) {
   } else if (!value.ready && !value.error) {
     if (!value.opencv || !value.numpy) {
       value.error = 'Python found but OpenCV/numpy missing. Run once: '
-        + `${SETUP_HINT} (creates detector\\.venv, installs OpenCV, `
+        + `${SETUP_HINT} (creates services\\detector\\.venv, installs OpenCV, `
         + 'downloads the ~20 MB model).';
     } else if (!value.model_ok) {
       value.error = value.model_exists
@@ -426,7 +452,7 @@ function stop() {
 }
 
 module.exports = {
-  start, stop, status, checkEnvironment,
+  start, stop, status, checkEnvironment, checkEnvironmentCached,
   secret: () => secret,
   MODEL_PATH, DETECTOR_SCRIPT, VENV_PYTHON,
   _test: { pythonCandidates, probeProblem, redactLogLine, pushLog },

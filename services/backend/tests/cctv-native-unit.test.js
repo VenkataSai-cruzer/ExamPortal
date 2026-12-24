@@ -65,6 +65,15 @@ test('checkEnvironment reports the Store stub as no usable Python', async () => 
   }
 });
 
+test('checkEnvironment dedupes probes; cached variant never blocks page load', async () => {
+  const [a, b] = await Promise.all([
+    nativeDetector.checkEnvironment(true), nativeDetector.checkEnvironment(true)]);
+  assert.strictEqual(a, b); // one shared probe, not stacked Python trees
+  const cached = nativeDetector.checkEnvironmentCached();
+  assert.strictEqual(typeof cached.checking, 'boolean');
+  assert.strictEqual(cached.ready, a.ready);
+});
+
 test('start spawns detector, heartbeat health flows, stop does not restart', async () => {
   const result = await nativeDetector.start({
     cameras: CAMERAS, fps: 5, expectedPeople: 1,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
 import { Subject, ClassItem } from '../../types';
 import ConfirmDialog from '../../components/ConfirmDialog';
@@ -62,6 +62,9 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   const [questionTotal, setQuestionTotal] = useState(0);
   const [metaLoading, setMetaLoading] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  // Last auto-suggested title, so changing subject/class refreshes an
+  // auto title but never overwrites one the teacher typed.
+  const autoTitleRef = useRef('');
   const [creatingQuestion, setCreatingQuestion] = useState(false);
   const [quality, setQuality] = useState<{ warnings: string[]; difficulty_counts: { easy: number; medium: number; hard: number }; duplicate_count: number } | null>(null);
 
@@ -107,7 +110,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   useEffect(() => {
     if (!open) return;
     setStep(1);
-    setTitle(''); setDescription('');
+    setTitle(''); autoTitleRef.current = ''; setDescription('');
     // Remember last subject/class so repeat exams are one click.
     setSubject_id(localStorage.getItem('proctify-last-subject') || ''); setSubject_name(localStorage.getItem('proctify-last-subject-name') || '');
     setQuestion_delivery('same'); setQuestions_per_student(20);
@@ -132,6 +135,9 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       setSubjects(subjRes.data.subjects || []);
       const lastSubject = (subjRes.data.subjects || []).find((x: Subject) => String(x.id) === localStorage.getItem('proctify-last-subject')); if (lastSubject) { setSubject_id(String(lastSubject.id)); setSubject_name(lastSubject.name); }
       setClasses(classRes.data.classes || []);
+      suggestTitle(localStorage.getItem('proctify-last-subject') || '',
+        localStorage.getItem('proctify-last-class') || '',
+        subjRes.data.subjects || [], classRes.data.classes || []);
       setAllQuestions(qRes.data.questions || []);
       setQuestionTotal(qRes.data.total || (qRes.data.questions || []).length);
     } catch (e) {
@@ -178,11 +184,17 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     setSelected((prev) => prev.filter((s) => s.id !== qid));
   }
 
-  function suggestTitle(subjId: string, clsId: string) {
-    if (title.trim()) return;
-    const subj = subject_name.trim() || subjects.find((x) => x.id === Number(subjId))?.name;
-    const cls = classes.find((x) => x.id === Number(clsId))?.name;
-    if (subj) setTitle(cls ? `${subj} — ${cls}` : subj);
+  function suggestTitle(subjId: string, clsId: string, subjList = subjects, clsList = classes) {
+    // Canonical subject by id — subject_name state is still the previous
+    // subject during onChange, which used to bake the old name in.
+    const subj = subjList.find((x) => x.id === Number(subjId))?.name;
+    const cls = clsList.find((x) => x.id === Number(clsId))?.name;
+    const next = subj ? [subj, cls].filter(Boolean).join(' — ') : '';
+    setTitle((prev) => {
+      if (prev.trim() && prev !== autoTitleRef.current) return prev; // teacher-typed
+      autoTitleRef.current = next;
+      return next;
+    });
   }
 
   function validateStep(): string {
@@ -276,7 +288,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
     setError('');
     try {
       const payload: Record<string, unknown> = {
-        title: title.trim() || `${subject_name.trim()} — ${classes.find((c) => c.id === Number(class_id))?.name || ''}`.trim(),
+        title: title.trim() || [subject_name.trim(), classes.find((c) => c.id === Number(class_id))?.name].filter(Boolean).join(' — '),
         subject_id: subjects.find((x) => x.name.toLowerCase() === subject_name.trim().toLowerCase())?.id || undefined,
         subject_name: subject_name.trim(),
         question_delivery,

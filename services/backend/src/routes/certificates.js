@@ -8,6 +8,7 @@ const { buildCertificatePdf } = require('../utils/certificatePdf');
 const { getPrimaryLocalIP } = require('../utils/network');
 const { signCertificate } = require('../utils/certSigning');
 const { requireExamAccess, subjectFilter, canAccessSubject } = require('../utils/facultyScope');
+const { localDateString } = require('../utils/dateTime');
 function certExamAllowed(req,res,examId){const e=db.prepare('SELECT * FROM exams WHERE id=?').get(examId);if(!e){res.status(404).json({error:'Exam not found.'});return false;}return requireExamAccess(req,res,e);}
 
 const router = express.Router();
@@ -24,7 +25,7 @@ function generateCertNumber() {
   let num;
   do {
     const rand = crypto.randomBytes(10).toString('hex').toUpperCase();
-    const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const date = localDateString().replace(/-/g, '');
     num = `CERT-${date}-${rand}`;
   } while (db.prepare('SELECT 1 FROM certificates WHERE certificate_number = ?').get(num));
   return num;

@@ -12,7 +12,7 @@ const db = require('./db/db'); // initializes DB on first import
 const { getLocalIPs, getPrimaryLocalIP } = require('./utils/network');
 const clientTracker = require('./utils/clientTracker');
 const { finalizeExpiredAttempts } = require('./utils/finalizeAttempt');
-const { JWT_SECRET } = require('./middleware/auth');
+const { JWT_SECRET, hashToken } = require('./middleware/auth');
 
 const authRoutes = require('./routes/auth');
 const studentRoutes = require('./routes/students');
@@ -177,6 +177,9 @@ io.on('connection', (socket) => {
 
       const student = db.prepare('SELECT * FROM students WHERE id = ?').get(decoded.id);
       if (!student) return;
+      // Same single-session check as REST: a force-logged-out (or
+      // superseded) token must not rejoin presence / the student room.
+      if (!student.active_token || (student.active_token !== payload.token && student.active_token !== hashToken(payload.token))) return;
 
       clientTracker.addClient(socket.id, {
         studentId: student.id,

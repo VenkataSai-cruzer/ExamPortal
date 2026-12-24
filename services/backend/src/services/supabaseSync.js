@@ -271,8 +271,11 @@ function portalAttempts(pkg) {
   }));
 }
 function resultsContentHash(pkg) {
+  // hmac_signature is derived from package_id/created_at, so it changes
+  // on every rebuild; excluding it (like signature) is what makes an
+  // unchanged re-push dedupe instead of writing a duplicate row.
   const { package_id, created_at, checksum, signature, signing_public_key,
-    signing_key_id, signature_alg, ...rest } = pkg;
+    signing_key_id, signature_alg, hmac_signature, ...rest } = pkg;
   return crypto.createHash('sha256').update(svc.canonical(rest)).digest('hex');
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 
@@ -57,6 +57,9 @@ export default function Sync() {
   const [supaPkgs, setSupaPkgs] = useState<SupaPkg[]>([]);
   const [supaPkgId, setSupaPkgId] = useState('');
   const [seatingMode, setSeatingMode] = useState<'normal' | 'toast'>('normal');
+  // Monotonic request id: a slow readiness reply for a previously
+  // selected exam must never overwrite the current exam's preview.
+  const readinessSeq = useRef(0);
 
   const loadExams = async () => {
     const r = await api.get('/exams').catch(() => null);
@@ -65,8 +68,11 @@ export default function Sync() {
   };
   const loadReadiness = async (id: string | number) => {
     if (!id) return;
+    const seq = ++readinessSeq.current;
+    setExamId(String(id));
     const r = await api.get(`/sync/readiness/${id}`);
-    setReady(r.data); setExamId(String(id));
+    if (seq !== readinessSeq.current || String(r.data?.exam?.id) !== String(id)) return;
+    setReady(r.data);
   };
   const loadSupabase = async () => {
     try {
@@ -75,8 +81,14 @@ export default function Sync() {
       setPairing(configured ? 'paired' : 'unpaired');
       if (configured) {
         const r = await api.get('/sync/supabase/packages');
-        setSupaPkgs(r.data.packages || []);
-        if (r.data.packages?.[0]) setSupaPkgId(r.data.packages[0].package_id);
+        const pkgs: SupaPkg[] = r.data.packages || [];
+        setSupaPkgs(pkgs);
+        // Drop a stale selection (unpublished/removed since last load)
+        // instead of pulling a package id that no longer exists.
+        setSupaPkgId((cur) => (pkgs.some((pk) => pk.package_id === cur)
+          ? cur : pkgs[0]?.package_id || ''));
+      } else {
+        setSupaPkgs([]); setSupaPkgId('');
       }
     } catch {
       // A failed check is not proof the lab is unpaired — say so
@@ -86,10 +98,28 @@ export default function Sync() {
   };
 
   useEffect(() => {
-    loadExams().then((list) => { if (list[0]) loadReadiness(list[0].id).catch(() => {}); });
+    // Resume only the last IMPORTED exam. Guessing the newest-scheduled
+    // exam showed an unrelated (possibly ready/ended) preview and
+    // conduct steps even when this lab was unpaired and had received
+    // nothing.
+    loadExams().then(async () => {
+      const st = await api.get('/sync/status').catch(() => null);
+      const importedId = st?.data?.latest_imported_exam_id;
+      if (importedId) loadReadiness(importedId).catch(() => {});
+    });
     loadSupabase();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Preview counts (PCs online/ready, seating) go stale as PCs switch
+  // on/off — refresh the shown exam while it is on screen.
+  const shownExamId = ready?.exam?.id;
+  useEffect(() => {
+    if (!shownExamId) return undefined;
+    const t = setInterval(() => { loadReadiness(shownExamId).catch(() => {}); }, 10000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownExamId]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -99,12 +129,14 @@ export default function Sync() {
   const pull = () => run(async () => {
     const r = await api.post('/sync/supabase/pull', supaPkgId ? { package_id: supaPkgId } : {});
     showToast('Exam received and seating done. Check the preview in Step 2.');
+    readinessSeq.current += 1;
     setReady(r.data.readiness); setExamId(String(r.data.exam_id)); await loadExams();
   });
   const importFile = (file: File) => run(async () => {
     const pkg = JSON.parse(await file.text());
     const r = await api.post('/sync/import', { package: pkg });
     showToast('Exam imported and seating done. Check the preview in Step 2.');
+    readinessSeq.current += 1;
     setReady(r.data.readiness); setExamId(String(r.data.exam_id)); await loadExams();
   });
   const act = (path: string, msg: string) => run(async () => {
@@ -127,10 +159,11 @@ export default function Sync() {
     }
   });
   const exportPackage = () => run(async () => {
-    const r = await api.get(`/sync/exam/${examId}/package`, { params: { seating_mode: seatingMode } });
+    const id = ready?.exam?.id || examId;
+    const r = await api.get(`/sync/exam/${id}/package`, { params: { seating_mode: seatingMode } });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(r.data, null, 2)], { type: 'application/json' }));
-    a.download = `proctify-exam-${examId}.sync.json`; a.click();
+    a.download = `proctify-exam-${id}.sync.json`; a.click();
   });
 
   const state = ready?.exam?.flow_state || 'draft';
@@ -276,7 +309,11 @@ export default function Sync() {
             </div>
           )}
 
-          {ready.ready ? (
+          {state !== 'seating_published' ? (
+            <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2">
+              <p className="text-sm font-semibold text-blue-800">Status: {flowLabel(state)} — use Step 3 for the next action.</p>
+            </div>
+          ) : ready.ready ? (
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
               <p className="text-sm font-semibold text-emerald-800">✓ Ready — go to Step 3 and start the kiosk.</p>
               {warnings.length > 0 && (
@@ -352,7 +389,7 @@ export default function Sync() {
         <div className="mt-4 space-y-4">
           <div>
             <label className="label" htmlFor="sync-exam">Exam</label>
-            <select id="sync-exam" className="input" value={examId} onChange={(e) => loadReadiness(e.target.value).catch(() => {})}>
+            <select id="sync-exam" className="input" value={examId} onChange={(e) => { setReady(null); loadReadiness(e.target.value).catch(() => {}); }}>
               {exams.map((e) => <option key={e.id} value={e.id}>{e.title} · {flowLabel(e.flow_state)}</option>)}
             </select>
           </div>

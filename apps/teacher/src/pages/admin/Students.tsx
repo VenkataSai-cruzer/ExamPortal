@@ -1,4 +1,4 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { useEffect, useRef, useState, FormEvent } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
 import { Student, ClassItem } from '../../types';
 import Modal from '../../components/Modal';
@@ -16,6 +16,10 @@ export default function Students() {
   const [classFilter, setClassFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [activeCount, setActiveCount] = useState(0);
+  const [inactiveCount, setInactiveCount] = useState(0);
+  const loadSeq = useRef(0);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -29,17 +33,29 @@ export default function Students() {
   const [busyAction, setBusyAction] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
 
-  const loadStudents = (override?: { search: string; classFilter: string }) => {
+  // Server-side pagination (50/page): counts come from the API so the
+  // header stays honest without downloading every student. A sequence
+  // guard drops stale responses when search/filter/page change fast.
+  const loadStudents = (override?: { search: string; classFilter: string; page: number }) => {
+    const seq = ++loadSeq.current;
     setLoading(true);
-    const params: any = {};
+    const params: any = { page: override ? override.page : page, pageSize: 50 };
     const effectiveSearch = override ? override.search : search;
     const effectiveClass = override ? override.classFilter : classFilter;
     if (effectiveSearch) params.search = effectiveSearch;
     if (effectiveClass) params.classId = effectiveClass;
     api.get('/students', { params })
-      .then((res) => { setStudents(res.data.students); setLoadError(''); })
-      .catch((err) => setLoadError(apiErrorMessage(err)))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        if (seq !== loadSeq.current) return;
+        setStudents(res.data.students);
+        setTotal(res.data.total ?? res.data.students.length);
+        setActiveCount(res.data.activeCount ?? 0);
+        setInactiveCount(res.data.inactiveCount ?? 0);
+        if (res.data.page && res.data.page !== params.page) setPage(res.data.page);
+        setLoadError('');
+      })
+      .catch((err) => { if (seq === loadSeq.current) setLoadError(apiErrorMessage(err)); })
+      .finally(() => { if (seq === loadSeq.current) setLoading(false); });
   };
 
   const loadClasses = () => {
@@ -52,14 +68,12 @@ export default function Students() {
     const t = setTimeout(loadStudents, 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, classFilter]);
-  const maxPage = Math.max(1, Math.ceil(students.length / 50));
+  }, [search, classFilter, page]);
+  const maxPage = Math.max(1, Math.ceil(total / 50));
   const safePage = Math.min(page, maxPage);
-  const pageStudents = students.slice((safePage - 1) * 50, safePage * 50);
-  // Dashboard and seating count active students only; show both numbers
-  // here so the totals never look like they disagree.
-  const activeCount = students.filter((s) => s.active !== false).length;
-  const inactiveCount = students.length - activeCount;
+  const pageStudents = students;
+  const rangeStart = total === 0 ? 0 : (safePage - 1) * 50 + 1;
+  const rangeEnd = (safePage - 1) * 50 + pageStudents.length;
 
   const openAdd = () => {
     setEditingId(null); setForm(emptyForm); setFormError(''); setModalOpen(true);
@@ -101,8 +115,10 @@ export default function Students() {
     if (!logoutTarget || busyAction) return;
     setBusyAction(true);
     try {
-      await api.post(`/students/${logoutTarget.id}/force-logout`);
-      showToast(`${logoutTarget.admission_number} signed out. They can sign in again.`);
+      const res = await api.post(`/students/${logoutTarget.id}/force-logout`);
+      // Honest result: offline / no session and ended kiosk assignments
+      // read differently from a plain sign-out (see backend message).
+      showToast(`${logoutTarget.admission_number}: ${res.data.message || 'signed out.'}`);
       setLogoutTarget(null);
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
     finally { setBusyAction(false); }
@@ -112,7 +128,7 @@ export default function Students() {
   // class may have been created) with filters cleared so the new students show.
   const handleImportSaved = () => {
     setSearch(''); setClassFilter(''); setPage(1);
-    loadStudents({ search: '', classFilter: '' });
+    loadStudents({ search: '', classFilter: '', page: 1 });
     loadClasses();
   };
 
@@ -123,8 +139,8 @@ export default function Students() {
           <h1 className="page-title">Students</h1>
           <p className="page-subtitle">
             {(search || classFilter)
-              ? `${students.length} matching student${students.length !== 1 ? 's' : ''} · ${activeCount} active`
-              : `${students.length} registered · ${activeCount} active${inactiveCount ? ` · ${inactiveCount} inactive (not seated)` : ''}`}
+              ? `${total} matching student${total !== 1 ? 's' : ''} · ${activeCount} active`
+              : `${total} registered · ${activeCount} active${inactiveCount ? ` · ${inactiveCount} inactive (not seated)` : ''}`}
           </p>
         </div>
         <div className="flex gap-2">
@@ -145,8 +161,16 @@ export default function Students() {
         <input className="input max-w-xs" placeholder="Search name or registration no." value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         <select className="input w-40" value={classFilter} onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}>
           <option value="">All sections</option>
-          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          <option value="none">No section</option>
+          {classes.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}{typeof c.student_count === 'number' ? ` (${c.student_count} student${c.student_count !== 1 ? 's' : ''})` : ''}
+            </option>
+          ))}
         </select>
+        {classes.length === 0 && (
+          <span className="text-xs text-gray-400 self-center">No sections yet — import a class list or add students without a section.</span>
+        )}
         {(search || classFilter) && (
           <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); setClassFilter(''); setPage(1); }}>Clear filters</button>
         )}
@@ -173,7 +197,7 @@ export default function Students() {
             {loading ? (
               <tr><td colSpan={4} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
             ) : pageStudents.length === 0 ? (
-              <tr><td colSpan={4} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Students could not be loaded.' : (search || classFilter) ? 'No students match your filters. Clear filters to see all students.' : 'No students yet. Add a student or import your class list.'}</td></tr>
+              <tr><td colSpan={4} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Students could not be loaded.' : classFilter === 'none' && !search ? 'Every student has a section. Clear filters to see all students.' : classFilter && !search ? 'This section has no students yet. Clear filters to see all students, or import this section.' : (search || classFilter) ? 'No students match your filters. Clear filters to see all students.' : 'No students yet. Add a student or import your class list.'}</td></tr>
             ) : pageStudents.map((s) => (
               <tr key={s.id}>
                 <td className="font-mono text-gray-700 text-xs">{s.admission_number}</td>
@@ -195,9 +219,9 @@ export default function Students() {
         </table>
       </div>
 
-      {students.length > 50 && (
+      {total > 50 && (
         <div className="flex items-center justify-between text-sm text-gray-500">
-          <span>Showing {pageStudents.length} of {students.length} · Page {safePage} of {maxPage}</span>
+          <span>Showing {rangeStart}–{rangeEnd} of {total} · Page {safePage} of {maxPage}</span>
           <div className="flex gap-2">
             <button className="btn-secondary btn-sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>Previous</button>
             <button className="btn-secondary btn-sm" disabled={safePage >= maxPage} onClick={() => setPage(safePage + 1)}>Next</button>
@@ -244,7 +268,7 @@ export default function Students() {
       <ConfirmDialog
         open={!!logoutTarget}
         title="Force logout"
-        message={`Sign out ${logoutTarget?.surname} ${logoutTarget?.first_name} (${logoutTarget?.admission_number}) everywhere? If they are writing an exam, their kiosk session will end. They can sign in again.`}
+        message={`Sign out ${logoutTarget?.surname} ${logoutTarget?.first_name} (${logoutTarget?.admission_number}) everywhere? If they are on a kiosk, that assignment ends too (even if the PC is offline, it cannot resume) — restart the kiosk or reassign a system to let them back in. Their answers are preserved, but this does not submit or pause their exam and the timer keeps running.`}
         confirmLabel="Force logout"
         busy={busyAction}
         onConfirm={handleForceLogout}

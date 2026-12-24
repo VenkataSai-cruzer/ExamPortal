@@ -17,3 +17,21 @@ test('online count dedupes sockets per student, prefers exam-aware socket', () =
   }
   assert.equal(tracker.getCount(), 0);
 });
+
+test('online count dedupes numeric/string student ids', () => {
+  tracker.addClient('t1', { studentId: 7 });
+  tracker.addClient('t2', { studentId: '7', examTitle: 'Lobby' });
+  try { assert.equal(tracker.getCount(), 1); } finally {
+    ['t1', 't2'].forEach((id) => tracker.removeClient(id));
+  }
+});
+
+test('lobby online window is the shared 90s everywhere', () => {
+  const fs = require('fs'); const path = require('path');
+  const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  assert.match(read('src/routes/kiosks.js'), /isDeviceOnline\(d\)/);
+  assert.match(read('src/services/labReadiness.js'), /ONLINE_WINDOW_MS = 90000/);
+  const live = read('src/routes/live.js');
+  assert.match(live, /online: new Set\(students\.filter/);
+  assert.match(live, /'system_flagged'\]\.includes\(s\.presence_status\)\)\.length/);
+});

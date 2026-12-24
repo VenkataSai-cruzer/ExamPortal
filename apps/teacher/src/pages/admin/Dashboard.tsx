@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client';
 import SetupWizard from '../../components/SetupWizard';
+import { sortExamsByRecency } from '../../utils/examSelection';
 
 interface Summary {
   totalStudents: number;
@@ -117,6 +118,7 @@ function StatCard({ label, value, sub, to, live }: {
 export default function Dashboard() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [nextExam, setNextExam] = useState<any>(null);
+  const [examsLoaded, setExamsLoaded] = useState(false);
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [loadError, setLoadError] = useState(false);
 
@@ -126,7 +128,12 @@ export default function Dashboard() {
       const fail = () => { failed = true; setLoadError(true); };
       api.get('/reports/summary').then((res) => { setSummary(res.data); if (!failed) setLoadError(false); }).catch(fail);
       api.get('/admin/server-status').then((res) => setStatus(res.data)).catch(fail);
-      api.get('/exams').then((res) => { const list = res.data.exams || []; setNextExam(list.find((e: any) => ['kiosk_lobby','live','seating_published','draft'].includes(e.flow_state)) || list[0] || null); }).catch(fail);
+      api.get('/exams').then((res) => {
+        const list = sortExamsByRecency(res.data.exams || []);
+        const priority = ['live', 'kiosk_lobby', 'seating_published', 'draft', 'ended'];
+        setNextExam(priority.map((st) => list.find((e: any) => (e.flow_state || 'draft') === st)).find(Boolean) || null);
+        setExamsLoaded(true);
+      }).catch(fail);
     };
     load();
     const interval = setInterval(load, 8000);
@@ -184,32 +191,45 @@ export default function Dashboard() {
       {/* ── Next action: one clear path, no hunting ── */}
       <div className="card">
         <div className="px-5 py-4 border-b border-gray-100">
-          <h2 className="text-sm font-semibold text-gray-900">Next action{nextExam ? ` — ${nextExam.title}` : ''}</h2>
+          <h2 className="text-sm font-semibold text-gray-900 truncate" title={nextExam?.title}>Next action{nextExam ? ` — ${nextExam.title}` : ''}</h2>
           <p className="text-xs text-gray-400 mt-0.5">Follow top to bottom. Each step opens the right page.</p>
         </div>
         <div className="divide-y divide-gray-100">
-          {[
-            { label: '1. Create exam (draft)', detail: 'Details → Questions → Save draft. No date/time needed.', to: '/admin/exams', state: 'draft' },
-            { label: '2. Seating — Normal or Toast', detail: 'Normal: roll-number order to systems in physical order. Toast: random systems — download the faculty PDF to announce each student’s system.', to: nextExam ? `/admin/seating?examId=${nextExam.id}` : '/admin/seating', state: 'draft' },
-            { label: '3. Publish Seating', detail: 'Locks seating. Kiosks do not open yet.', to: '/admin/exams', state: 'seating_published' },
-            { label: '4. Start Kiosk', detail: 'All PCs open lobby with assigned student identity.', to: '/admin/exams', state: 'kiosk_lobby' },
-            { label: '5. Start Exam', detail: 'Students begin. Watch Live Monitor.', to: '/admin/exams', state: 'live' },
-            { label: '6. End Exam → Results', detail: 'PDF/Excel marks + certificates auto-generated.', to: nextExam ? `/admin/results?examId=${nextExam.id}` : '/admin/results', state: 'ended' },
-          ].map((s) => {
-            const order = ['draft','seating_published','kiosk_lobby','live','ended'];
-            const current = nextExam ? order.indexOf(nextExam.flow_state || 'draft') : -1;
-            const mine = order.indexOf(s.state);
-            const active = nextExam && ((s.state === 'draft' && current === 0) || mine === current + 1 || (s.state === 'ended' && current === 4));
-            return (
-              <Link key={s.label} to={s.to} className={`flex items-center gap-4 px-5 py-3 hover:bg-gray-50 ${active ? 'bg-emerald-50/60' : ''}`}>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-gray-900">{s.label}{active ? '  ← do this now' : ''}</div>
-                  <div className="text-xs text-gray-400 mt-0.5">{s.detail}</div>
-                </div>
-                <Icon name="arrow-right" size={15} />
-              </Link>
-            );
-          })}
+          {(() => {
+            // Exactly one "do this now" step. Draft means the exam exists,
+            // so seating is next; publish follows from the Exams page.
+            const flow = nextExam ? (nextExam.flow_state || 'draft') : null;
+            const activeStep = !examsLoaded ? -1
+              : !nextExam ? 0
+              : flow === 'draft' ? 1
+              : flow === 'seating_published' ? 3
+              : flow === 'kiosk_lobby' ? 4
+              : 5; // live -> End Exam, ended -> Results
+            const steps = [
+              { label: '1. Create exam (draft)', detail: 'Details → Questions → Save draft. No date/time needed.', to: nextExam ? '/admin/exams' : '/admin/exams?new=1' },
+              { label: '2. Seating — Normal or Toast', detail: 'Normal: roll-number order to systems in physical order. Toast: random systems — download the faculty PDF to announce each student’s system.', to: nextExam ? `/admin/seating?examId=${nextExam.id}` : '/admin/seating' },
+              { label: '3. Publish Seating', detail: 'Locks seating. Kiosks do not open yet.', to: '/admin/exams' },
+              { label: '4. Start Kiosk', detail: 'All PCs open lobby with assigned student identity. Exam does not start yet.', to: '/admin/exams' },
+              { label: '5. Start Exam', detail: 'Students begin. Watch Live Monitor.', to: flow === 'live' ? `/admin/live?examId=${nextExam.id}` : '/admin/exams' },
+              { label: '6. End Exam → Results', detail: 'PDF/Excel marks + certificates auto-generated.', to: flow === 'ended' && nextExam ? `/admin/results?examId=${nextExam.id}` : '/admin/exams' },
+            ];
+            return steps.map((step, i) => {
+              const active = i === activeStep;
+              const done = !!nextExam && i < activeStep;
+              return (
+                <Link key={step.label} to={step.to} aria-current={active ? 'step' : undefined}
+                  className={`flex items-center gap-4 px-5 py-3 hover:bg-gray-50 ${active ? 'bg-emerald-50/60' : ''}`}>
+                  <div className="flex-1 min-w-0">
+                    <div className={`text-sm font-medium ${done ? 'text-gray-400' : 'text-gray-900'}`}>
+                      {step.label}{active ? '  ← do this now' : done ? '  ✓ done' : ''}
+                    </div>
+                    <div className="text-xs text-gray-400 mt-0.5">{step.detail}</div>
+                  </div>
+                  <Icon name="arrow-right" size={15} />
+                </Link>
+              );
+            });
+          })()}
         </div>
       </div>
 

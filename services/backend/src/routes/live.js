@@ -84,13 +84,21 @@ router.get('/exams/:examId', (req, res) => {
     system_number: null, hostname: null, device_label: null, lab_row: null, lab_seat: null,
     approved: 1, is_active: 1, last_heartbeat: null,
   }));
+  // Batch lookups: this snapshot is polled every few seconds for a whole
+  // lab, so per-student queries (device + latest command) add up fast.
+  const deviceById = new Map(db.prepare('SELECT * FROM kiosk_devices').all()
+    .map((d) => [d.device_id, d]));
+  const latestCommandByDevice = new Map();
+  for (const cmd of db.prepare(
+    `SELECT device_id, command, status, created_at FROM device_commands
+     WHERE id IN (SELECT MAX(id) FROM device_commands GROUP BY device_id)`).all()) {
+    latestCommandByDevice.set(cmd.device_id, cmd);
+  }
   const students = rows.map((row) => {
     const a = attemptByStudent.get(row.student_id);
-    const device = row.assigned_device_id
-      ? db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(row.assigned_device_id) : null;
-    const latestCommand = row.assigned_device_id ? db.prepare(
-      `SELECT command, status, created_at FROM device_commands
-       WHERE device_id = ? ORDER BY id DESC LIMIT 1`).get(row.assigned_device_id) : null;
+    const device = row.assigned_device_id ? (deviceById.get(row.assigned_device_id) || null) : null;
+    const latestCommand = row.assigned_device_id
+      ? (latestCommandByDevice.get(row.assigned_device_id) || null) : null;
     const deviceOnline = isOnline(device);
     const stale = !!(a && a.status === 'in_progress' && !exam.is_paused && a.last_seen_at
       && now - new Date(a.last_seen_at.replace(' ', 'T') + 'Z').getTime() > 60000);
@@ -150,11 +158,16 @@ router.get('/exams/:examId', (req, res) => {
     };
   });
   const assignedDeviceIds = new Set(assignments.map((a) => a.assigned_device_id));
+  const busyDeviceIds = new Set(db.prepare(
+    `SELECT DISTINCT device_id FROM device_sessions WHERE status IN ('pending','active')`
+  ).all().map((r) => r.device_id));
+  const quarantinedDeviceIds = new Set(db.prepare(
+    `SELECT DISTINCT device_id FROM device_sessions WHERE exam_id = ? AND status = 'quarantined'`
+  ).all(exam.id).map((r) => r.device_id));
   const spareDevices = db.prepare(
     'SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1'
   ).all().filter((d) => d.system_number && isOnline(d) && !assignedDeviceIds.has(d.device_id)
-    && !db.prepare(`SELECT id FROM device_sessions WHERE device_id = ? AND status IN ('pending','active')`).get(d.device_id)
-    && !db.prepare(`SELECT id FROM device_sessions WHERE device_id = ? AND exam_id = ? AND status = 'quarantined'`).get(d.device_id, exam.id))
+    && !busyDeviceIds.has(d.device_id) && !quarantinedDeviceIds.has(d.device_id))
     .sort(physicalOrder)
     .map((d) => ({
       device_id: d.device_id, system_number: d.system_number, hostname: d.hostname || d.device_label,
@@ -173,7 +186,15 @@ router.get('/exams/:examId', (req, res) => {
     submitted: students.filter((s) => s.presence_status === 'submitted').length,
     flagged: students.filter((s) => s.tab_switch_count > 0).length,
     stale: students.filter((s) => s.stale).length,
-    waiting: students.filter((s) => ['waiting_lobby', 'not_started', 'assigned'].includes(s.presence_status)).length,
+    // Waiting includes lobby students whose PC is flagged/offline:
+    // presence_status flips to system_flagged, but they are still
+    // waiting to start and must not vanish from the lobby count.
+    waiting: students.filter((s) => !s.absent && s.status === 'not_started'
+      && ['waiting_lobby', 'not_started', 'assigned', 'system_flagged'].includes(s.presence_status)).length,
+    // Distinct assigned PCs online now (90s heartbeat window, same as
+    // Laboratory/readiness) — the lobby "online" count.
+    online: new Set(students.filter((s) => !s.absent && s.device_online && s.device_id)
+      .map((s) => s.device_id)).size,
     system_flagged: students.filter((s) => s.system_flagged).length,
     spare_systems: spareDevices.length,
     paused: !!exam.is_paused,

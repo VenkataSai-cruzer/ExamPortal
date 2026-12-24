@@ -25,7 +25,8 @@ function getAllClients() {
 function getUniqueClients() {
   const byStudent = new Map();
   for (const client of connectedClients.values()) {
-    const key = client.studentId ?? client.admissionNumber;
+    const rawKey = client.studentId ?? client.admissionNumber;
+    const key = rawKey === undefined || rawKey === null ? rawKey : String(rawKey);
     if (key === undefined || key === null) continue;
     const existing = byStudent.get(key);
     if (!existing || (!existing.examTitle && client.examTitle)) byStudent.set(key, client);

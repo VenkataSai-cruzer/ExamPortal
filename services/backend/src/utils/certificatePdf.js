@@ -1,6 +1,7 @@
 const fs = require('fs');
 const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
+const { formatLocalDate } = require('./dateTime');
 
 const ALLOWED_PLACEHOLDERS = new Set([
   'recipient_name', 'course_title', 'subject_name', 'exam_name', 'issue_date',
@@ -77,7 +78,8 @@ async function buildCertificatePdf({ cert, student, exam, admin, verifyUrl, temp
 
   const accent = tpl.accent_color || '#1e3a8a';
   const fullName = [student.surname, student.first_name, student.other_name].filter(Boolean).join(' ');
-  const issueDate = String(cert.issued_at).slice(0, 10);
+  // issued_at is UTC in the DB; the printed issue date is local.
+  const issueDate = formatLocalDate(cert.issued_at);
   const grade = cert.passed ? 'PASS' : 'FAIL';
   const marks = `${cert.score} / ${cert.total_questions}`;
 

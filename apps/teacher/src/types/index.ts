@@ -95,6 +95,9 @@ export interface Exam {
   is_paused?: boolean;
   paused_at?: string | null;
   pause_reason?: string | null;
+  is_practice?: boolean;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface StudentExamListItem {

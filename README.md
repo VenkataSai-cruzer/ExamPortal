@@ -25,26 +25,49 @@ A complete **offline, LAN-based Computer-Based Testing system** for schools. Bui
 ## Project structure
 
 ```
-cbt-system/
-├── backend/            Node.js + Express + SQLite API server
+ExamPortal/
+├── backend/                 Node.js + Express + SQLite API server
 │   ├── src/
-│   │   ├── db/           schema.sql, db.js (auto-creates DB on first run)
-│   │   ├── routes/       auth, students, questions, exams, exam-session, results, reports, meta, admin
-│   │   ├── middleware/   JWT auth (admin + student, single-login enforcement)
-│   │   ├── utils/        LAN IP detection, activity logging, live client tracker
-│   │   └── server.js     Express + Socket.io entry point
-│   ├── data/              cbt.db lives here (auto-created, gitignored)
-│   └── backups/           database backups (gitignored)
-├── frontend/            React + TypeScript + Tailwind CSS (Vite)
+│   │   ├── db/              schema.sql, db.js (auto-creates DB on first run)
+│   │   ├── routes/          auth, students, questions, exams, exam-session,
+│   │   │                    results, reports, meta, admin, cctv, sync
+│   │   ├── middleware/      JWT auth (admin + student, single-login enforcement)
+│   │   ├── services/        spreadsheetImport, studentImportExtract
+│   │   └── utils/           LAN IP, activity log, live tracker, cctvEvents,
+│   │                        frigatePoller, nativeDetector
+│   ├── tests/               Jest unit + integration tests (npm test)
+│   ├── data/                cbt.db lives here (auto-created, gitignored)
+│   └── backups/             database backups (gitignored)
+├── frontend/                React + TypeScript + Tailwind CSS (Vite)
 │   └── src/
-│       ├── pages/admin/    Dashboard, Students, Questions, Exams, Results, Reports, Settings
-│       ├── pages/student/  StudentDashboard, ExamTaking
-│       ├── context/        Auth (admin/student), Toast notifications
-│       └── api/            Axios client with token handling
-├── electron-student/    Windows kiosk client for students (only Electron app)
-├── website/             Proctify download/setup website (see Website below)
-├── samples/             Example CSV files for importing students & questions
-└── package.json          Convenience scripts for the whole project
+│       ├── pages/admin/     Dashboard, Students, Questions, Exams, Results,
+│       │                    Reports, Settings, CCTV, LiveMonitoring, LabReadiness
+│       ├── pages/student/   StudentDashboard, ExamTaking
+│       ├── components/      AdminLayout, shared UI
+│       ├── context/         Auth (admin/student), Toast notifications
+│       └── api/             Axios client with token handling
+├── electron-student/        Windows student kiosk (Electron, full-screen lockdown)
+├── electron-server/         Windows server installer (Electron wrapper + auto-update)
+├── kiosk-agent/             Background agent on student PCs (health, WoL, recovery)
+├── apps-script/             Google Apps Script — faculty Drive publish, lab pull,
+│                            results push (hybrid offline/cloud sync)
+├── deployment/
+│   └── cctv/                Frigate Docker config for 2-camera lab CCTV
+├── detector/                Native Python CCTV detector (YOLOX-Tiny + OpenCV),
+│                            no Docker required; models downloaded at setup time
+├── docs/                    Architecture, installation guide, project status,
+│                            CCTV setup guides, HOME-CAMERA-TEST, NATIVE-CCTV
+├── samples/                 CSV/Excel import templates (students, questions)
+├── scripts/                 Dev/ops helpers: seed-demo, seed-test-exam,
+│                            generate-lan-cert, check-student-bundle,
+│                            setup-native-detection (.sh/.ps1)
+├── tests/
+│   └── manual/              End-to-end and load test scripts (run against live server)
+├── website/                 Proctify public website — download page, setup guide,
+│                            legal pages; deploy to Cloudflare Pages (root: website/)
+├── .github/workflows/       CI: backend tests + frontend builds on every push/PR
+├── package.json             Workspace scripts (install:all, start, dev:*, kiosk:dist)
+└── README.md                This file
 ```
 
 ---

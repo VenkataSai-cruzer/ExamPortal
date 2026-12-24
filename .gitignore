@@ -90,6 +90,7 @@ frontend/tsconfig.tsbuildinfo
 # Electron build output
 
 # Local scratch and temp files
+.freebuff/
 scratchpad/
 temp/
 

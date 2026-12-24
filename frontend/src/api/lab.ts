@@ -10,7 +10,7 @@ import api from './client';
 // return. Nothing in this file invents data — unknown stays unknown.
 //
 // Assumed contract (documented for the backend work):
-//   GET  /api/lab/setup-check?examId=<id>
+//   GET  /api/admin/lab-readiness/setup-check?exam_id=<id>
 //        -> { ready?: boolean, checked_at?: string,
 //             checks|items|results: [{ id|key, label|name,
 //               status: 'pass'|'fail'|'warn'|..., detail|message,
@@ -153,14 +153,14 @@ export async function fetchSetupCheck(
   allowPostFallback: boolean,
 ): Promise<SetupCheckResult> {
   try {
-    const res = await api.get('/lab/setup-check', {
-      params: examId ? { examId } : undefined,
+    const res = await api.get('/admin/lab-readiness/setup-check', {
+      params: examId ? { exam_id: examId } : undefined,
     });
     return normaliseSetupCheck(res.data);
   } catch (err) {
     if ((isNotAvailable(err) || isMethodNotAllowed(err)) && allowPostFallback) {
       try {
-        const res = await api.post('/lab/setup-check', { exam_id: examId });
+        const res = await api.post('/admin/lab-readiness/setup-check', { exam_id: examId });
         return normaliseSetupCheck(res.data);
       } catch (postErr) {
         if (isNotAvailable(postErr) || isMethodNotAllowed(postErr)) return unavailableCheck();

@@ -15,7 +15,7 @@ import type { Exam } from '../../types';
 // setup checker and PC health / spare systems.
 //
 // Everything degrades honestly: the setup-check backend may land
-// separately, so a missing /api/lab/setup-check shows a clear
+// separately, so a missing /api/admin/lab-readiness/setup-check shows a clear
 // "not available yet" panel while the local readiness summary —
 // derived only from existing exam / kiosk / live / CCTV APIs —
 // keeps working. Unknown values are shown as "—", never as zero.
@@ -484,14 +484,14 @@ export default function LabCompanion() {
             {flow === 'draft' && (
               <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200/60 rounded-lg px-3 py-2">
                 Draft: finish seating, then Publish Seating — Start Kiosk unlocks after that.{' '}
-                <Link className="underline font-medium" to={`/admin/seating?examId=${exam.id}`}>Open Seating</Link>
+                <Link className="underline font-medium" to={`/admin/seating?exam_id=${exam.id}`}>Open Seating</Link>
                 {' · '}<Link className="underline font-medium" to="/admin/exams">Open Exams</Link>
               </p>
             )}
             {flow === 'ended' && (
               <p className="text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
                 This exam has ended.{' '}
-                <Link className="underline font-medium" to={`/admin/results?examId=${exam.id}`}>View Results</Link>
+                <Link className="underline font-medium" to={`/admin/results?exam_id=${exam.id}`}>View Results</Link>
               </p>
             )}
           </div>
@@ -582,7 +582,7 @@ export default function LabCompanion() {
                   ))}
                 </div>
                 <div className="flex flex-wrap gap-2 mt-4">
-                  <Link to={`/admin/live?examId=${exam.id}`} className="btn-secondary min-h-[48px] px-4">Live Monitor</Link>
+                  <Link to={`/admin/live?exam_id=${exam.id}`} className="btn-secondary min-h-[48px] px-4">Live Monitor</Link>
                   <Link to="/admin/cctv" className="btn-secondary min-h-[48px] px-4">
                     CCTV{typeof cctvUnack === 'number' && cctvUnack > 0 ? ` (${cctvUnack} alerts)` : ''}
                   </Link>
@@ -625,7 +625,7 @@ export default function LabCompanion() {
                 ) : setup && !setup.available ? (
                   <div className="px-4 py-4 text-sm text-gray-600 bg-gray-50" role="status">
                     <b className="text-gray-900">Setup checker not available on this server yet.</b>{' '}
-                    No server-side results yet — the <code className="font-mono text-xs">/api/lab/setup-check</code> endpoint
+                    No server-side results yet — the <code className="font-mono text-xs">/api/admin/lab-readiness/setup-check</code> endpoint
                     was not found, or it only runs on demand (press <b>Run setup check</b> to try).
                     The local
                     readiness summary below uses the existing exam, PC, live and CCTV data
@@ -748,7 +748,7 @@ export default function LabCompanion() {
                   </p>
                 )}
                 <div className="px-4 py-3 border-t border-gray-100 flex flex-wrap gap-2">
-                  <Link to={`/admin/live?examId=${exam.id}`} className="btn-secondary min-h-[48px] px-4">Live Monitor</Link>
+                  <Link to={`/admin/live?exam_id=${exam.id}`} className="btn-secondary min-h-[48px] px-4">Live Monitor</Link>
                   <Link to="/admin/kiosks" className="btn-secondary min-h-[48px] px-4">Laboratory PCs</Link>
                 </div>
               </div>

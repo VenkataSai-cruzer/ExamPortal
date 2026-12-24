@@ -655,6 +655,21 @@ function readiness(db, examId) {
   const extraNow = expectedAdmissions
     ? labStudents.filter((s) => !expectedAdmissions.includes(String(s.admission_number))) : [];
   const mode = plan?.mode || importSummary.seating_mode || 'normal';
+  // Self-heal imported exams stuck in Draft (imported before auto-seating
+  // published flow, or PCs approved after import): complete locked seating
+  // for every package student means seating is published, Start Kiosk next.
+  if (pkg?.direction === 'import' && exam.flow_state === 'draft'
+    && plan?.status === 'locked' && expected > 0 && seated >= expected
+    && unmapped === 0 && missingNow.length === 0) {
+    db.prepare(`UPDATE exams SET flow_state='seating_published',is_published=1,
+      is_released=0,published_at=COALESCE(published_at,datetime('now')) WHERE id=?`).run(exam.id);
+    exam.flow_state = 'seating_published';
+  }
+  const seatedDevices = plan ? db.prepare(`SELECT kd.system_number,kd.hostname,
+      kd.last_heartbeat>=datetime('now','-90 seconds') AS online
+    FROM seating_assignments sa JOIN kiosk_devices kd ON kd.device_id=sa.device_id
+    WHERE sa.plan_id=? ORDER BY sa.seat_position`).all(plan.id) : [];
+  const offlineSeated = seatedDevices.filter((d) => !d.online);
   const canonicalConflicts = registry.findConflicts(db);
   const registrySnapshot = registry.registrySnapshot(db);
   const registryCounts = {
@@ -701,8 +716,11 @@ function readiness(db, examId) {
       detail: `${seatingModeLabel(mode)} · ${seated}/${expected} seated in this lab · ${unmapped} unmapped · ${spare} spare system(s)`,
     },
     {
-      key: 'pcs', label: 'Lab PCs online', ok: seated > 0 && online >= seated,
-      detail: `${online} online · ${approved} approved · ${onlineSpare} online spare`,
+      key: 'pcs', label: 'Lab PCs online',
+      ok: seated > 0 && offlineSeated.length === 0,
+      detail: offlineSeated.length
+        ? `Blocker: assigned system(s) offline: ${offlineSeated.map((d) => d.system_number || d.hostname).join(', ')} — start the kiosk agent on those PCs, then Refresh readiness`
+        : `${online} online · ${approved} approved · ${onlineSpare} online spare`,
     },
     {
       key: 'cameras', label: 'Cameras configured', ok: cameras > 0,

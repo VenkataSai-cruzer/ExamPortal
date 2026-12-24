@@ -184,3 +184,18 @@ test('exact assignments remain an explicit single-lab option', () => {
   assert.equal(pkg.seating.assignments.length, 3);
   assert.equal(pkg.seating.assignments[0].system_number, 'PC-001');
 });
+
+test('imported exam stuck in draft self-heals to seating_published; offline PC is clear blocker', () => {
+  const prep = seedPreparation('normal');
+  const pkg = svc.buildExamPackage(prep.db, prep.examId);
+  const lab = seedLab({ devices: [['d1','PC-001',1,1],['d2','PC-002',1,2],['d3','PC-003',1,3]] });
+  const r = svc.importExamPackage(lab, pkg);
+  lab.prepare("UPDATE exams SET flow_state='draft',is_published=0 WHERE id=?").run(r.exam_id);
+  const healed = svc.readiness(lab, r.exam_id);
+  assert.equal(healed.exam.flow_state, 'seating_published');
+  assert.equal(healed.ready, true);
+  lab.prepare("UPDATE kiosk_devices SET last_heartbeat=datetime('now','-10 minutes') WHERE device_id='d2'").run();
+  const offline = svc.readiness(lab, r.exam_id);
+  assert.equal(offline.ready, false);
+  assert.match(offline.blockers.find((b) => b.key === 'pcs').detail, /PC-002.*kiosk agent/);
+});

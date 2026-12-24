@@ -9,7 +9,7 @@ const TROUBLE: Array<[string, string]> = [
   ['A student PC does not appear in readiness',
     'Check the PC is powered on, connected to the lab network and running the Student Kiosk, and that faculty approved it under Kiosks. Re-run the readiness check — it lists exactly which assigned PCs are missing so you can swap in a spare.'],
   ['Seating looks wrong',
-    'Verify the class list and lab layout first — seating is generated from both. Normal seating follows roll order across physical PCs; Toast is intentionally shuffled and the faculty PDF is the source of truth. Re-publish seating after any correction, before starting kiosks.'],
+    'Verify the class list and lab layout first — seating is generated from both. Normal seating follows roll order across physical PCs; Toast is intentionally shuffled and the faculty PDF is the source of truth. Correct it before Start Kiosk; seating is prepared automatically.'],
   ['Internet dropped during or after the exam',
     'During: nothing to do — the exam is fully offline. After: results remain on the teacher PC and sync back when connectivity returns. Export results PDF/Excel locally if you need them immediately.'],
   ['A PC crashed mid-exam',
@@ -31,7 +31,7 @@ export default function Support() {
           lab size and the exact message on screen.
         </p>
         <div className="hero-actions">
-          <Link className="btn" to="/guide">Hybrid guide</Link>
+          <Link className="btn" to="/guide">How it works</Link>
           <Link className="btn secondary" to="/setup">Lab setup guide</Link>
           <Link className="btn secondary" to="/contact">Contact us</Link>
         </div>

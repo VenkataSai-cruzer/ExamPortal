@@ -22,9 +22,9 @@ export default function Settings() {
         {([
           ['profile', 'Profile & Security'],
           ['faculty', 'Faculty & Subjects'],
-          ['academic', 'Sections & Subjects'],
+          ['academic', 'Classes & Subjects'],
           ['backup', 'Backup & Restore'],
-          ['activity', 'Activity Log'],
+          ['activity', 'Advanced: Activity'],
         ] as [Tab, string][]).map(([key, label]) => (
           <button
             key={key}
@@ -811,10 +811,10 @@ function ActivityTab() {
     <div className="card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200">
         <div>
-          <h2 className="font-semibold text-slate-900">Tamper-Evident Audit Log</h2>
+          <h2 className="font-semibold text-slate-900">Activity log</h2>
           {verifyResult && <p className="text-xs text-slate-500 mt-1">{verifyResult}</p>}
         </div>
-        <button className="btn-secondary text-xs" onClick={verifyChain} disabled={verifying}>{verifying ? 'Verifying…' : 'Verify Audit Chain'}</button>
+        <button className="btn-secondary text-xs" onClick={verifyChain} disabled={verifying}>{verifying ? 'Checking…' : 'Check log integrity'}</button>
       </div>
       <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-b border-slate-100">
         <input className="input max-w-xs" placeholder="Search actor, action or details…" aria-label="Search activity log" value={logSearch} onChange={(e) => setLogSearch(e.target.value)} />

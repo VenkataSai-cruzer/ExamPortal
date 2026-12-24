@@ -94,7 +94,7 @@ test('Toast seating + faculty PDF', async () => {
   assert.strictEqual(Buffer.from(pdf.data).subarray(0, 4).toString(), '%PDF');
 });
 
-test('lifecycle: publish seating -> start kiosk lobby -> start exam -> end', async () => {
+test('lifecycle: draft -> start kiosk (seating automatic) -> start exam -> end', async () => {
   const early = await axios.post(`${BASE}/api/exams/${examId}/start-exam`, {}, { headers: admin, validateStatus: () => true });
   assert.strictEqual(early.status, 409, 'cannot start exam before kiosk lobby');
   const pub = await axios.post(`${BASE}/api/exams/${examId}/publish-seating`, {}, { headers: admin });
@@ -102,8 +102,7 @@ test('lifecycle: publish seating -> start kiosk lobby -> start exam -> end', asy
   // Back action: Unpublish Seating -> Draft -> Publish again.
   const unpub = await axios.post(`${BASE}/api/exams/${examId}/unpublish-seating`, {}, { headers: admin });
   assert.strictEqual(unpub.data.flow_state, 'draft');
-  const repub = await axios.post(`${BASE}/api/exams/${examId}/publish-seating`, {}, { headers: admin });
-  assert.strictEqual(repub.data.flow_state, 'seating_published');
+  // Simple flow: no separate Publish Seating step from Draft.
   const lobby = await axios.post(`${BASE}/api/exams/${examId}/start-kiosk`, {}, { headers: admin });
   assert.strictEqual(lobby.data.flow_state, 'kiosk_lobby');
   assert.strictEqual(lobby.data.kioskLaunch.launched, 3, 'kiosk opened on all systems');
@@ -115,7 +114,6 @@ test('lifecycle: publish seating -> start kiosk lobby -> start exam -> end', asy
   assert.strictEqual(stop.data.stopped, 3, 'stop sent to all systems');
   const badUnpub = await axios.post(`${BASE}/api/exams/${examId}/unpublish-seating`, {}, { headers: admin });
   assert.strictEqual(badUnpub.data.flow_state, 'draft', 'unpublish allowed after stop');
-  await axios.post(`${BASE}/api/exams/${examId}/publish-seating`, {}, { headers: admin });
   const lobby2 = await axios.post(`${BASE}/api/exams/${examId}/start-kiosk`, {}, { headers: admin });
   assert.strictEqual(lobby2.data.flow_state, 'kiosk_lobby', 'kiosk restarts after stop');
   // Lobby fallback: stuck system -> spare, student sees lobby on new PC.

@@ -218,9 +218,9 @@ export default function Questions() {
           {selected.size > 0 && (
             <button className="btn-danger" onClick={() => setBulkDeleteOpen(true)}>Delete {selected.size}</button>
           )}
-          <button className="btn-secondary" aria-expanded={importOpen} onClick={() => setImportOpen((open) => !open)}>{importOpen ? 'Close import' : 'Import'}</button>
+          <button className="btn-primary" aria-expanded={importOpen} onClick={() => setImportOpen((open) => !open)}>{importOpen ? 'Close import' : 'Import questions'}</button>
           <button className="btn-secondary" onClick={openGenerate}>Generate</button>
-          <button className="btn-primary" onClick={openAdd}>Add question</button>
+          <button className="btn-secondary" onClick={openAdd}>Add one</button>
         </div>
       </div>
 

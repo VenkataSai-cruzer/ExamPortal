@@ -145,10 +145,10 @@ export default function Students() {
           </p>
         </div>
         <div className="flex gap-2">
-          <button className="btn-secondary" aria-expanded={importOpen} onClick={() => setImportOpen((open) => !open)}>
-            {importOpen ? 'Close import' : 'Import'}
+          <button className="btn-primary" aria-expanded={importOpen} onClick={() => setImportOpen((open) => !open)}>
+            {importOpen ? 'Close import' : 'Import students'}
           </button>
-          <button className="btn-primary" onClick={openAdd}>Add student</button>
+          <button className="btn-secondary" onClick={openAdd}>Add one</button>
         </div>
       </div>
 

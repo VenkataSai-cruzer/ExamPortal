@@ -69,7 +69,7 @@ type Tab = 'companion' | 'setup' | 'pcs';
 
 const FLOW_LABEL: Record<string, string> = {
   draft: 'Draft',
-  seating_published: 'Seating Published',
+  seating_published: 'Ready — kiosks closed',
   kiosk_lobby: 'Kiosk Lobby — Waiting',
   live: 'Live',
   ended: 'Ended',
@@ -271,7 +271,7 @@ export default function LabCompanion() {
       label: 'Exam stage',
       status: flow === 'draft' ? 'warn' : flow === 'ended' ? 'unknown' : 'pass',
       detail: flow === 'draft'
-        ? 'Draft — publish seating before Start Kiosk.'
+        ? 'Draft — Start Kiosk prepares seating automatically.'
         : `${FLOW_LABEL[flow] || flow}${exam.is_paused ? ' (paused)' : ''}`,
     });
     items.push({
@@ -348,8 +348,8 @@ export default function LabCompanion() {
   const controls = exam ? [
     {
       label: 'Start Kiosk', endpoint: 'start-kiosk',
-      enabled: flow === 'seating_published',
-      reason: flow === 'kiosk_lobby' ? 'Kiosk lobby already open — Start Exam when students are seated' : flow === 'draft' ? 'Publish seating first' : 'Needs Seating Published',
+      enabled: flow === 'draft' || flow === 'seating_published',
+      reason: flow === 'kiosk_lobby' ? 'Kiosk lobby already open — Start Exam when students are seated' : 'Exam is not ready to open kiosks',
       tooltip: 'Open the lobby on all assigned PCs. Students verify identity and wait — the exam and timer do not start yet.',
       message: 'Start Kiosk on all assigned systems? Students see their assigned identity lobby and wait.',
       cls: 'btn-primary',
@@ -447,7 +447,7 @@ export default function LabCompanion() {
       ) : exams.length === 0 && !loadError ? (
         <EmptyState
           title="No exams yet"
-          description="Create an exam and publish seating; it will appear here for lab control."
+          description="Create an exam; it will appear here for lab control."
           actionLabel="Open Exams" actionTo="/admin/exams"
         />
       ) : exam && (
@@ -487,7 +487,7 @@ export default function LabCompanion() {
             </div>
             {flow === 'draft' && (
               <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200/60 rounded-lg px-3 py-2">
-                Draft: finish seating, then Publish Seating — Start Kiosk unlocks after that.{' '}
+                Draft: Start Kiosk prepares seating automatically (Toast: lock that plan in Seating first).{' '}
                 <Link className="underline font-medium" to={`/admin/seating?exam_id=${exam.id}`}>Open Seating</Link>
                 {' · '}<Link className="underline font-medium" to="/admin/exams">Open Exams</Link>
               </p>

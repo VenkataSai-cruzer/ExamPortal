@@ -35,7 +35,7 @@ export default function Landing() {
       <section className="hero-band">
         <div className="container wide hero-grid">
           <div>
-            <p className="eyebrow eyebrow-light">For college labs · Hybrid by design</p>
+            <p className="eyebrow eyebrow-light">For college labs · Simple by design</p>
             <h1>Prepare exams anywhere.<br />Run them offline in your lab.</h1>
             <p className="lead lead-light">
               Proctify is the examination system built for how colleges actually

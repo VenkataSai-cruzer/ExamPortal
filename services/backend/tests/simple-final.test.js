@@ -93,3 +93,23 @@ test('website setup/guide are three simple steps, no manual faculty process', ()
   const flow = read('docs/SIMPLE-FLOW.md');
   assert.match(flow, /Faculty never edit env/);
 });
+
+test('simple-all: draft Start Kiosk auto-prepares seating; plain language everywhere', () => {
+  const exams = read('services/backend/src/routes/exams.js');
+  assert.match(exams, /function publishSeating\(exam, adminId, ip\)/);
+  assert.match(exams, /Draft -> Start Kiosk\. Seating/);
+  assert.match(exams, /const prepared = publishSeating\(exam, req\.admin\.id, req\.ip\)/);
+  const ui = read('apps/teacher/src/pages/admin/Exams.tsx');
+  assert.match(ui, /draft: \{ label: 'Start Kiosk', endpoint: 'start-kiosk'/);
+  assert.doesNotMatch(ui, /Publish Seating/);
+  const dash = read('apps/teacher/src/pages/admin/Dashboard.tsx');
+  assert.match(dash, /4\. End Exam/);
+  assert.doesNotMatch(dash, /Publish Seating|6\. End/);
+  const portal = read('apps/faculty-portal/src/App.tsx');
+  assert.doesNotMatch(portal, /Supabase connected|Refresh from Supabase|checksum and HMAC/);
+  assert.match(portal, /Advanced — import results file/);
+  assert.match(read('apps/website/src/components/Downloads.tsx'), /Advanced — verify download/);
+  assert.match(read('apps/teacher/src/pages/admin/SystemUpdates.tsx'), /Updates install automatically when idle/);
+  assert.match(read('apps/teacher/src/pages/admin/Students.tsx'), /Import students/);
+  assert.match(read('docs/SIMPLE-FLOW.md'), /Every feature, one simple flow/);
+});

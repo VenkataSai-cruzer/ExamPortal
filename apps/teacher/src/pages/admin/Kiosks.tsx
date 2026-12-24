@@ -261,16 +261,16 @@ export default function Kiosks() {
           <p className="page-subtitle">One-time setup: install Student Kiosk on every lab PC, approve each PC here, set its permanent system number (PC-001) and physical row/seat. Normal seating follows this layout. <a className="text-indigo-600 hover:underline" href="/admin/seating">Seating</a> · <a className="text-indigo-600 hover:underline" href="/admin/cctv">CCTV</a> · <a className="text-indigo-600 hover:underline" href="/admin/lab-companion">Lab Companion</a></p>
         </div>
         <div className="flex gap-2">
-          {tab === 'releases' && <button className="btn-primary" onClick={() => setReleaseModal(true)}>Upload Release</button>}
-          {tab === 'deployments' && <button className="btn-primary" onClick={() => setDeployModal(true)}>Record Deployment</button>}
+          {tab === 'releases' && <button className="btn-primary" onClick={() => setReleaseModal(true)}>Upload kiosk update</button>}
+          {tab === 'deployments' && <button className="btn-primary" onClick={() => setDeployModal(true)}>Record update</button>}
         </div>
       </div>
 
       <div className="page-tabs flex gap-2 py-2 -my-2 overflow-x-auto" role="tablist" aria-label="Laboratory sections">
         {([
           ['devices', `Lab PCs (${devices.length})`],
-          ['releases', `Releases (${releases.length})`],
-          ['deployments', `Deployments (${deployments.length})`],
+          ['releases', `Advanced: kiosk updates (${releases.length})`],
+          ['deployments', `Advanced: update history (${deployments.length})`],
         ] as const).map(([t, label]) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ease-out ${tab === t ? 'bg-indigo-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
             {label}
@@ -392,19 +392,19 @@ export default function Kiosks() {
                   <tr>
                     <th>Version</th>
                     <th>Filename</th>
-                    <th>Checksum</th>
+
                     <th>Approved</th>
                     <th>Uploaded</th>
                     <th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {releases.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-gray-400">No kiosk releases uploaded yet. Use Upload Release to add an installer.</td></tr>}
+                  {releases.length === 0 && <tr><td colSpan={5} className="py-10 text-center text-gray-400">No kiosk updates uploaded yet.</td></tr>}
                   {releases.map((r) => (
                     <tr key={r.id}>
                       <td className="font-medium">{r.version}</td>
                       <td className="text-xs">{r.filename}</td>
-                      <td className="font-mono text-xs">{r.checksum.slice(0,12)}…</td>
+
                       <td>
                         <span className={r.is_approved ? 'badge-success' : 'badge-neutral'}>{r.is_approved ? 'Approved' : 'Not approved'}</span>
                       </td>

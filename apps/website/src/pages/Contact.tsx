@@ -59,7 +59,7 @@ export default function Contact() {
         <div className="card">
           <h2>Before you write</h2>
           <ul className="check-list dark">
-            <li><Link to="/guide">Hybrid guide</Link> — how preparation, packages,
+            <li><Link to="/guide">How it works</Link> — how preparation, packages,
               seating, readiness and offline exams fit together.</li>
             <li><Link to="/setup">Lab setup guide</Link> — installers, layout and
               the exam-day routine.</li>

@@ -201,17 +201,14 @@ export default function Dashboard() {
             const flow = nextExam ? (nextExam.flow_state || 'draft') : null;
             const activeStep = !examsLoaded ? -1
               : !nextExam ? 0
-              : flow === 'draft' ? (nextExam.seating_locked ? 2 : 1)
-              : flow === 'seating_published' ? 3
-              : flow === 'kiosk_lobby' ? 4
-              : 5; // live -> End Exam, ended -> Results
+              : flow === 'draft' || flow === 'seating_published' ? 1
+              : flow === 'kiosk_lobby' ? 2
+              : 3; // live -> End Exam, ended -> Results
             const steps = [
-              { label: '1. Create exam (draft)', detail: 'Details → Questions → Save draft. No date/time needed.', to: nextExam ? '/admin/exams' : '/admin/exams?new=1' },
-              { label: '2. Seating — Normal or Toast', detail: 'Normal: roll-number order to systems in physical order. Toast: random systems — download the faculty PDF to announce each student’s system.', to: nextExam ? `/admin/seating?examId=${nextExam.id}` : '/admin/seating' },
-              { label: '3. Publish Seating', detail: 'Locks seating. Kiosks do not open yet.', to: '/admin/exams' },
-              { label: '4. Start Kiosk', detail: 'All PCs open lobby with assigned student identity. Exam does not start yet.', to: '/admin/exams' },
-              { label: '5. Start Exam', detail: 'Students begin. Watch Live Monitor.', to: flow === 'live' ? `/admin/live?examId=${nextExam.id}` : '/admin/exams' },
-              { label: '6. End Exam → Results', detail: 'PDF/Excel marks + certificates auto-generated.', to: flow === 'ended' && nextExam ? `/admin/results?examId=${nextExam.id}` : '/admin/exams' },
+              { label: '1. Create exam', detail: 'Class, subject, questions. No date/time needed. Seating: Normal automatic, Toast optional in Seating.', to: nextExam ? '/admin/exams' : '/admin/exams?new=1' },
+              { label: '2. Start Kiosk', detail: 'Seating automatic; all PCs open lobby, students verify identity and wait.', to: '/admin/exams' },
+              { label: '3. Start Exam', detail: 'Students begin. Watch Live Monitor.', to: flow === 'live' ? `/admin/live?examId=${nextExam.id}` : '/admin/exams' },
+              { label: '4. End Exam → Results', detail: 'PDF/Excel marks + certificates auto-generated. Send results to faculty.', to: flow === 'ended' && nextExam ? `/admin/results?examId=${nextExam.id}` : '/admin/exams' },
             ];
             return steps.map((step, i) => {
               const active = i === activeStep;

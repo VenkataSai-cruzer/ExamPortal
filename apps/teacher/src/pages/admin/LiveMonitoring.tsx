@@ -466,10 +466,10 @@ export default function LiveMonitoring() {
       )}
       {examsLoading && <SkeletonRows rows={4} />}
       {!examsLoading && !error && exams.length === 0 && (
-        <EmptyState title="No exams to monitor" description="Publish seating and start the kiosk lobby from the Exams page; the exam will appear here." actionLabel="Open Exams" actionTo="/admin/exams" />
+        <EmptyState title="No exams to monitor" description="Start Kiosk and start the kiosk lobby from the Exams page; the exam will appear here." actionLabel="Open Exams" actionTo="/admin/exams" />
       )}
       {!examsLoading && exams.length > 0 && examId === null && (
-        <EmptyState title="No live or lobby exam right now" description="Only draft exams exist, so nothing was auto-selected. Publish seating and start the kiosk lobby from the Exams page, or pick an exam above to inspect it." actionLabel="Open Exams" actionTo="/admin/exams" />
+        <EmptyState title="No live or lobby exam right now" description="Only draft exams exist, so nothing was auto-selected. Start Kiosk and start the kiosk lobby from the Exams page, or pick an exam above to inspect it." actionLabel="Open Exams" actionTo="/admin/exams" />
       )}
       {!examsLoading && examId !== null && !snapshot && !error && <SkeletonRows rows={4} />}
       {snapshot && !['live', 'kiosk_lobby'].includes(snapshot.exam.flow_state || '') && (
@@ -657,7 +657,7 @@ export default function LiveMonitoring() {
             );
           })}
           {snapshot && snapshot.students.length === 0 && (
-            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No seated students for this exam yet. Generate/lock seating, then Publish Seating. <Link className="text-indigo-600 hover:underline" to={`/admin/seating?examId=${snapshot.exam.id}`}>Open Seating</Link></div>
+            <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">No seated students for this exam yet. Start Kiosk prepares seating automatically. <Link className="text-indigo-600 hover:underline" to={`/admin/seating?examId=${snapshot.exam.id}`}>Open Seating</Link></div>
           )}
           {snapshot && snapshot.students.length > 0 && visibleStudents.length === 0 && (
             <div className="card p-6 text-gray-400 text-sm sm:col-span-2 xl:col-span-3">

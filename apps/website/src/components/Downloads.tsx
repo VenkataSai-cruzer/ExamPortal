@@ -133,7 +133,7 @@ export default function Downloads() {
             ))}
           </ul>
         )}
-      {release.assets.find((a)=>/sha256/i.test(a.name)) && <p className="muted"><a href={release.assets.find((a)=>/sha256/i.test(a.name))!.browser_download_url}>SHA256 checksums</a> — verify before installing. Unsigned Windows installers may show SmartScreen: More info → Run anyway.</p>}
+      {release.assets.find((a)=>/sha256/i.test(a.name)) && <details><summary className="muted">Advanced — verify download</summary><p className="muted"><a href={release.assets.find((a)=>/sha256/i.test(a.name))!.browser_download_url}>SHA256 checksums</a>. Windows may show a warning for a new installer: More info → Run anyway.</p></details>}
     </div>
   );
 }

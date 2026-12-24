@@ -18,11 +18,32 @@ files, copy keys, run scripts, or install Docker/Python by hand.
    **Receive Exam**. Optional CCTV: save camera → Start detection
    (first start sets up automatically).
 2. **Receive Exam** → Receive exam & do seating → check preview.
-3. **Start Kiosk** → students verify identity in lobby.
+   (Local exam instead: Exams → Create exam.)
+3. **Start Kiosk** → seating prepared automatically in the same
+   click (Normal roll order, or locked Toast plan; no separate
+   Publish Seating step) → students verify identity in lobby.
 4. **Start Exam** → offline, locked, autosave. Live Monitor for
    pause / warn / +time / reassign to spare / CCTV alerts.
 5. **End Exam** → Results PDF/Excel, Certificates →
    **Send results to faculty**.
+
+## Every feature, one simple flow
+| Feature | Simple flow | Advanced (kept) |
+|---|---|---|
+| Website | Download → Setup 3 steps → Faculty Login | Legal, verify-download checksums |
+| Faculty prepare | Classes/Subjects → Import students/questions (preview → save) or Add one | Generate questions, templates |
+| Faculty exam | Create → Publish to lab (one click) | Exam file for no-internet lab |
+| Lab pairing | 6-digit code once | Re-pair, revoke |
+| Lab receive | Receive → preview → Start Kiosk → Start Exam → End → Send results | Exam-file import, all checks |
+| Seating | Automatic Normal on Start Kiosk | Toast plan + faculty PDF, regenerate, spares |
+| Kiosk/student | Assigned PC → verify identity → write → submit | — |
+| Live | Monitor; Pause/Resume, Warn, +Time, Force submit, reassign spare | Projector, Lab Companion, CCTV alerts |
+| CCTV | Save camera → Start detection (setup automatic) → Stop | Frigate/Docker, mock alerts, zones |
+| Results | PDF / Excel, Certificates, Send to faculty | Question analysis, regrade/fix key, reports, retention |
+| Import | File → editable preview → Save | Add/update modes, templates |
+| Laboratory | Approve PC → assign PC-001 row/seat (once) | Kiosk updates/history, Wake-on-LAN, health |
+| Install/update | Install once; updates automatic when idle | Check now, update history |
+| Settings | Profile, Faculty, Classes & Subjects, Backup | 2FA, restore, activity log integrity |
 
 ## Student (lab kiosk only)
 Sit at assigned PC → verify identity → write → submit.

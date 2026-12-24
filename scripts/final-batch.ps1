@@ -9,7 +9,7 @@
 
   It does, in order, stopping at the first real failure:
     1. git checkout main + git pull --ff-only   (refuses a dirty tree)
-    2. supabase db push                          (Faculty Portal migrations)
+    2. supabase db push --remote                          (Faculty Portal migrations)
     3. npm ci + build Teacher (admin + student bundles), backend, agent
     4. CCTV native detection setup (no Docker)
     5. Starts backend + kiosk agent (windowed) in their own windows,
@@ -63,16 +63,16 @@ Invoke-Checked 'git' @('pull', '--ff-only') 'git pull --ff-only'
 Write-Host "Now at: $(& git log -1 --oneline)"
 
 # --- 2. Supabase migrations -------------------------------------------
-Step '2/7 Supabase migrations (supabase db push)'
+Step '2/7 Supabase migrations (supabase db push --remote)'
 if ($SkipSupabase) {
   Write-Host 'Skipped (-SkipSupabase).'
 } else {
   $supabase = Get-Command 'supabase' -ErrorAction SilentlyContinue
   if ($supabase) {
-    Invoke-Checked 'supabase' @('db', 'push') 'supabase db push'
+    Invoke-Checked 'supabase' @('db', 'push') 'supabase db push --remote'
   } elseif (Get-Command 'npx' -ErrorAction SilentlyContinue) {
     Write-Host 'Supabase CLI not installed; using npx supabase (one-time download).'
-    Invoke-Checked 'npx' @('-y', 'supabase', 'db', 'push') 'npx supabase db push'
+    Invoke-Checked 'npx' @('-y', 'supabase', 'db', 'push') 'npx supabase db push --remote --remote'
   } else {
     throw 'Neither supabase nor npx found. Install Node 22 (includes npx), reopen PowerShell, re-run.'
   }

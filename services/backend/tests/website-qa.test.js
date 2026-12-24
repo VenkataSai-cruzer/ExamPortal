@@ -20,6 +20,11 @@ test('website QA: downloads wording, canonical paths, cookie choices', () => {
   assert.match(headers, /object-src 'none'/);
   assert.match(read('apps/website/public/theme-init.js'), /prefers-color-scheme/);
   assert.match(read('apps/website/src/index.css'), /data-theme="dark"/);
+  const css = read('apps/website/src/index.css');
+  assert.doesNotMatch(css, /gradient|backdrop-filter|win-dot/);
+  assert.match(css, /--blue: #1d4e89/);
+  assert.match(css, /--bg: #17181a/);
+  assert.doesNotMatch(read('apps/website/src/pages/Landing.tsx'), /win-dot|hero-badge.*dot/);
   assert.doesNotMatch(read('apps/website/src/pages/Landing.tsx'), /seamless|cutting-edge|revolutionary|leverage|empower|delve|game-changing/i);
   assert.match(read('apps/website/src/App.tsx'), /CanonicalPath/);
   assert.match(read('apps/website/src/App.tsx'), /toLowerCase\(\)\.replace/);

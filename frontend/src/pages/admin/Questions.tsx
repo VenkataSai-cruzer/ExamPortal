@@ -3,6 +3,7 @@ import api, { apiErrorMessage } from '../../api/client';
 import { Question, ClassItem, Subject } from '../../types';
 import Modal from '../../components/Modal';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import ImportPreview from '../../components/ImportPreview';
 import { useToast } from '../../context/ToastContext';
 
 const emptyForm = {
@@ -27,7 +28,6 @@ export default function Questions() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [importFileName, setImportFileName] = useState('');
   const [pdfFileName, setPdfFileName] = useState('');
   const [busyAction, setBusyAction] = useState(false);
 
@@ -43,9 +43,6 @@ export default function Questions() {
   const [formError, setFormError] = useState('');
 
   const [importOpen, setImportOpen] = useState(false);
-  const [importResult, setImportResult] = useState<{ created: number; errors: string[] } | null>(null);
-  const [importing, setImporting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [genOpen, setGenOpen] = useState(false);
   const [genMode, setGenMode] = useState<'cloze' | 'openai'>('cloze');
@@ -68,12 +65,16 @@ export default function Questions() {
   const [deleteTarget, setDeleteTarget] = useState<Question | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
 
-  const loadQuestions = () => {
+  const loadQuestions = (override?: { search: string; subjectFilter: string; classFilter: string; page: number }) => {
     setLoading(true);
-    const params: any = { page, pageSize: 50 };
-    if (search) params.search = search;
-    if (subjectFilter) params.subjectId = subjectFilter;
-    if (classFilter) params.classId = classFilter;
+    const effectivePage = override ? override.page : page;
+    const params: any = { page: effectivePage, pageSize: 50 };
+    const effectiveSearch = override ? override.search : search;
+    const effectiveSubject = override ? override.subjectFilter : subjectFilter;
+    const effectiveClass = override ? override.classFilter : classFilter;
+    if (effectiveSearch) params.search = effectiveSearch;
+    if (effectiveSubject) params.subjectId = effectiveSubject;
+    if (effectiveClass) params.classId = effectiveClass;
     api.get('/questions', { params })
       .then((res) => {
         setQuestions(res.data.questions);
@@ -81,17 +82,19 @@ export default function Questions() {
         setLoadError('');
         // Deleting the last row of a page must not strand the teacher on an empty page.
         const maxPage = Math.max(1, Math.ceil((res.data.total || 0) / 50));
-        if (page > maxPage) setPage(maxPage);
+        if (effectivePage > maxPage) setPage(maxPage);
         setSelected((prev) => new Set(Array.from(prev).filter((id) => res.data.questions.some((q: Question) => q.id === id))));
       })
       .catch((err) => setLoadError(apiErrorMessage(err)))
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => {
+  const loadMeta = () => {
     api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects)).catch((err) => showToast(apiErrorMessage(err), 'error'));
     api.get('/meta/classes').then((res) => setClasses(res.data.classes)).catch((err) => showToast(apiErrorMessage(err), 'error'));
-  }, []);
+  };
+
+  useEffect(loadMeta, []);
 
   useEffect(() => {
     const t = setTimeout(loadQuestions, 250);
@@ -188,15 +191,13 @@ export default function Questions() {
   const updateGenQ = (idx: number, field: string, value: string) => setGenQuestions((p) => p.map((q, i) => i === idx ? { ...q, [field]: value } : q));
   const removeGenQ = (idx: number) => setGenQuestions((p) => p.filter((_, i) => i !== idx));
 
-  const handleImport = async () => {
-    const file = fileInputRef.current?.files?.[0]; if (!file) { showToast('Choose a CSV or Excel file first.', 'error'); return; }
-    setImporting(true); setImportResult(null);
-    try {
-      const fd = new FormData(); fd.append('file', file);
-      const res = await api.post('/questions/import', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      setImportResult(res.data); loadQuestions();
-    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
-    finally { setImporting(false); }
+  // After an import save: refresh the list (and subjects/classes, since a
+  // typed-new subject or class may have been created) with filters cleared
+  // so the new questions show.
+  const handleImportSaved = () => {
+    setSearch(''); setSubjectFilter(''); setClassFilter(''); setPage(1); setSelected(new Set());
+    loadQuestions({ search: '', subjectFilter: '', classFilter: '', page: 1 });
+    loadMeta();
   };
 
   const toggleSelect = (id: number) => setSelected((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -215,10 +216,20 @@ export default function Questions() {
           {selected.size > 0 && (
             <button className="btn-danger" onClick={() => setBulkDeleteOpen(true)}>Delete {selected.size}</button>
           )}
-          <button className="btn-secondary" onClick={() => { setImportOpen(true); setImportResult(null); setImportFileName(''); }}>Import</button>
+          <button className="btn-secondary" aria-expanded={importOpen} onClick={() => setImportOpen((open) => !open)}>{importOpen ? 'Close import' : 'Import'}</button>
           <button className="btn-secondary" onClick={openGenerate}>Generate</button>
           <button className="btn-primary" onClick={openAdd}>Add question</button>
         </div>
+      </div>
+
+      {/* Kept mounted while closed so an in-progress preview is not lost. */}
+      <div className={importOpen ? undefined : 'hidden'}>
+        <ImportPreview
+          kind="questions"
+          classNames={classes.map((c) => c.name)}
+          subjectNames={subjects.map((s) => s.name)}
+          onSaved={handleImportSaved}
+        />
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -238,7 +249,7 @@ export default function Questions() {
       {loadError && (
         <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
           <span>Could not load questions: {loadError}</span>
-          <button className="btn-secondary btn-sm" onClick={loadQuestions}>Try again</button>
+          <button className="btn-secondary btn-sm" onClick={() => loadQuestions()}>Try again</button>
         </div>
       )}
 
@@ -262,7 +273,7 @@ export default function Questions() {
             {loading ? (
               <tr><td colSpan={6} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
             ) : questions.length === 0 ? (
-              <tr><td colSpan={6} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Questions could not be loaded.' : (search || subjectFilter || classFilter) ? 'No questions match your filters. Clear filters to see all questions.' : 'No questions yet. Add a question or import a CSV/Excel file.'}</td></tr>
+              <tr><td colSpan={6} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Questions could not be loaded.' : (search || subjectFilter || classFilter) ? 'No questions match your filters. Clear filters to see all questions.' : 'No questions yet. Add a question or import a PDF/Excel/CSV file.'}</td></tr>
             ) : questions.map((q) => (
               <tr key={q.id} className={selected.has(q.id) ? 'bg-indigo-50/40' : undefined}>
                 <td><input type="checkbox" checked={selected.has(q.id)} onChange={() => toggleSelect(q.id)} aria-label={`Select question ${q.id}`} className="rounded border-gray-300" /></td>
@@ -380,32 +391,6 @@ export default function Questions() {
             <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
           </div>
         </form>
-      </Modal>
-
-      {/* Import modal */}
-      <Modal open={importOpen} onClose={() => setImportOpen(false)} title="Import questions">
-        <div className="space-y-4">
-          <p className="text-sm text-gray-500">
-            Upload an Excel (.xlsx) or CSV file with columns: <code className="bg-gray-100 px-1 rounded text-xs">subject</code>, <code className="bg-gray-100 px-1 rounded text-xs">question_text</code>, <code className="bg-gray-100 px-1 rounded text-xs">option_a – option_d</code>, <code className="bg-gray-100 px-1 rounded text-xs">correct_answer</code> (A–D), <code className="bg-gray-100 px-1 rounded text-xs">class</code> (optional).
-          </p>
-          <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" className="input text-sm" onChange={(e) => setImportFileName(e.target.files?.[0]?.name || '')} />
-          {importResult && (
-            <div className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-              Imported {importResult.created} question(s).
-              {importResult.errors.length > 0 && (
-                <div className="text-amber-700 mt-1">
-                  {importResult.errors.length} row(s) skipped:
-                  <ul className="list-disc pl-5 mt-1">{importResult.errors.slice(0, 5).map((e, i) => <li key={i}>{e}</li>)}</ul>
-                  {importResult.errors.length > 5 && <div>…and {importResult.errors.length - 5} more.</div>}
-                </div>
-              )}
-            </div>
-          )}
-          <div className="flex justify-end gap-2">
-            <button className="btn-ghost" onClick={() => setImportOpen(false)}>Close</button>
-            <button className="btn-primary" onClick={handleImport} disabled={importing || !importFileName} title={!importFileName ? 'Choose a file first' : undefined}>{importing ? 'Importing…' : 'Import'}</button>
-          </div>
-        </div>
       </Modal>
 
       {/* Generate modal */}

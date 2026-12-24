@@ -39,7 +39,7 @@ api.interceptors.response.use(
             location.href = '/student-app/#/student/login';
           }
         }
-      } else if (url.includes('/admin') || url.includes('/students') || url.includes('/questions') || url.includes('/exams') || url.includes('/results') || url.includes('/reports') || url.includes('/meta')) {
+      } else if (url.includes('/admin') || url.includes('/students') || url.includes('/questions') || url.includes('/exams') || url.includes('/results') || url.includes('/reports') || url.includes('/meta') || url.includes('/import')) {
         localStorage.removeItem('cbt_admin_token');
         localStorage.removeItem('cbt_admin');
         if (!location.pathname.startsWith('/admin/login')) {

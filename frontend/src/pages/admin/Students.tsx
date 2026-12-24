@@ -1,16 +1,15 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
 import { Student, ClassItem } from '../../types';
 import Modal from '../../components/Modal';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import ImportPreview from '../../components/ImportPreview';
 import { useToast } from '../../context/ToastContext';
 
 const emptyForm = { admission_number: '', surname: '', first_name: '', other_name: '', class_id: '' };
 
 export default function Students() {
   const { showToast } = useToast();
-  const navigate = useNavigate();
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [search, setSearch] = useState('');
@@ -28,21 +27,26 @@ export default function Students() {
   const [loadError, setLoadError] = useState('');
   const [logoutTarget, setLogoutTarget] = useState<Student | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
-  const loadStudents = () => {
+  const loadStudents = (override?: { search: string; classFilter: string }) => {
     setLoading(true);
     const params: any = {};
-    if (search) params.search = search;
-    if (classFilter) params.classId = classFilter;
+    const effectiveSearch = override ? override.search : search;
+    const effectiveClass = override ? override.classFilter : classFilter;
+    if (effectiveSearch) params.search = effectiveSearch;
+    if (effectiveClass) params.classId = effectiveClass;
     api.get('/students', { params })
       .then((res) => { setStudents(res.data.students); setLoadError(''); })
       .catch((err) => setLoadError(apiErrorMessage(err)))
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => {
+  const loadClasses = () => {
     api.get('/meta/classes').then((res) => setClasses(res.data.classes)).catch((err) => showToast(apiErrorMessage(err), 'error'));
-  }, []);
+  };
+
+  useEffect(loadClasses, []);
 
   useEffect(() => {
     const t = setTimeout(loadStudents, 250);
@@ -100,19 +104,32 @@ export default function Students() {
     finally { setBusyAction(false); }
   };
 
+  // After an import save: refresh the list (and classes, since a typed-new
+  // class may have been created) with filters cleared so the new students show.
+  const handleImportSaved = () => {
+    setSearch(''); setClassFilter(''); setPage(1);
+    loadStudents({ search: '', classFilter: '' });
+    loadClasses();
+  };
+
   return (
-    <div className="page-section max-w-5xl">
+    <div className="page-section max-w-6xl">
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Students</h1>
           <p className="page-subtitle">{(search || classFilter) ? `${students.length} matching student${students.length !== 1 ? 's' : ''}` : `${students.length} registered`}</p>
         </div>
         <div className="flex gap-2">
-          <button className="btn-secondary" onClick={() => navigate('/admin/students/import')}>
-            Import
+          <button className="btn-secondary" aria-expanded={importOpen} onClick={() => setImportOpen((open) => !open)}>
+            {importOpen ? 'Close import' : 'Import'}
           </button>
           <button className="btn-primary" onClick={openAdd}>Add student</button>
         </div>
+      </div>
+
+      {/* Kept mounted while closed so an in-progress preview is not lost. */}
+      <div className={importOpen ? undefined : 'hidden'}>
+        <ImportPreview kind="students" classNames={classes.map((c) => c.name)} onSaved={handleImportSaved} />
       </div>
 
       {/* Filters */}
@@ -129,7 +146,7 @@ export default function Students() {
       {loadError && (
         <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
           <span>Could not load students: {loadError}</span>
-          <button className="btn-secondary btn-sm" onClick={loadStudents}>Try again</button>
+          <button className="btn-secondary btn-sm" onClick={() => loadStudents()}>Try again</button>
         </div>
       )}
 

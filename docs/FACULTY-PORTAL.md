@@ -28,15 +28,6 @@ Website "Faculty Login" ──link──────▶  Faculty Portal URL
 
 ## 1. Create the Supabase project
 
-> **Existing Proctify project?** It still contains the paused online
-> student system (join links, attempts, SEB, webcam bucket, old Edge
-> Functions). Do not create a second project and do not paste the portal
-> migration over it: follow [SUPABASE-CLEANUP.md](SUPABASE-CLEANUP.md) —
-> `supabase db push` applies the cleanup migration
-> (`20261223500000`) before the portal schema (`20261224000000`), Auth
-> logins and the Google provider are preserved, and the old Edge
-> Functions/secrets are deleted by hand. Then continue at step 3 below.
-
 1. Sign in to [supabase.com](https://supabase.com) with the dedicated
    project account (the same account that owns the website/contact setup —
    not a personal faculty account).
@@ -126,12 +117,14 @@ project, then use that exact origin in steps 3.2/3.4. If the two `VITE_*`
 variables are missing the portal runs in clearly-labelled local demo mode —
 that must never be what faculty see in production.
 
-The exam **package key is never an env var**: faculty type it in the
-portal Publish screen, it is kept in `sessionStorage` only, and it must
-match `CBT_SYNC_PACKAGE_KEY` on the lab server (step 6). It is never sent
-to Supabase and never inside a package; packages are HMAC-SHA256 signed
-with the answer key HMAC-stream encrypted, byte-compatible with
-`services/backend/src/services/hybridSync.js`.
+The exam **package key is automatic**: creating a lab pairing generates
+it and stores it owner-only in `lab_pairings`; Publish uses the selected
+lab's key, and the paired lab retrieves it with its pairing token. Nobody
+types or copies it, and it is never inside a package. Packages are
+HMAC-SHA256 signed with the answer key HMAC-stream encrypted,
+byte-compatible with `services/backend/src/services/hybridSync.js`.
+Apply migration `20261224010000_lab_package_key.sql` before creating
+new pairings; legacy pairings must be revoked and recreated.
 
 ## 5. Point the website "Faculty Login" at the portal
 
@@ -161,15 +154,14 @@ one faculty, revocable, cannot read drafts/questions or other faculty.
 No SQL: faculty opens the Faculty Portal → **Labs** → enters the lab name
 → **Create pairing code**. The code and a copy-paste setup block are shown
 **once** (only its SHA-256 hash is stored). Lab admin pastes the block
-into `services/backend/.env`, replaces the package-key line with the same
-key faculty enter when publishing, and restarts Proctify:
+into `services/backend/.env` and restarts Proctify. No package-key line:
+the lab retrieves that key automatically with the pairing token:
 
 ```ini
 CBT_SUPABASE_URL=https://<project-ref>.supabase.co
 CBT_LAB_PAIRING_TOKEN=proctify_lab_<shown once in Labs>
 CBT_SUPABASE_ANON_KEY=<anon public key, prefilled in the block>
 CBT_LAB_NAME=Lab 1
-CBT_SYNC_PACKAGE_KEY=<64 hex chars — same key faculty type in the portal>
 ```
 
 Lost code cannot be shown again: revoke it in **Labs** and create a new one.
@@ -186,9 +178,9 @@ CBT_LAB_NAME=Lab 2
 CBT_SYNC_PACKAGE_KEY=<64 hex chars>
 ```
 
-Generate the package key once per college/lab setup with
-`openssl rand -hex 32` and give it to faculty through a private channel;
-revoke the pairing code in Faculty Portal → Labs and create a new one whenever staff or lab ownership changes. If both credential kinds are
+Only the service-key fallback needs a manually generated
+`CBT_SYNC_PACKAGE_KEY` (`openssl rand -hex 32`), entered in Publish via a
+paired lab is not possible there. Revoke the pairing code in Faculty Portal → Labs and create a new one whenever staff or lab ownership changes. If both credential kinds are
 set, the lab uses the pairing token.
 
 Verify from the lab (teacher login required; response contains booleans
@@ -210,7 +202,7 @@ Faculty (anywhere, before the slot):
 3. Create the exam draft: subject, class, duration, questions per student,
    delivery, pass mark, and seating — **Normal** (roll-number order) or
    **Toast** (random in the importing lab).
-4. Publish: type the package key, publish. A signed package row lands in
+4. Publish: select the lab, publish. Its package key is used automatically. A signed package row lands in
    `packages` with `status='published'`; the answer key is encrypted, not
    plaintext, in Supabase.
 
@@ -282,6 +274,6 @@ plaintext in a package or in Supabase.
 | Lab status `configured: false` | `CBT_SUPABASE_URL` plus pairing token + anon key (or service key) missing in `services/backend/.env`; restart Proctify after editing. |
 | Pull: 401 invalid/expired/revoked token | Faculty Portal → Labs: revoke old code, create new code, paste new setup block into lab `.env`, restart. |
 | Pull: no published package | Faculty published under a different account, or (service-key mode) `CBT_SUPABASE_FACULTY_ID` points at another faculty. |
-| Pull: signature/key error | Package key typed in the portal ≠ `CBT_SYNC_PACKAGE_KEY` on the lab. Re-publish with the correct key. |
+| Pull: signature/key error | Wrong lab selected, legacy pairing without an automatic key, or package changed. Select the paired lab / recreate pairing, publish again, pull the new package. |
 | Push: faculty unknown | Exam was not pulled from Supabase and no `CBT_SUPABASE_FACULTY_ID` is set (service-key mode). Pull first, or set the faculty id. |
 | Push says already pushed | Results unchanged since last push — expected. Use `{ "force": true }` only to write a duplicate row deliberately. |

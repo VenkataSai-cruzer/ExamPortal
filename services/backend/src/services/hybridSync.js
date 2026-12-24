@@ -31,17 +31,46 @@ function ensureTable(db) {
     summary TEXT,
     created_at TEXT NOT NULL DEFAULT(datetime('now')))`);
 }
+// Package-key sources, in order:
+//   1. Cached key auto-retrieved from Supabase for this lab's pairing
+//      (lab_get_package_key RPC, see supabaseSync.ensurePackageKey) —
+//      the normal paired-lab path, no hand-typed key on the lab PC.
+//   2. CBT_SYNC_PACKAGE_KEY env — legacy fallback for pairings created
+//      before the portal stored a key, and for service-key labs.
+//   3. A lab-local generated key file — unpaired/local export-import
+//      only; a Faculty Portal package never verifies against it.
+// The cached key lives in memory only: never written to disk, logged,
+// or returned by any API.
+let cachedPackageKey = null;
+function parsePackageKey(value, source) {
+  const text = String(value || '').trim();
+  const b = /^[0-9a-f]{64}$/i.test(text) ? Buffer.from(text, 'hex') : Buffer.from(text, 'base64');
+  if (b.length !== 32) throw new Error(`${source} must be 32 bytes (64 hex or base64).`);
+  return b;
+}
+function setCachedPackageKey(value) {
+  cachedPackageKey = value ? parsePackageKey(value, 'Package key from lab pairing') : null;
+  return !!cachedPackageKey;
+}
+function hasCachedPackageKey() { return !!cachedPackageKey; }
 function packageKey() {
+  if (cachedPackageKey) return Buffer.from(cachedPackageKey);
   const env = process.env.CBT_SYNC_PACKAGE_KEY;
-  if (env) {
-    const b = /^[0-9a-f]{64}$/i.test(env) ? Buffer.from(env, 'hex') : Buffer.from(env, 'base64');
-    if (b.length !== 32) throw new Error('CBT_SYNC_PACKAGE_KEY must be 32 bytes (64 hex or base64).');
-    return b;
-  }
+  if (env) return parsePackageKey(env, 'CBT_SYNC_PACKAGE_KEY');
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const f = path.join(DATA_DIR, 'sync-package-key');
   if (!fs.existsSync(f)) fs.writeFileSync(f, crypto.randomBytes(32).toString('base64'), { mode: 0o600 });
   return Buffer.from(fs.readFileSync(f, 'utf8').trim(), 'base64');
+}
+// Mismatch guidance names the key source actually in use: a paired lab
+// must not be told to hand-edit .env for a key it never typed.
+function packageKeyMismatch(detail) {
+  return cachedPackageKey
+    ? `${detail} — the package key auto-retrieved for this lab pairing does not match. `
+      + 'In the Faculty Portal, publish again from the account that created this lab pairing, '
+      + 'then pull the new package. If it still fails, recreate the lab pairing in the portal '
+      + 'and update CBT_LAB_PAIRING_TOKEN in services/backend/.env, then restart Proctify.'
+    : `${detail}. In Faculty Portal Publish, use the same package key as CBT_SYNC_PACKAGE_KEY in services/backend/.env on this lab PC; if you change the lab key, restart Proctify. Then publish again and pull the new package.`;
 }
 function encrypt(obj) {
   const iv = crypto.randomBytes(12);
@@ -56,7 +85,7 @@ function encrypt(obj) {
 function hmacStreamDecrypt(enc) {
   const key = packageKey();
   const keyId = crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
-  if (enc.key_id !== keyId) throw new Error('Answer-key encryption key does not match this lab server. In Faculty Portal Publish, use the same package key as CBT_SYNC_PACKAGE_KEY in services/backend/.env on this lab PC; if you change the lab key, restart Proctify. Then publish again and pull the new package.');
+  if (enc.key_id !== keyId) throw new Error(packageKeyMismatch('Answer-key encryption key does not match this lab server'));
   const iv = Buffer.from(enc.iv, 'base64url');
   const data = Buffer.from(enc.data, 'base64url');
   const tag = crypto.createHmac('sha256', key).update(Buffer.concat([Buffer.from('proctify-tag:'), iv, data])).digest('base64url');
@@ -73,7 +102,7 @@ function decrypt(enc) {
   if (!enc) return null;
   if (enc.alg === 'HMAC-STREAM-V1') return hmacStreamDecrypt(enc);
   if (enc.key_id !== sha(packageKey()).slice(0, 16)) {
-    throw new Error('Answer-key encryption key does not match this lab server. In Faculty Portal Publish, use the same package key as CBT_SYNC_PACKAGE_KEY in services/backend/.env on this lab PC; if you change the lab key, restart Proctify. Then publish again and pull the new package.');
+    throw new Error(packageKeyMismatch('Answer-key encryption key does not match this lab server'));
   }
   const d = crypto.createDecipheriv('aes-256-gcm', packageKey(), Buffer.from(enc.iv, 'base64url'));
   d.setAuthTag(Buffer.from(enc.tag, 'base64url'));
@@ -95,7 +124,12 @@ function signPackage(payload) {
   const checksum = sha(payload);
   const s = signing();
   const signature = crypto.sign(null, Buffer.from(canonical({ ...payload, checksum })), s.priv).toString('base64url');
-  const hmac_signature = process.env.CBT_SYNC_PACKAGE_KEY ? crypto.createHmac('sha256', packageKey()).update(canonical({ ...payload, checksum })).digest('base64url') : undefined;
+  // HMAC only with a key the portal also holds (auto-retrieved pairing
+  // key or legacy env key) — never with the lab-local generated key,
+  // which the portal could not verify.
+  const hmac_signature = (cachedPackageKey || process.env.CBT_SYNC_PACKAGE_KEY)
+    ? crypto.createHmac('sha256', packageKey()).update(canonical({ ...payload, checksum })).digest('base64url')
+    : undefined;
   return { ...payload, checksum, signature, signing_key_id: s.keyId, signing_public_key: s.pub, ...(hmac_signature?{hmac_signature}:{}) };
 }
 function verifyPackage(pkg) {
@@ -111,7 +145,8 @@ function verifyPackage(pkg) {
       .update(canonical({ ...rest, checksum })).digest('base64url');
     const a = Buffer.from(expected); const b = Buffer.from(String(signature || ''));
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      throw new Error('Package signature verification failed — the package key does not match. In Faculty Portal Publish, use the same package key as CBT_SYNC_PACKAGE_KEY in services/backend/.env on this lab PC; if you change the lab key, restart Proctify. Then publish again and pull the new package. If the keys already match, the package was changed after publishing — publish it again.');
+      throw new Error(packageKeyMismatch('Package signature verification failed — the package key does not match')
+        + ' If the keys already match, the package was changed after publishing — publish it again.');
     }
     return true;
   }
@@ -997,4 +1032,5 @@ function syncStatus(db) {
 module.exports = {
   buildExamPackage, importExamPackage, buildResultsPackage, readiness, syncStatus,
   verifyPackage, ensureTable, canonical, sha, normalizeSeatingMode, physicalOrder,
+  setCachedPackageKey, hasCachedPackageKey,
 };

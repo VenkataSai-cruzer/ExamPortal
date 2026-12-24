@@ -3,7 +3,7 @@ import type { User } from '@supabase/supabase-js';
 import ImportPanel from './components/ImportPanel';
 import type { ImportKind, PreviewRow } from './lib/imports';
 import {
-  buildExamPackage, downloadJson, isValidPackageKey, packageFilename, verifyPackage,
+  buildExamPackage, downloadJson, packageFilename, verifyPackage,
 } from './lib/packageCrypto';
 import {
   deleteRemote, fetchRemote, isEmptyData, loadLocal, pushAllRemote,
@@ -14,7 +14,8 @@ import {
   supabaseConfigured, supabaseUrl, upsertProfile,
 } from './lib/supabase';
 import {
-  createLabPairing, labEnvSnippet, listLabPairings, revokeLabPairing, type LabPairing,
+  createLabPairing, getLabPackageKey, isActiveLabPairing, labEnvSnippet,
+  listLabPairings, revokeLabPairing, type LabPairing,
 } from './lib/labPairing';
 import type {
   ExamDraft, FacultyProfile, PackageRow, PortalData, QuestionRow,
@@ -142,7 +143,7 @@ export default function App() {
 
   const leave = async () => {
     if (mode === 'supabase') await signOut();
-    try{localStorage.removeItem(`proctify-faculty-portal:${facultyId}`);sessionStorage.removeItem('proctify-package-key');}catch{}
+    try{localStorage.removeItem(`proctify-faculty-portal:${facultyId}`);sessionStorage.removeItem('proctify-package-key');sessionStorage.removeItem('proctify-selected-lab-id');}catch{}
     loadedFor.current = '';
     setMode(null); setProfile(null); setData(emptyData()); setBanner(''); setSyncNote('');
   };
@@ -229,7 +230,7 @@ export default function App() {
             <strong>Demo mode:</strong> {supabaseConfigured
               ? 'you chose the local demo. Nothing is uploaded.'
               : 'Supabase is not configured (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are empty), so Gmail login is off and data stays in this browser.'}
-            {' '}Sample data is included so you can try publishing a package.
+            {' '}Sample data is included so you can explore; publishing needs a Gmail account with a paired lab.
           </p>
         )}
         {banner && <p className="alert error">{banner} <button className="btn ghost small" onClick={() => setBanner('')}>Dismiss</button></p>}
@@ -395,8 +396,8 @@ function Overview({ ctx, syncNote, profile }: { ctx: Ctx; syncNote: string; prof
           <li>Add your <strong>classes</strong> and <strong>subjects</strong> once (canonical codes, e.g. III-CSE-A, DATA-STRUCTURES).</li>
           <li>Add <strong>students</strong> and <strong>questions</strong> — type them, or import CSV/Excel and review the editable preview before saving.</li>
           <li>Create an <strong>exam draft</strong>: class, subject, duration, questions per student, seating <strong>Normal</strong> (roll-number order) or <strong>Toast</strong> (random).</li>
-          <li><strong>Publish</strong>: enter the lab package key, build the signed package, download it or upload it to Supabase for the lab.</li>
-          <li>One-time: open <strong>Labs</strong>, create a pairing code for the lab, and give the lab admin the copy-paste setup block.</li>
+          <li>One-time: open <strong>Labs</strong>, create a pairing code for the lab, and give the lab admin the copy-paste setup block. The lab's package key is created automatically — nothing to enter or copy.</li>
+          <li><strong>Publish</strong>: select the lab (your latest active lab is selected by default), build the signed package, download it or upload it to Supabase for the lab.</li>
           <li>The lab imports the package and runs the exam offline on kiosks. Afterwards, import the signed <strong>results package</strong> here to view scores.</li>
         </ol>
         <p className="muted small">
@@ -1043,7 +1044,8 @@ function LabsSection({ ctx }: { ctx: Ctx }) {
         setup block below to paste into <code>services/backend/.env</code> on
         the lab server, restart Proctify there — done. No SQL, no Supabase
         dashboard. The code only lets that lab pull your published packages
-        and push results back.
+        and push results back. The lab's package key is generated
+        automatically with the pairing — you never see, enter, or copy it.
       </p>
       {error && <p className="alert error">{error}</p>}
       <div className="form-grid">
@@ -1057,8 +1059,9 @@ function LabsSection({ ctx }: { ctx: Ctx }) {
         <div className="alert warn">
           <strong>Copy now — shown only once.</strong> Paste into
           {' '}<code>services/backend/.env</code> on the {fresh.labName} server,
-          replace the package-key line with the same key you enter when
-          publishing, then restart Proctify in the lab. Never share in chat/screenshots.
+          then restart Proctify in the lab. There is no package key to add —
+          it was created automatically and is fetched by the portal and the
+          lab. Never share in chat/screenshots.
           <pre style={{ overflowX: 'auto', whiteSpace: 'pre-wrap' }}>{snippet}</pre>
           <div className="row gap">
             <button className="btn" onClick={async () => {
@@ -1102,16 +1105,67 @@ function LabsSection({ ctx }: { ctx: Ctx }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Publish signed package                                              */
+/* Selected lab (shared by Publish + Results)                          */
 /* ------------------------------------------------------------------ */
 
-const KEY_STORAGE = 'proctify-package-key'; // sessionStorage only
+const LAB_STORAGE = 'proctify-selected-lab-id'; // lab id only, never a key
+
+/**
+ * The faculty's active labs, newest first, with one selected. Default is
+ * the latest active lab; a selection made in Publish carries to Results
+ * (and back) for this tab session. The lab's package key is fetched
+ * separately, on demand, via getLabPackageKey — never held in UI state.
+ */
+function useSelectedLab(ctx: Ctx) {
+  const [labs, setLabs] = useState<LabPairing[]>([]);
+  const [labId, setLabId] = useState(() => sessionStorage.getItem(LAB_STORAGE) || '');
+  const [labsLoading, setLabsLoading] = useState(ctx.mode === 'supabase');
+  const [labsError, setLabsError] = useState('');
+  useEffect(() => {
+    if (ctx.mode !== 'supabase') { setLabsLoading(false); return; }
+    let live = true;
+    listLabPairings()
+      .then((rows) => { if (live) { setLabs(rows.filter((l) => isActiveLabPairing(l))); setLabsError(''); } })
+      .catch((e: any) => { if (live) setLabsError(e.message || String(e)); })
+      .finally(() => { if (live) setLabsLoading(false); });
+    return () => { live = false; };
+  }, [ctx.mode]);
+  const selectedLab = labs.find((l) => l.id === labId) || labs[0] || null;
+  const selectLab = (id: string) => {
+    setLabId(id);
+    if (id) sessionStorage.setItem(LAB_STORAGE, id);
+    else sessionStorage.removeItem(LAB_STORAGE);
+  };
+  return { labs, selectedLab, selectLab, labsLoading, labsError };
+}
+
+function LabSelect({ labs, selectedLab, selectLab, labsLoading, disabled, label }: {
+  labs: LabPairing[]; selectedLab: LabPairing | null;
+  selectLab: (id: string) => void; labsLoading: boolean;
+  disabled?: boolean; label: string;
+}) {
+  return (
+    <label className="field"><span>{label}</span>
+      <select value={selectedLab?.id || ''} disabled={disabled || labsLoading || !labs.length}
+        onChange={(e) => selectLab(e.target.value)}>
+        {!labs.length && <option value="">{labsLoading ? 'Loading labs…' : 'No active lab paired yet'}</option>}
+        {labs.map((l) => (
+          <option key={l.id} value={l.id}>
+            {l.lab_name} — paired {new Date(l.created_at).toLocaleDateString()}
+          </option>
+        ))}
+      </select></label>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Publish signed package                                              */
+/* ------------------------------------------------------------------ */
 
 function PublishSection({ ctx }: { ctx: Ctx }) {
   const { data } = ctx;
   const [draftId, setDraftId] = useState('');
-  const [packageKey, setPackageKey] = useState(() => sessionStorage.getItem(KEY_STORAGE) || '');
-  const [showKey, setShowKey] = useState(false);
+  const { labs, selectedLab, selectLab, labsLoading, labsError } = useSelectedLab(ctx);
   const [built, setBuilt] = useState<Record<string, any> | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -1135,33 +1189,26 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
     const regs = students.map((s) => s.registration_number.toLowerCase());
     if (new Set(regs).size !== regs.length) problems.push('Duplicate registration numbers in this class.');
   }
-  if (!isValidPackageKey(packageKey)) {
-    problems.push('Enter the lab package key (64 hex characters) — the same value as CBT_SYNC_PACKAGE_KEY on the lab server.');
+  if (ctx.mode !== 'supabase') {
+    problems.push('Sign in with Gmail and pair a lab in Labs — publishing signs automatically with that lab’s key.');
+  } else if (labsError) {
+    problems.push('Your labs could not be loaded — fix the error below, then reload.');
+  } else if (!labsLoading && !selectedLab) {
+    problems.push('Pair a lab first in Labs — its package key is created automatically and used to sign this package.');
   }
 
-  const setKey = (v: string) => {
-    setPackageKey(v); setBuilt(null);
-    if (v) sessionStorage.setItem(KEY_STORAGE, v);
-    else sessionStorage.removeItem(KEY_STORAGE);
-  };
-
-  const generateKey = () => { if (packageKey && !window.confirm('Replace the current package key? Paired labs using the old key will stop importing packages.')) return;
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    setKey([...bytes].map((b) => b.toString(16).padStart(2, '0')).join(''));
-    setShowKey(true);
-    ctx.notify('New package key generated. Give this exact value to the lab admin for CBT_SYNC_PACKAGE_KEY, or packages will not import.');
-  };
-
   const build = async () => {
-    if (!draft || !classRow || !subjectRow || problems.length) return;
+    if (!draft || !classRow || !subjectRow || !selectedLab || problems.length) return;
     setBusy('build'); setError('');
     try {
+      // Owner key fetched automatically for the selected lab; never shown.
+      const packageKey = await getLabPackageKey(selectedLab.id);
       const pkg = await buildExamPackage({
         draft, classRow, subjectRow, classes: data.classes, subjects: data.subjects,
         questions, students, packageKey,
       });
       setBuilt(pkg);
-      ctx.notify('Signed package built and self-checked (checksum, signature, encrypted answer key).');
+      ctx.notify(`Signed package built for ${selectedLab.lab_name} and self-checked (checksum, signature, encrypted answer key).`);
     } catch (e: any) { setError(e.message || String(e)); }
     finally { setBusy(''); }
   };
@@ -1218,7 +1265,19 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
                 <option key={d.id} value={d.id}>{d.title} — {d.class_code} / {d.subject_code}</option>
               ))}
             </select></label>
+          <LabSelect label="Lab" labs={labs} selectedLab={selectedLab}
+            labsLoading={labsLoading}
+            selectLab={(id) => { selectLab(id); setBuilt(null); }} />
         </div>
+        <p className="muted small">
+          Your latest active lab is selected by default. The package is signed
+          automatically with that lab’s key — there is no key to enter,
+          generate, or copy.
+          {ctx.mode === 'supabase' && !labsLoading && !selectedLab && (
+            <> <button className="btn ghost small" onClick={() => ctx.go('labs')}>Pair a lab</button></>
+          )}
+        </p>
+        {labsError && <p className="alert error">Could not load your labs: {labsError}</p>}
         {draft && (
           <p className="small">
             <strong>{questions.length}</strong> question(s) · <strong>{students.length}</strong> student(s) ·{' '}
@@ -1226,21 +1285,6 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
             <strong>{draft.seating_mode === 'toast' ? 'Toast (random)' : 'Normal (roll-number order)'}</strong>
           </p>
         )}
-        <label className="field">
-          <span>Lab package key * <span className="muted">(session only — never saved to your account, never inside the package)</span></span>
-          <span className="row gap">
-            <input className="grow mono" type={showKey ? 'text' : 'password'} value={packageKey}
-              onChange={(e) => setKey(e.target.value.trim())}
-              placeholder="64 hex characters, same as CBT_SYNC_PACKAGE_KEY in the lab" autoComplete="off" />
-            <button className="btn ghost small" onClick={() => setShowKey(!showKey)}>{showKey ? 'Hide' : 'Show'}</button>
-            <button className="btn ghost small" onClick={() => setKey('')}>Clear</button>
-          </span>
-        </label>
-        <p className="muted small">
-          No key yet? <button className="btn ghost small" onClick={generateKey}>Generate one</button>{' '}
-          and give it to the lab admin to set as <code>CBT_SYNC_PACKAGE_KEY</code>. Closing
-          this tab forgets the key.
-        </p>
         {problems.length > 0 && (
           <div className="alert warn"><strong>Before publishing:</strong>
             <ul className="tight">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
@@ -1248,7 +1292,7 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
         )}
         {error && <p className="alert error">{error}</p>}
         <div className="row gap wrap">
-          <button className="btn" disabled={problems.length > 0 || busy === 'build'} onClick={build}>
+          <button className="btn" disabled={problems.length > 0 || labsLoading || busy === 'build'} onClick={build}>
             {busy === 'build' ? 'Building…' : 'Build signed package'}
           </button>
           <button className="btn secondary" disabled={!built} onClick={download}>Download package (.sync.json)</button>
@@ -1324,6 +1368,7 @@ function normalizeAttempts(pkg: any): ResultAttempt[] {
 
 function ResultsSection({ ctx, refresh }: { ctx: Ctx; refresh: () => Promise<void> }) {
   const { data } = ctx;
+  const { labs, selectedLab, selectLab, labsLoading, labsError } = useSelectedLab(ctx);
   const [selectedId, setSelectedId] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1338,8 +1383,12 @@ function ResultsSection({ ctx, refresh }: { ctx: Ctx; refresh: () => Promise<voi
       if (pkg.format !== 'proctify-sync-v1' || pkg.kind !== 'results') {
         throw new Error('That is not a Proctify results package (expected proctify-sync-v1, kind "results"). Export it from the lab: Hybrid Sync → Export results package.');
       }
-      const key = sessionStorage.getItem(KEY_STORAGE) || '';
-      const check = await verifyPackage(pkg, key || undefined);
+      if (!selectedLab) {
+        throw new Error('Select the lab that produced this results package first (pair one in Labs if needed) — its automatic package key verifies the signature.');
+      }
+      // Selected lab's owner key, fetched automatically; never shown.
+      const key = await getLabPackageKey(selectedLab.id);
+      const check = await verifyPackage(pkg, key);
       if (!check.ok) throw new Error(check.detail);
       const attempts = normalizeAttempts(pkg);
       const existing = data.results.find((r) => r.package_id === pkg.package_id);
@@ -1404,7 +1453,7 @@ function ResultsSection({ ctx, refresh }: { ctx: Ctx; refresh: () => Promise<voi
             )}
             <input ref={fileRef} type="file" accept=".json,.sync.json,application/json" className="hidden"
               onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ''; }} />
-            <button className="btn secondary" disabled={busy} onClick={() => fileRef.current?.click()}>
+            <button className="btn secondary" disabled={busy || labsLoading} onClick={() => fileRef.current?.click()}>
               {busy ? 'Importing…' : 'Import results package'}
             </button>
           </div>
@@ -1412,9 +1461,17 @@ function ResultsSection({ ctx, refresh }: { ctx: Ctx; refresh: () => Promise<voi
         <p className="muted small">
           After End Exam in the lab, export the signed results package there and import
           it here{ctx.mode === 'supabase' ? ', or refresh to pull results already in Supabase' : ''}.
-          Checksum (and signature, when checkable) is verified before anything is saved.
-          Tip: entering the package key in Publish first also verifies HMAC-signed results.
+          Select the lab that produced the package — your latest active lab
+          is selected by default, and the same selection as Publish is kept.
+          Its automatic package key verifies the checksum and HMAC signature
+          before anything is saved; there is no key to enter.
         </p>
+        <div className="form-grid">
+          <LabSelect label="Lab that produced these results" labs={labs}
+            selectedLab={selectedLab} selectLab={selectLab}
+            labsLoading={labsLoading} disabled={busy} />
+        </div>
+        {labsError && <p className="alert error">Could not load your labs: {labsError}</p>}
         {error && <p className="alert error">{error}</p>}
         <div className="table-wrap">
           <table>

@@ -4,7 +4,7 @@ const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { requireExamAccess, subjectFilter } = require('../utils/facultyScope');
-const { physicalOrder } = require('../utils/kioskLaunch');
+const { seatingDevices, seatingShortageMessage } = require('../utils/labDevices');
 const PDFDocument = require('pdfkit');
 // PDF spec names: Normal = roll-number order by physical PC order;
 // Toast = random allocation. Stored mode stays 'random' for Toast (DB check).
@@ -46,12 +46,13 @@ function automaticPairs(exam, mode) {
     : db.prepare('SELECT id, admission_number FROM students WHERE active = 1').all())
     .sort((a, b) => String(a.admission_number).localeCompare(
       String(b.admission_number), undefined, { numeric: true }));
-  const devices = db.prepare(
-    'SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1'
-  ).all().sort(physicalOrder);
+  // Seating only on approved PCs with a system number that are online;
+  // an offline assigned PC must never silently receive a student.
+  const partition = seatingDevices(db);
+  const devices = partition.eligible;
   if (!students.length) return { error: 'No active students in the exam class yet. Add/import students first.' };
   if (devices.length < students.length) {
-    return { error: `Only ${devices.length} approved lab system(s) for ${students.length} students. Register/approve more systems in Laboratory (keep spare systems for fallback), then generate seating again.` };
+    return { error: seatingShortageMessage(partition, students.length) };
   }
   const systems = devices.slice(0, students.length);
   const orderedStudents = mode === 'normal' ? students : shuffle(students);

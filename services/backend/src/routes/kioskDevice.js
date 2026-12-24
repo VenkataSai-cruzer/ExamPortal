@@ -3,6 +3,10 @@ const fs = require('fs');
 const crypto = require('crypto');
 const db = require('../db/db');
 const { logActivity } = require('../utils/activityLog');
+const {
+  addDeviceToken, findDeviceByTokenHash,
+  findReusableDevice, mergeDuplicateDevices,
+} = require('../utils/labDevices');
 
 const router = express.Router();
 
@@ -14,7 +18,7 @@ function requireDevice(req, res, next) {
   if (!header || !header.startsWith('Bearer ')) return res.status(401).json({ error: 'No device token.' });
   const token = header.split(' ')[1];
   const hash = hashToken(token);
-  const device = db.prepare('SELECT * FROM kiosk_devices WHERE device_token = ?').get(hash);
+  const device = findDeviceByTokenHash(db, hash);
   if (!device) return res.status(401).json({ error: 'Invalid device token.' });
   if (!device.is_active) return res.status(403).json({ error: 'Device deactivated.' });
   req.device = device;
@@ -22,52 +26,104 @@ function requireDevice(req, res, next) {
   next();
 }
 
-// Register a device. Registration does NOT authorize the device for exams;
-// an administrator must approve it. Existing device credentials cannot be
-// replaced without presenting the current valid device token.
+// Register a device. Registration does NOT authorize a NEW device for
+// exams; an administrator must approve it. But the same physical PC
+// (same hostname + IP) re-registering — agent and Electron kiosk each
+// keep their own device-id file — reuses the existing PC row with its
+// approval, system number and lab layout, never a duplicate. The
+// caller must adopt the returned device_id. Existing device credentials
+// cannot be replaced without presenting a current valid device token.
 router.post('/register', (req, res) => {
   const { device_id, hostname, device_label, app_version, os_info } = req.body || {};
   if (!device_id || typeof device_id !== 'string' || device_id.length < 8) {
     return res.status(400).json({ error: 'Valid device_id is required.' });
   }
   const ip = req.ip;
+  const issueToken = (canonical) => {
+    const token = genToken();
+    addDeviceToken(db, canonical.device_id, hashToken(token));
+    db.prepare(`UPDATE kiosk_devices SET hostname = COALESCE(?, hostname),
+        device_label = COALESCE(?, device_label), ip_address = ?,
+        app_version = COALESCE(?, app_version), os_info = COALESCE(?, os_info),
+        registration_status = 'registered', last_seen_ip = ?,
+        last_heartbeat = datetime('now'), updated_at = datetime('now')
+      WHERE device_id = ?`)
+      .run(hostname || null, device_label || null, ip, app_version || null,
+        os_info || null, ip, canonical.device_id);
+    return token;
+  };
+  const reply = (canonical, token, reused) => res.json({
+    device_token: token,
+    device_id: canonical.device_id,
+    approved: !!canonical.approved,
+    system_number: canonical.system_number || null,
+    reused: !!reused,
+    status: canonical.approved ? 'approved' : 'pending_approval',
+  });
 
   const existing = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(device_id);
   if (existing) {
-    // Allow credential rotation only if the caller presents the current valid device token.
+    // Allow credential rotation only if the caller presents a current
+    // valid device token for this PC (either component's token).
     const header = req.headers.authorization;
     let authorized = false;
     if (header && header.startsWith('Bearer ')) {
       const t = header.split(' ')[1];
-      if (t && hashToken(t) === existing.device_token) authorized = true;
+      const owner = t && findDeviceByTokenHash(db, hashToken(t));
+      if (owner && owner.device_id === device_id) authorized = true;
     }
     if (!authorized) {
       logActivity('kiosk', 'DEVICE_REGISTRATION_REJECTED', `${device_id} credential replacement attempt`, ip);
       return res.status(403).json({ error: 'Device already registered. Credential replacement requires the existing device token; contact an administrator.' });
     }
-    const token = genToken();
-    const tokenHash = hashToken(token);
-    db.prepare(`UPDATE kiosk_devices SET hostname = COALESCE(?, hostname), device_label = COALESCE(?, device_label), ip_address = ?, app_version = COALESCE(?, app_version), os_info = COALESCE(?, os_info), device_token = ?, registration_status = 'registered', approved = 0, last_seen_ip = ?, updated_at = datetime('now') WHERE device_id = ?`)
-      .run(hostname || null, device_label || null, ip, app_version || null, os_info || null, tokenHash, ip, device_id);
-    logActivity('kiosk', 'DEVICE_RE_REGISTERED', `${device_id} ${hostname || ''}`, ip);
-    return res.json({ device_token: token, device_id, approved: false, status: 'pending_approval' });
+    // Approval / system number / layout are preserved on re-register.
+    const token = issueToken(existing);
+    const canonical = mergeDuplicateDevices(db,
+      db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(device_id));
+    logActivity('kiosk', 'DEVICE_RE_REGISTERED', `${canonical.device_id} ${hostname || ''}`, ip);
+    return reply(canonical, token, canonical.device_id !== device_id);
+  }
+
+  const reusable = findReusableDevice(db, { hostname, ip, excludeDeviceId: device_id });
+  if (reusable) {
+    const token = issueToken(reusable);
+    const canonical = mergeDuplicateDevices(db,
+      db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(reusable.device_id));
+    logActivity('kiosk', 'DEVICE_REUSED',
+      `${hostname || ''} ${ip} -> ${canonical.device_id} ${canonical.system_number || 'unassigned'}`, ip);
+    return reply(canonical, token, true);
   }
 
   const token = genToken();
-  const tokenHash = hashToken(token);
-  db.prepare(`INSERT INTO kiosk_devices (device_id, hostname, device_label, ip_address, app_version, os_info, device_token, registration_status, approved, last_seen_ip) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-    .run(device_id, hostname || null, device_label || null, ip, app_version || null, os_info || null, tokenHash, 'registered', 0, ip);
+  db.prepare(`INSERT INTO kiosk_devices (device_id, hostname, device_label, ip_address, app_version, os_info, device_token, registration_status, approved, last_seen_ip, last_heartbeat) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now'))`)
+    .run(device_id, hostname || null, device_label || null, ip, app_version || null, os_info || null, hashToken(token), 'registered', 0, ip);
+  addDeviceToken(db, device_id, hashToken(token));
   logActivity('kiosk', 'DEVICE_REGISTERED', `${device_id} ${hostname || ''}`, ip);
-  res.json({ device_token: token, device_id, approved: false, status: 'pending_approval' });
+  const created = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(device_id);
+  return reply(created, token, false);
 });
 
-// Heartbeat
+// Heartbeat. Also heals a duplicate row created before the reuse fix:
+// the duplicate merges into the approved PC (system number/layout kept)
+// and the caller adopts the returned canonical device_id.
 router.post('/heartbeat', requireDevice, (req, res) => {
   const { app_version } = req.body || {};
   const ip = req.ip;
   db.prepare(`UPDATE kiosk_devices SET last_heartbeat = datetime('now'), last_seen_ip = ?, app_version = COALESCE(?, app_version), updated_at = datetime('now') WHERE device_id = ?`)
     .run(ip, app_version || null, req.device.device_id);
-  res.json({ ok: true, is_active: !!req.device.is_active, server_time: Date.now() });
+  const current = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(req.device.device_id);
+  const canonical = mergeDuplicateDevices(db, current);
+  if (canonical.device_id !== req.device.device_id) {
+    logActivity('kiosk', 'DEVICE_DUPLICATE_MERGED',
+      `${req.device.device_id} -> ${canonical.device_id} ${canonical.system_number || ''}`, ip);
+  }
+  res.json({
+    ok: true, is_active: !!canonical.is_active, server_time: Date.now(),
+    device_id: canonical.device_id,
+    system_number: canonical.system_number || null,
+    approved: !!canonical.approved,
+    merged: canonical.device_id !== req.device.device_id,
+  });
 });
 
 // Server health (public)

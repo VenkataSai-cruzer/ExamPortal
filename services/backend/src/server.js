@@ -231,12 +231,16 @@ io.on('connection', (socket) => {
       // verify by hashing against db
       const crypto = require('crypto');
       const hash = crypto.createHash('sha256').update(String(token)).digest('hex');
-      const dev = db.prepare('SELECT * FROM kiosk_devices WHERE device_token = ?').get(hash);
-      if (!dev) { socket.emit('device:identify-failed', { reason: 'unknown-device' }); return; }
+      const { findDeviceByTokenHash, mergeDuplicateDevices } = require('./utils/labDevices');
+      const found = findDeviceByTokenHash(db, hash);
+      if (!found) { socket.emit('device:identify-failed', { reason: 'unknown-device' }); return; }
+      // update heartbeat, then heal any duplicate row for this PC so the
+      // agent joins the canonical (approved, system-numbered) room.
+      db.prepare(`UPDATE kiosk_devices SET last_heartbeat = datetime('now'), last_seen_ip = ?, updated_at = datetime('now') WHERE device_id = ?`).run(socket.handshake.address, found.device_id);
+      const dev = mergeDuplicateDevices(db,
+        db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(found.device_id));
       socket.join(`device:${dev.device_id}`);
       socket.deviceId = dev.device_id;
-      // update heartbeat
-      db.prepare(`UPDATE kiosk_devices SET last_heartbeat = datetime('now'), last_seen_ip = ?, updated_at = datetime('now') WHERE device_id = ?`).run(socket.handshake.address, dev.device_id);
       socket.emit('device:identified', { deviceId: dev.device_id });
 
       // Reconcile commands that were sent while this device was offline.

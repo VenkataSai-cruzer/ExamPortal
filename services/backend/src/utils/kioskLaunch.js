@@ -10,14 +10,7 @@ const { logActivity } = require('./activityLog');
 
 // Physical lab order: row, then seat, then permanent system number.
 // Discovery/hostname order must never decide Normal seating.
-function physicalOrder(a, b) {
-  const row = (a.lab_row ?? 9999) - (b.lab_row ?? 9999);
-  if (row) return row;
-  const seat = (a.lab_seat ?? 9999) - (b.lab_seat ?? 9999);
-  if (seat) return seat;
-  return String(a.system_number || a.hostname || a.device_id)
-    .localeCompare(String(b.system_number || b.hostname || b.device_id), undefined, { numeric: true });
-}
+const { physicalOrder, isDeviceOnline, seatingDevices } = require('./labDevices');
 function nextSystemNumber() {
   const rows = db.prepare("SELECT system_number FROM kiosk_devices WHERE system_number LIKE 'PC-%'").all();
   let max = 0;
@@ -25,10 +18,7 @@ function nextSystemNumber() {
   return `PC-${String(max + 1).padStart(3, '0')}`;
 }
 
-function isOnline(dev) {
-  return dev && dev.last_heartbeat &&
-    (Date.now() - new Date(dev.last_heartbeat + 'Z').getTime()) < 45000;
-}
+function isOnline(dev) { return isDeviceOnline(dev); }
 
 function startKiosksForPlan({ examId, planId, io, serverUrl, actorId, ip, onlyDeviceId }) {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ? AND exam_id = ?').get(planId, examId);
@@ -115,13 +105,16 @@ function autoLaunchKiosks({ exam, io, serverUrl, actorId, ip }) {
     const students = exam.class_id
       ? db.prepare('SELECT id, admission_number FROM students WHERE class_id = ? AND active = 1 ORDER BY admission_number').all(exam.class_id)
       : db.prepare('SELECT id, admission_number FROM students WHERE active = 1 ORDER BY admission_number').all();
-    const devices = db.prepare(
-      'SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1'
-    ).all().filter(isOnline);
+    // Seating only on approved PCs with a system number that are online.
+    const { eligible: devices, offlineAssigned } = seatingDevices(db);
     if (!students.length || !devices.length) {
       return {
         launched: 0,
-        reason: !students.length ? 'No students in the exam class yet.' : 'No approved, online student PCs yet.',
+        reason: !students.length
+          ? 'No students in the exam class yet.'
+          : offlineAssigned.length
+            ? `Blocker: assigned system(s) offline: ${offlineAssigned.map((d) => d.system_number).join(', ')} — start the kiosk agent on those PCs, then try again.`
+            : 'No approved, online student PCs with a system number yet. Approve PCs and set system numbers in Laboratory.',
       };
     }
     devices.sort(physicalOrder);

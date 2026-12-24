@@ -224,7 +224,7 @@ img { max-width: 100%; height: auto; }
 }
 @media (max-width: 768px) {
   .container, .container.wide { padding-left: 16px; padding-right: 16px; }
-  body { padding-bottom: 0; }
+  body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   .nav-toggle { display: block; }
   .primary-nav { display: none; position: absolute; top: 100%; left: 0; right: 0;
     background: #fff; border-bottom: 1px solid var(--line); flex-direction: column;
@@ -244,6 +244,8 @@ img { max-width: 100%; height: auto; }
   .footer-inner { grid-template-columns: 1fr; gap: 28px; }
   .hero-actions .btn { flex: 1 1 auto; }
 }
+a, code { overflow-wrap: anywhere; }
+.legal-table { min-width: 520px; }
 @media (max-width: 420px) {
   .lead, .lead-light { font-size: 16px; }
   .card { padding: 17px; }

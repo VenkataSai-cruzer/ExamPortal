@@ -129,5 +129,13 @@ details summary { cursor: pointer; font-weight: 600; margin-top: 8px; }
 
 @media (max-width: 640px) {
   .form-grid .span2 { grid-column: span 1; }
+  .form-grid { grid-template-columns: 1fr; }
   .topbar { align-items: flex-start; }
+  .shell { padding: 0 10px 40px; }
+  .card { padding: 14px; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tab { white-space: nowrap; }
+  .q-cell { min-width: 200px; }
+  .row.between { flex-wrap: wrap; gap: 8px; }
+  a, code { overflow-wrap: anywhere; }
 }

@@ -2,7 +2,8 @@ const express = require('express');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
-const { autoLaunchKiosks, startKiosksForPlan, physicalOrder, isOnline } = require('../utils/kioskLaunch');
+const { autoLaunchKiosks, startKiosksForPlan } = require('../utils/kioskLaunch');
+const { seatingDevices, seatingShortageMessage } = require('../utils/labDevices');
 const { ensureSnapshot } = require('../utils/examSnapshot');
 const { assignedSubjectIds, canAccessSubject, requireExamAccess, requireSubjectAccess } = require('../utils/facultyScope');
 const { sanitizeText } = require('../utils/sanitize');
@@ -420,8 +421,10 @@ router.get('/:id/preflight', (req, res) => {
   const students = exam.class_id
     ? db.prepare('SELECT COUNT(*) as c FROM students WHERE class_id = ? AND active = 1').get(exam.class_id).c
     : db.prepare('SELECT COUNT(*) as c FROM students WHERE active = 1').get().c;
-  const devices = db.prepare('SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1').all();
-  const onlineDevices = devices.filter(isOnline);
+  const partition = seatingDevices(db);
+  const devices = partition.approved;
+  // Only online PCs with a system number can be seated.
+  const onlineDevices = partition.eligible;
   const questions = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(exam.id).c;
   const lockedPlan = db.prepare(
     `SELECT id, mode FROM seating_plans WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`
@@ -441,9 +444,10 @@ router.get('/:id/preflight', (req, res) => {
   const advisories = [];
   if (questions < exam.num_questions) warnings.push(`Question pool has ${questions}, exam needs ${exam.num_questions}.`);
   if (!students) warnings.push('No active students in the exam class yet.');
-  if (devices.length < expectedPresent) warnings.push(`Only ${devices.length} approved lab system(s) for ${expectedPresent} expected students${presence.absent ? ` (${presence.absent} marked absent)` : ''}. Approve more systems in Laboratory.`);
-  if (!onlineDevices.length && expectedPresent) warnings.push('No approved student PCs are online — kiosk mode will not open anywhere yet.');
-  else if (onlineDevices.length < expectedPresent) warnings.push(`Only ${onlineDevices.length} of ${expectedPresent} expected student PCs are online; offline assigned PCs are flagged in Live Monitor and can be moved to a spare.`);
+  if (onlineDevices.length < expectedPresent) {
+    warnings.push(seatingShortageMessage(partition, expectedPresent)
+      + (presence.absent ? ` (${presence.absent} marked absent)` : ''));
+  }
   if (lockedPlan && seated < students) warnings.push(`Locked seating covers ${seated} of ${students} students. Unpublish/regenerate seating before Start Kiosk.`);
   if (layoutMissing) advisories.push(`${layoutMissing} approved PC(s) have no system number/row/seat. Set the lab layout so Normal seating follows physical order.`);
   if (!spareOnline && ['kiosk_lobby', 'live'].includes(exam.flow_state)) advisories.push('No spare approved online system for fallback if a PC gets stuck.');
@@ -619,9 +623,10 @@ router.post('/:id/publish-seating', (req, res) => {
     const students = exam.class_id
       ? db.prepare('SELECT id, admission_number FROM students WHERE class_id = ? AND active = 1 ORDER BY admission_number').all(exam.class_id)
       : db.prepare('SELECT id, admission_number FROM students WHERE active = 1 ORDER BY admission_number').all();
-    const devices = db.prepare('SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1').all().sort(physicalOrder);
+    const partition = seatingDevices(db);
+    const devices = partition.eligible;
     if (!students.length) return res.status(400).json({ error: 'No students for this exam yet. Add/import students first.' });
-    if (devices.length < students.length) return res.status(400).json({ error: `Only ${devices.length} approved lab PC(s) for ${students.length} students. Approve PCs in Laboratory, then generate Normal/Toast seating.` });
+    if (devices.length < students.length) return res.status(400).json({ error: seatingShortageMessage(partition, students.length) });
     plan = db.transaction(() => {
       const r = db.prepare(`INSERT INTO seating_plans (exam_id, mode, status, generated_by, locked_by, locked_at) VALUES (?, 'normal', 'locked', ?, ?, datetime('now'))`).run(exam.id, req.admin.id, req.admin.id);
       const ins = db.prepare('INSERT INTO seating_assignments (plan_id, student_id, device_id, seat_position) VALUES (?,?,?,?)');

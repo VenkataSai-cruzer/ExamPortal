@@ -121,6 +121,16 @@ const KIOSK_EXE = ENV_KIOSK_EXE ||
 
 let deviceId = loadOrCreateDeviceId();
 let deviceToken = loadDeviceToken();
+// Server may return the canonical device_id for this physical PC
+// (same hostname+IP already approved with a system number): adopt it
+// so agent and Electron kiosk share one identity, never duplicates.
+function adoptDeviceId(id) {
+  if (!id || id === deviceId) return false;
+  log(`Adopting canonical device identity ${id} (was ${deviceId})`);
+  deviceId = id;
+  try { fs.mkdirSync(CFG_DIR, { recursive: true }); fs.writeFileSync(DEVICE_ID_FILE, deviceId, 'utf8'); } catch (e) {}
+  return true;
+}
 function clearCredentials(newId) {
   deviceToken = null;
   try { fs.unlinkSync(DEVICE_TOKEN_FILE); } catch (e) {}
@@ -170,6 +180,8 @@ async function registerDevice() {
   if (!data || !data.device_token) throw new Error('Registration response missing device_token');
   deviceToken = data.device_token;
   saveDeviceToken(deviceToken);
+  adoptDeviceId(data.device_id);
+  if (data.system_number) log(`This PC is ${data.system_number}${data.approved ? ' (approved)' : ''}`);
   return true;
 }
 
@@ -352,7 +364,13 @@ async function heartbeatOnce() {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
       body: JSON.stringify({ app_version: (cfg && cfg.agentVersion) || 'agent-1.0.0' }),
     });
-    if (res.status === 401 || res.status === 403) recoverRegistration(`heartbeat ${res.status}`);
+    if (res.status === 401 || res.status === 403) { recoverRegistration(`heartbeat ${res.status}`); return; }
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data && adoptDeviceId(data.device_id) && socket && socket.connected) {
+        socket.emit('device:identify', { token: deviceToken });
+      }
+    }
   } catch (e) { /* retry on next tick */ }
 }
 setInterval(heartbeatOnce, 15000);

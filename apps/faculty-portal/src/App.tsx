@@ -23,6 +23,9 @@ import type {
 import { emptyData, normalizeCode, parseAliases, uid } from './lib/types';
 
 type Tab = 'overview' | 'classes' | 'subjects' | 'students' | 'questions' | 'exams' | 'publish' | 'labs' | 'results';
+// Demo mode is a local development aid only: production builds never
+// offer it (faculty must sign in with Gmail).
+const DEMO_ALLOWED = import.meta.env.DEV;
 type Mode = 'supabase' | 'demo';
 
 interface Ctx {
@@ -127,6 +130,7 @@ export default function App() {
   }, [data, facultyId, mode]);
 
   const enterDemo = async () => {
+    if (!DEMO_ALLOWED) return;
     loadedFor.current = 'demo-faculty';
     setMode('demo');
     setProfile({ id: 'demo-faculty', email: 'demo@proctify.local', full_name: 'Demo Faculty', avatar_url: null });
@@ -262,19 +266,22 @@ function LoginScreen({ onDemo, onGmail, banner }: {
               First login creates your faculty account automatically. You only ever
               see your own classes, subjects, students, questions and results.
             </p>
-            <div className="divider"><span>or</span></div>
-            <button className="btn secondary wide" onClick={onDemo}>
-              Try the local demo (no account)
-            </button>
+            {DEMO_ALLOWED && (<>
+              <div className="divider"><span>or</span></div>
+              <button className="btn secondary wide" onClick={onDemo}>
+                Try the local demo (no account)
+              </button>
+            </>)}
           </>
         ) : (
           <>
             <p className="alert warn">
-              <strong>Demo mode:</strong> Supabase is not configured yet
-              (set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>),
-              so Gmail login is unavailable. Demo data stays in this browser only.
+              <strong>Faculty login is not configured yet.</strong>{' '}
+              {DEMO_ALLOWED
+                ? <>Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> for Gmail login, or use the local demo (development only).</>
+                : <>Please contact <a href="mailto:proctify.support@gmail.com">proctify.support@gmail.com</a>.</>}
             </p>
-            <button className="btn wide" onClick={onDemo}>Enter demo mode</button>
+            {DEMO_ALLOWED && <button className="btn wide" onClick={onDemo}>Enter demo mode</button>}
           </>
         )}
       </section>

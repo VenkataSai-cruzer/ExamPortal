@@ -53,7 +53,11 @@ export default function Downloads() {
     setState('loading');
     fetch(RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } })
       .then((r) => {
-        if (r.status === 404) { setState('none'); return null; } // no release published yet
+        // No release yet, or the release host rate-limited us: show the
+        // graceful release-pending note, never a scary error.
+        if (r.status === 404 || r.status === 403 || r.status === 429) {
+          setState('none'); return null;
+        }
         if (!r.ok) throw new Error(String(r.status));
         return r.json() as Promise<Release>;
       })
@@ -68,11 +72,13 @@ export default function Downloads() {
   if (state === 'none') {
     return (
       <div className="download-empty">
-        <p><strong>First public release coming soon.</strong></p>
-        <p className="muted">The Teacher and Student Kiosk installers will appear here
-          automatically as soon as the first version is published. Want Proctify in
+        <p><strong>Installers release pending.</strong></p>
+        <p className="muted">The Proctify Teacher and Student Kiosk installers will
+          appear here automatically as soon as the first release is published.
+          Faculty can already prepare exams in the Faculty Portal. Want Proctify in
           your lab sooner? Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> for
           early access.</p>
+        <button type="button" className="btn secondary" onClick={load}>Check again</button>
       </div>
     );
   }
@@ -105,7 +111,10 @@ export default function Downloads() {
         </span>
       </p>
       {installers.length === 0
-        ? <p className="muted">No installer files in this release yet — please check back shortly.</p>
+        ? <p className="muted"><strong>Installers release pending</strong> for this
+            version — Teacher and Student Kiosk downloads will appear here as soon
+            as they are published. Email{' '}
+            <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> for early access.</p>
         : (
           <ul className="download-list">
             {installers.map((a) => (

@@ -17,7 +17,7 @@ const TITLES: Record<ImportKind, string> = {
 };
 
 /**
- * Upload CSV/Excel or paste rows -> editable preview below -> save only
+ * Upload CSV/Excel/PDF or paste rows -> editable preview below -> save only
  * after review. Nothing is written while previewing.
  */
 export default function ImportPanel({ kind, onSave, onClose }: Props) {
@@ -73,15 +73,15 @@ export default function ImportPanel({ kind, onSave, onClose }: Props) {
         <button className="btn ghost small" onClick={onClose}>Close</button>
       </div>
       <p className="muted small">
-        Upload a CSV or Excel (.xlsx/.xls) file, or paste rows. Extracted data appears
+        Upload a CSV, Excel (.xlsx/.xls) or text-based PDF file, or paste rows. Extracted data appears
         below in an editable preview — fix anything there. Nothing is saved until you
         click <strong>Save reviewed rows</strong>.
       </p>
       <div className="row wrap gap">
-        <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,.xlsx,.xls" className="hidden"
+        <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,.xlsx,.xls,.pdf" className="hidden"
           onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
         <button className="btn secondary" onClick={() => fileRef.current?.click()}>
-          Choose CSV / Excel file
+          Choose CSV / Excel / PDF file
         </button>
         <button className="btn ghost" onClick={() => setPaste(IMPORT_TEMPLATES[kind])}>
           Fill template example

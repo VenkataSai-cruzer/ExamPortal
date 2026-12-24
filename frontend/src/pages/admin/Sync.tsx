@@ -1,14 +1,271 @@
-import {useEffect,useState} from 'react';import api,{apiErrorMessage} from '../../api/client';import{useToast}from'../../context/ToastContext';
-type Exam={id:number;title:string;flow_state:string};type Check={key:string;label:string;ok:boolean;detail:string};type Ready={ready:boolean;checks:Check[];counts:any;exam:any};type Pkg={package_id:string;kind:string;direction:string;exam_id:number;status:string;created_at:string};
-export default function Sync(){const {showToast}=useToast(); const toast={success:(m:string)=>showToast(m),error:(m:string)=>showToast(m,'error')};const[exams,setExams]=useState<Exam[]>([]);const[examId,setExamId]=useState('');const[ready,setReady]=useState<Ready|null>(null);const[packages,setPackages]=useState<Pkg[]>([]);const[busy,setBusy]=useState(false);
-const loadStatus=()=>api.get('/sync/status').then(r=>setPackages(r.data.packages||[])).catch(()=>{});
-useEffect(()=>{api.get('/exams').then(r=>{const list=r.data.exams||r.data||[];setExams(list);if(list[0])setExamId(String(list[0].id))}).catch(e=>toast.error(apiErrorMessage(e)));loadStatus()},[]);
-useEffect(()=>{if(examId)api.get(`/sync/readiness/${examId}`).then(r=>setReady(r.data)).catch(e=>toast.error(apiErrorMessage(e)))},[examId]);
-const download=async(kind:string)=>{setBusy(true);try{const r=await api.get(`/sync/exam/${examId}/${kind}`);const blob=new Blob([JSON.stringify(r.data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=kind==='package'?`proctify-exam-${examId}.sync.json`:`proctify-results-${examId}.sync.json`;a.click();URL.revokeObjectURL(a.href);toast.success('Signed sync package downloaded.');loadStatus()}catch(e){toast.error(apiErrorMessage(e))}finally{setBusy(false)}};
-const importFile=async(file:File)=>{setBusy(true);try{const pkg=JSON.parse(await file.text());const r=await api.post('/sync/import',{package:pkg});toast.success(r.data.message);setExamId(String(r.data.exam_id));setReady(r.data.readiness);loadStatus()}catch(e){toast.error(apiErrorMessage(e))}finally{setBusy(false)}};
-return <div className="page"><div className="page-header"><div><h1>Hybrid Sync</h1><p>Faculty prepare anywhere. Signed package syncs to lab before the slot. Students write only in lab kiosk, offline-safe. No online student mode.</p></div></div>
-<div className="card"><label>Exam<select value={examId} onChange={e=>setExamId(e.target.value)}>{exams.map(e=><option key={e.id} value={e.id}>{e.title} · {e.flow_state}</option>)}</select></label>
-<div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12}}><button className="btn btn-primary" disabled={!examId||busy} onClick={()=>download('package')}>Export exam package</button><button className="btn" disabled={!examId||busy} onClick={()=>download('results-package')}>Export results package</button><label className="btn">Import exam package<input type="file" accept=".json,application/json" hidden onChange={e=>e.target.files?.[0]&&importFile(e.target.files[0])}/></label></div>
-<p className="muted">Answer key/model answers are encrypted inside the package and decrypted only on the lab server. Keep the same CBT_SYNC_PACKAGE_KEY on preparation and lab systems.</p></div>
-{ready&&<div className="card"><h2>Lab readiness: {ready.ready?'READY':'NOT READY'}</h2><div className="grid">{ready.checks.map(c=><div key={c.key} className="card"><strong>{c.ok?'✓':'✗'} {c.label}</strong><p>{c.detail}</p></div>)}</div></div>}
-<div className="card"><h2>Sync status</h2>{packages.length?<table className="table"><thead><tr><th>Package</th><th>Kind</th><th>Direction</th><th>Exam</th><th>Status</th><th>Time</th></tr></thead><tbody>{packages.map(p=><tr key={p.package_id}><td>{p.package_id.slice(0,8)}</td><td>{p.kind}</td><td>{p.direction}</td><td>{p.exam_id||'-'}</td><td>{p.status}</td><td>{p.created_at}</td></tr>)}</tbody></table>:<p>No sync packages yet.</p>}</div></div>}
+import { useEffect, useState } from 'react';
+import api, { apiErrorMessage } from '../../api/client';
+import { useToast } from '../../context/ToastContext';
+
+type Exam = { id: number; title: string; flow_state: string };
+type Check = { key: string; label: string; ok: boolean; detail: string };
+type Ready = {
+  ready: boolean; checks: Check[]; counts: any; exam: any;
+  seating_mode_label?: string; tally?: any;
+};
+type Pkg = {
+  package_id: string; kind: string; direction: string;
+  exam_id: number; status: string; created_at: string;
+};
+type ImportResult = {
+  exam_id: number; seated: number; expected_students: number;
+  spare_systems: number; seating: any; tally: any; readiness: Ready;
+};
+
+export default function Sync() {
+  const { showToast } = useToast();
+  const toast = {
+    success: (m: string) => showToast(m),
+    error: (m: string) => showToast(m, 'error'),
+  };
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [examId, setExamId] = useState('');
+  const [ready, setReady] = useState<Ready | null>(null);
+  const [packages, setPackages] = useState<Pkg[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [seatingMode, setSeatingMode] = useState<'normal' | 'toast'>('normal');
+  const [exactAssignments, setExactAssignments] = useState(false);
+  const [lastImport, setLastImport] = useState<ImportResult | null>(null);
+
+  const loadStatus = () => api.get('/sync/status')
+    .then((r) => setPackages(r.data.packages || [])).catch(() => {});
+
+  useEffect(() => {
+    api.get('/exams').then((r) => {
+      const list = r.data.exams || r.data || [];
+      setExams(list);
+      if (list[0]) setExamId(String(list[0].id));
+    }).catch((e) => toast.error(apiErrorMessage(e)));
+    loadStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (examId) {
+      api.get(`/sync/readiness/${examId}`)
+        .then((r) => setReady(r.data))
+        .catch((e) => toast.error(apiErrorMessage(e)));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [examId]);
+
+  const download = async (kind: string) => {
+    setBusy(true);
+    try {
+      const params = kind === 'package'
+        ? {
+          seating_mode: seatingMode,
+          include_preferred_assignments: exactAssignments ? '1' : '0',
+        }
+        : undefined;
+      const r = await api.get(`/sync/exam/${examId}/${kind}`, { params });
+      const blob = new Blob([JSON.stringify(r.data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = kind === 'package'
+        ? `proctify-exam-${examId}.sync.json`
+        : `proctify-results-${examId}.sync.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast.success(kind === 'package'
+        ? `Signed ${seatingMode === 'toast' ? 'Toast' : 'Normal'} package downloaded. Any lab can import it and auto-seat on its own systems.`
+        : 'Signed results package downloaded.');
+      loadStatus();
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const importFile = async (file: File) => {
+    setBusy(true);
+    try {
+      const pkg = JSON.parse(await file.text());
+      const r = await api.post('/sync/import', { package: pkg });
+      toast.success(r.data.message);
+      setLastImport(r.data);
+      setExamId(String(r.data.exam_id));
+      setReady(r.data.readiness);
+      loadStatus();
+      const list = await api.get('/exams').catch(() => null);
+      if (list) setExams(list.data.exams || list.data || []);
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const tally = lastImport?.tally;
+  const seating = lastImport?.seating;
+
+  return (
+    <div className="page">
+      <div className="page-header">
+        <div>
+          <h1>Hybrid Sync</h1>
+          <p className="page-subtitle">
+            Faculty prepare anywhere: exam, questions, class, review, draft.
+            The package carries the seating choice — not fixed PCs — so any
+            lab can import it, tally the class, auto-seat on its own systems,
+            then Start Kiosk → Start Exam. Students write only in lab kiosk,
+            offline-safe. No online student mode.
+          </p>
+        </div>
+      </div>
+
+      <div className="card">
+        <label>
+          Exam
+          <select value={examId} onChange={(e) => setExamId(e.target.value)}>
+            {exams.map((e) => (
+              <option key={e.id} value={e.id}>{e.title} · {e.flow_state}</option>
+            ))}
+          </select>
+        </label>
+
+        <fieldset style={{ marginTop: 16 }}>
+          <legend>Seating in package</legend>
+          <label style={{ display: 'block', marginTop: 8 }}>
+            <input
+              type="radio" name="seating-mode" value="normal"
+              checked={seatingMode === 'normal'}
+              onChange={() => setSeatingMode('normal')}
+            />{' '}
+            Normal — roll-number order by the importing lab&apos;s physical PC order
+          </label>
+          <label style={{ display: 'block', marginTop: 8 }}>
+            <input
+              type="radio" name="seating-mode" value="toast"
+              checked={seatingMode === 'toast'}
+              onChange={() => setSeatingMode('toast')}
+            />{' '}
+            Toast — random allocation generated in the importing lab
+          </label>
+          <label style={{ display: 'block', marginTop: 12 }}>
+            <input
+              type="checkbox" checked={exactAssignments}
+              onChange={(e) => setExactAssignments(e.target.checked)}
+            />{' '}
+            Keep exact PC assignments from this room (single lab only; leave
+            off if another lab may be used)
+          </label>
+        </fieldset>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}>
+          <button
+            className="btn-primary" disabled={!examId || busy}
+            onClick={() => download('package')}
+          >
+            Export exam package
+          </button>
+          <button
+            className="btn-secondary" disabled={!examId || busy}
+            onClick={() => download('results-package')}
+          >
+            Export results package
+          </button>
+          <label className="btn-secondary" style={{ cursor: 'pointer' }}>
+            Import exam package
+            <input
+              type="file" accept=".json,application/json" hidden
+              onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])}
+            />
+          </label>
+        </div>
+        <p className="page-subtitle">
+          First lab setup stays local: class students and every system&apos;s
+          number/row/seat. On import, Proctify tallies the package class
+          against this lab, reports missing/extra students, and locks
+          seating automatically. Answer key/model answers are encrypted in
+          the package and decrypted only on the lab server.
+        </p>
+      </div>
+
+      {lastImport && tally && seating && (
+        <div className="card">
+          <h2>Import tally &amp; auto-seating</h2>
+          <p>
+            {seating.mode_label}: {lastImport.seated}/{lastImport.expected_students} seated
+            in this lab · {lastImport.spare_systems} spare system(s)
+            {seating.unseated_students?.length
+              ? ` · unseated: ${seating.unseated_students.map((s: any) => s.admission_number).join(', ')}`
+              : ''}
+          </p>
+          <p>
+            Class {tally.class_name || ''}: {tally.matched} already in this lab ·{' '}
+            {tally.added_from_package} added from package ·{' '}
+            {tally.extra_in_lab?.length || 0} extra in lab
+            {tally.extra_in_lab?.length
+              ? ` (${tally.extra_in_lab.map((s: any) => s.admission_number).join(', ')}) — review before Start Kiosk`
+              : ''}
+          </p>
+          {seating.assignments?.length > 0 && (
+            <table className="table">
+              <thead>
+                <tr><th>Roll number</th><th>Assigned system</th><th>Row / Seat</th></tr>
+              </thead>
+              <tbody>
+                {seating.assignments.map((a: any) => (
+                  <tr key={a.admission_number}>
+                    <td>{a.admission_number}</td>
+                    <td>{a.system_number || a.hostname || '-'}</td>
+                    <td>{a.lab_row ? `Row ${a.lab_row}, Seat ${a.lab_seat ?? '-'}` : '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p className="page-subtitle">
+            Next in Exams/Live Monitor: Start Kiosk → Start Exam → Pause/Resume
+            → End Exam, or Stop Kiosk before start. Reassign a stuck system to
+            a spare from Live Monitor. Results and certificates follow End Exam.
+          </p>
+        </div>
+      )}
+
+      {ready && (
+        <div className="card">
+          <h2>Lab readiness: {ready.ready ? 'READY' : 'NOT READY'}</h2>
+          <div className="grid">
+            {ready.checks.map((c) => (
+              <div key={c.key} className="card">
+                <strong>{c.ok ? '✓' : '✗'} {c.label}</strong>
+                <p>{c.detail}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="card">
+        <h2>Sync status</h2>
+        {packages.length ? (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Package</th><th>Kind</th><th>Direction</th>
+                <th>Exam</th><th>Status</th><th>Time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {packages.map((p) => (
+                <tr key={p.package_id}>
+                  <td>{p.package_id.slice(0, 8)}</td><td>{p.kind}</td>
+                  <td>{p.direction}</td><td>{p.exam_id || '-'}</td>
+                  <td>{p.status}</td><td>{p.created_at}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p>No sync packages yet.</p>}
+      </div>
+    </div>
+  );
+}

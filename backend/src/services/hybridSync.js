@@ -1,36 +1,626 @@
-const crypto=require('crypto');const fs=require('fs');const path=require('path');const bcrypt=require('bcryptjs');
-const DATA_DIR=process.env.CBT_DATA_DIR||path.join(__dirname,'..','..','data');
-function canonical(v){if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k]===undefined?null:v[k])).join(',')+'}';return JSON.stringify(v===undefined?null:v)}
-function sha(v){return crypto.createHash('sha256').update(typeof v==='string'?v:canonical(v)).digest('hex')}
-function ensureTable(db){db.exec(`CREATE TABLE IF NOT EXISTS sync_packages(id INTEGER PRIMARY KEY AUTOINCREMENT,package_id TEXT NOT NULL UNIQUE,kind TEXT NOT NULL CHECK(kind IN('exam','results')),direction TEXT NOT NULL CHECK(direction IN('export','import')),exam_id INTEGER REFERENCES exams(id) ON DELETE SET NULL,checksum TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ready',summary TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')))`)}
-function packageKey(){const env=process.env.CBT_SYNC_PACKAGE_KEY;if(env){const b=/^[0-9a-f]{64}$/i.test(env)?Buffer.from(env,'hex'):Buffer.from(env,'base64');if(b.length!==32)throw new Error('CBT_SYNC_PACKAGE_KEY must be 32 bytes (64 hex or base64).');return b}fs.mkdirSync(DATA_DIR,{recursive:true});const f=path.join(DATA_DIR,'sync-package-key');if(!fs.existsSync(f))fs.writeFileSync(f,crypto.randomBytes(32).toString('base64'),{mode:0o600});return Buffer.from(fs.readFileSync(f,'utf8').trim(),'base64')}
-function encrypt(obj){const iv=crypto.randomBytes(12);const c=crypto.createCipheriv('aes-256-gcm',packageKey(),iv);const data=Buffer.concat([c.update(canonical(obj),'utf8'),c.final()]);return{alg:'AES-256-GCM',key_id:sha(packageKey()).slice(0,16),iv:iv.toString('base64url'),tag:c.getAuthTag().toString('base64url'),data:data.toString('base64url')}}
-function decrypt(enc){if(!enc)return null;if(enc.key_id!==sha(packageKey()).slice(0,16))throw new Error('Answer-key encryption key does not match this lab server. Configure the same CBT_SYNC_PACKAGE_KEY used by the preparation portal.');const d=crypto.createDecipheriv('aes-256-gcm',packageKey(),Buffer.from(enc.iv,'base64url'));d.setAuthTag(Buffer.from(enc.tag,'base64url'));return JSON.parse(Buffer.concat([d.update(Buffer.from(enc.data,'base64url')),d.final()]).toString('utf8'))}
-function signing(){const f=path.join(DATA_DIR,'cert-signing-key.pem');fs.mkdirSync(DATA_DIR,{recursive:true});let priv;if(fs.existsSync(f))priv=crypto.createPrivateKey(fs.readFileSync(f,'utf8'));else{priv=crypto.generateKeyPairSync('ed25519').privateKey;fs.writeFileSync(f,priv.export({type:'pkcs8',format:'pem'}),{mode:0o600})}const pub=crypto.createPublicKey(priv).export({type:'spki',format:'pem'});return{priv,pub,keyId:sha(pub).slice(0,16)}}
-function signPackage(payload){const checksum=sha(payload);const s=signing();const signature=crypto.sign(null,Buffer.from(canonical({...payload,checksum})),s.priv).toString('base64url');return{...payload,checksum,signature,signing_key_id:s.keyId,signing_public_key:s.pub}}
-function verifyPackage(pkg){if(!pkg||pkg.format!=='proctify-sync-v1')throw new Error('Not a Proctify sync package.');const{checksum,signature,signing_public_key,signing_key_id,...rest}=pkg;if(sha(rest)!==checksum)throw new Error('Package checksum mismatch — file was changed or corrupted.');const trusted=process.env.CBT_SYNC_TRUSTED_PUBLIC_KEY;if(trusted&&trusted.trim()!==String(signing_public_key||'').trim())throw new Error('Package signer is not trusted by this lab server.');let ok=false;try{ok=crypto.verify(null,Buffer.from(canonical({...rest,checksum})),crypto.createPublicKey(signing_public_key),Buffer.from(signature,'base64url'))}catch{}if(!ok)throw new Error('Package signature verification failed.');return true}
-function record(db,pkg,direction,examId,status='ready'){ensureTable(db);db.prepare(`INSERT INTO sync_packages(package_id,kind,direction,exam_id,checksum,status,summary)VALUES(?,?,?,?,?,?,?)ON CONFLICT(package_id)DO UPDATE SET direction=excluded.direction,exam_id=excluded.exam_id,status=excluded.status,summary=excluded.summary`).run(pkg.package_id,pkg.kind,direction,examId||null,pkg.checksum,status,JSON.stringify(pkg.summary||{}))}
-function buildExamPackage(db,examId){ensureTable(db);const exam=db.prepare(`SELECT e.*,s.name subject_name,c.name class_name FROM exams e JOIN subjects s ON s.id=e.subject_id LEFT JOIN classes c ON c.id=e.class_id WHERE e.id=?`).get(examId);if(!exam)throw Object.assign(new Error('Exam not found.'),{status:404});
-const questions=db.prepare(`SELECT q.id external_id,q.question_text,q.option_a,q.option_b,q.option_c,q.option_d,q.correct_option,q.model_answer,q.question_type,q.difficulty,q.image_path,eq.marks FROM exam_questions eq JOIN questions q ON q.id=eq.question_id WHERE eq.exam_id=? ORDER BY eq.id`).all(examId);
-const students=exam.class_id?db.prepare(`SELECT admission_number,surname,first_name,other_name,active FROM students WHERE class_id=? ORDER BY admission_number`).all(exam.class_id):[];
-const plan=db.prepare(`SELECT*FROM seating_plans WHERE exam_id=? ORDER BY(status='locked')DESC,id DESC LIMIT 1`).get(examId);
-const seating=plan?db.prepare(`SELECT st.admission_number,sa.device_id,sa.seat_position,kd.system_number,kd.lab_row,kd.lab_seat FROM seating_assignments sa JOIN students st ON st.id=sa.student_id LEFT JOIN kiosk_devices kd ON kd.device_id=sa.device_id WHERE sa.plan_id=? ORDER BY sa.seat_position`).all(plan.id):[];
-const answerKey=questions.map(q=>({external_id:q.external_id,correct_option:q.correct_option,model_answer:q.model_answer}));
-const payload={format:'proctify-sync-v1',kind:'exam',package_id:crypto.randomUUID(),created_at:new Date().toISOString(),source:'faculty-preparation',online_student_mode:false,exam:{external_ref:`exam-${exam.id}`,title:exam.title,subject_name:exam.subject_name,class_name:exam.class_name,scheduled_date:exam.scheduled_date,scheduled_time:exam.scheduled_time,duration_minutes:exam.duration_minutes,num_questions:exam.num_questions,pass_mark_percent:exam.pass_mark_percent,shuffle_questions:exam.shuffle_questions,shuffle_options:exam.shuffle_options,instructions:exam.instructions,description:exam.description,negative_marking:exam.negative_marking,adaptive:exam.adaptive,question_delivery:exam.question_delivery,is_practice:exam.is_practice,results_visibility:exam.results_visibility},questions:questions.map(({correct_option,model_answer,...q})=>q),answer_key_encrypted:encrypt(answerKey),students,seating:{mode:plan?.mode||'normal',status:plan?.status||'none',assignments:seating},summary:{questions:questions.length,students:students.length,seated:seating.length}};
-const pkg=signPackage(payload);record(db,pkg,'export',examId,'exported');return pkg}
-function upsertName(db,table,name){if(!name)return null;let r=db.prepare(`SELECT id FROM ${table} WHERE name=?`).get(name);if(!r)r={id:db.prepare(`INSERT INTO ${table}(name)VALUES(?)`).run(name).lastInsertRowid};return r.id}
-function importExamPackage(db,pkg){ensureTable(db);verifyPackage(pkg);if(pkg.kind!=='exam')throw new Error('Package is not an exam package.');const key=decrypt(pkg.answer_key_encrypted);const keyMap=new Map((key||[]).map(x=>[String(x.external_id),x]));
-return db.transaction(()=>{const subjectId=upsertName(db,'subjects',pkg.exam.subject_name);const classId=upsertName(db,'classes',pkg.exam.class_name);
-const studentIds=new Map();for(const s of pkg.students||[]){let row=db.prepare('SELECT id FROM students WHERE admission_number=?').get(s.admission_number);if(row)db.prepare('UPDATE students SET surname=?,first_name=?,other_name=?,class_id=?,active=? WHERE id=?').run(s.surname,s.first_name,s.other_name||null,classId,s.active??1,row.id);else row={id:db.prepare('INSERT INTO students(admission_number,surname,first_name,other_name,class_id,password_hash,active)VALUES(?,?,?,?,?,?,?)').run(s.admission_number,s.surname,s.first_name,s.other_name||null,classId,bcrypt.hashSync(crypto.randomUUID(),10),s.active??1).lastInsertRowid};studentIds.set(s.admission_number,row.id)}
-let exam=db.prepare('SELECT id,flow_state FROM exams WHERE title=? AND subject_id=? AND class_id IS ? ORDER BY id DESC LIMIT 1').get(pkg.exam.title,subjectId,classId);
-if(exam&&['kiosk_lobby','live'].includes(exam.flow_state))throw new Error('This exam is already in lobby/live on the lab server; package import is locked.');
-const e=pkg.exam;if(!exam)exam={id:db.prepare(`INSERT INTO exams(title,subject_id,class_id,scheduled_date,scheduled_time,duration_minutes,num_questions,pass_mark_percent,shuffle_questions,shuffle_options,instructions,description,negative_marking,adaptive,question_delivery,is_practice,results_visibility,flow_state)VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft')`).run(e.title,subjectId,classId,e.scheduled_date||new Date().toISOString().slice(0,10),e.scheduled_time||'09:00',e.duration_minutes||60,e.num_questions||20,e.pass_mark_percent??40,e.shuffle_questions??1,e.shuffle_options??1,e.instructions||null,e.description||null,e.negative_marking||0,e.adaptive||0,e.question_delivery||'same',e.is_practice||0,e.results_visibility||'manual').lastInsertRowid};
-db.prepare('DELETE FROM exam_questions WHERE exam_id=?').run(exam.id);const qids=new Map();
-for(const q of pkg.questions||[]){const k=keyMap.get(String(q.external_id))||{};let row=db.prepare('SELECT id FROM questions WHERE subject_id=? AND question_text=?').get(subjectId,q.question_text);if(!row)row={id:db.prepare(`INSERT INTO questions(subject_id,class_id,question_text,option_a,option_b,option_c,option_d,correct_option,question_type,model_answer,difficulty,image_path)VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(subjectId,classId,q.question_text,q.option_a,q.option_b,q.option_c,q.option_d,k.correct_option||'A',q.question_type||'mcq',k.model_answer||null,q.difficulty||'medium',q.image_path||null).lastInsertRowid};else db.prepare('UPDATE questions SET correct_option=?,model_answer=? WHERE id=?').run(k.correct_option||'A',k.model_answer||null,row.id);qids.set(q.external_id,row.id);db.prepare('INSERT OR IGNORE INTO exam_questions(exam_id,question_id,marks)VALUES(?,?,?)').run(exam.id,row.id,q.marks||0)}
-let unmapped=0;const assignments=pkg.seating?.assignments||[];if(assignments.length){db.prepare('DELETE FROM seating_plans WHERE exam_id=?').run(exam.id);const planId=db.prepare(`INSERT INTO seating_plans(exam_id,mode,status,locked_at)VALUES(?,?,'locked',datetime('now'))`).run(exam.id,pkg.seating.mode==='random'?'random':'normal').lastInsertRowid;for(const a of assignments){const sid=studentIds.get(a.admission_number);if(!sid)continue;const dev=a.system_number?db.prepare('SELECT device_id FROM kiosk_devices WHERE system_number=? AND approved=1 AND is_active=1').get(a.system_number):null;const deviceId=dev?.device_id||a.device_id||`pending:${a.system_number||a.admission_number}`;if(!dev)unmapped++;db.prepare('INSERT OR IGNORE INTO seating_assignments(plan_id,student_id,device_id,seat_position)VALUES(?,?,?,?)').run(planId,sid,deviceId,a.seat_position||null)}db.prepare(`UPDATE exams SET flow_state='seating_published',is_published=1,published_at=datetime('now')WHERE id=?`).run(exam.id)}
-record(db,pkg,'import',exam.id,unmapped?'imported_unmapped_seats':'imported');return{exam_id:exam.id,questions:qids.size,students:studentIds.size,seated:assignments.length,unmapped_seats:unmapped,readiness:readiness(db,exam.id)}})()}
-function readiness(db,examId){ensureTable(db);const exam=db.prepare('SELECT e.*,s.name subject_name,c.name class_name FROM exams e JOIN subjects s ON s.id=e.subject_id LEFT JOIN classes c ON c.id=e.class_id WHERE e.id=?').get(examId);if(!exam)return null;const q=db.prepare('SELECT COUNT(*)c FROM exam_questions WHERE exam_id=?').get(examId).c;const students=exam.class_id?db.prepare('SELECT COUNT(*)c FROM students WHERE class_id=? AND active=1').get(exam.class_id).c:0;const plan=db.prepare(`SELECT*FROM seating_plans WHERE exam_id=? ORDER BY(status='locked')DESC,id DESC LIMIT 1`).get(examId);const seated=plan?db.prepare('SELECT COUNT(*)c FROM seating_assignments WHERE plan_id=?').get(plan.id).c:0;const unmapped=plan?db.prepare(`SELECT COUNT(*)c FROM seating_assignments sa LEFT JOIN kiosk_devices kd ON kd.device_id=sa.device_id AND kd.approved=1 AND kd.is_active=1 WHERE sa.plan_id=? AND kd.device_id IS NULL`).get(plan.id).c:0;const online=db.prepare(`SELECT COUNT(*)c FROM kiosk_devices WHERE approved=1 AND is_active=1 AND last_heartbeat IS NOT NULL AND last_heartbeat>=datetime('now','-90 seconds')`).get().c;const approved=db.prepare(`SELECT COUNT(*)c FROM kiosk_devices WHERE approved=1 AND is_active=1`).get().c;const cameras=db.prepare(`SELECT COUNT(*)c FROM cctv_cameras WHERE enabled=1`).get().c;const pkg=db.prepare('SELECT*FROM sync_packages WHERE exam_id=? ORDER BY id DESC LIMIT 1').get(examId)||null;
-const checks=[{key:'package',label:'Exam package synced',ok:!!pkg,detail:pkg?`${pkg.direction} · ${pkg.status}`:'No sync package recorded'},{key:'questions',label:'Questions ready',ok:q>=Math.min(exam.num_questions,q)&&q>0,detail:`${q} in pool · ${exam.num_questions} per student`},{key:'students',label:'Students ready',ok:students>0,detail:`${students} active in ${exam.class_name||'class'}`},{key:'seating',label:'Seating complete',ok:seated>0&&seated>=students&&unmapped===0,detail:`${seated}/${students} seated · ${unmapped} unmapped`},{key:'pcs',label:'Lab PCs online',ok:online>=seated&&seated>0,detail:`${online} online · ${approved} approved · ${Math.max(0,online-seated)} spare`},{key:'cameras',label:'Cameras configured',ok:cameras>0,detail:`${cameras} enabled`},{key:'flow',label:'Exam state',ok:['seating_published','kiosk_lobby','live','ended'].includes(exam.flow_state),detail:exam.flow_state}];return{exam:{id:exam.id,title:exam.title,subject_name:exam.subject_name,class_name:exam.class_name,flow_state:exam.flow_state},ready:checks.filter(c=>c.key!=='cameras').every(c=>c.ok),checks,counts:{questions:q,students,seated,unmapped,online,approved,spare:Math.max(0,online-seated),cameras},package:pkg}}
-function buildResultsPackage(db,examId){ensureTable(db);const exam=db.prepare('SELECT e.*,s.name subject_name,c.name class_name FROM exams e JOIN subjects s ON s.id=e.subject_id LEFT JOIN classes c ON c.id=e.class_id WHERE e.id=?').get(examId);if(!exam)throw Object.assign(new Error('Exam not found.'),{status:404});const attempts=db.prepare(`SELECT a.*,st.admission_number,st.surname,st.first_name FROM exam_attempts a JOIN students st ON st.id=a.student_id WHERE a.exam_id=? ORDER BY st.admission_number`).all(examId);for(const a of attempts)a.answers=db.prepare('SELECT question_id,selected_option,is_skipped,is_flagged,text_answer,manual_marks,manual_feedback,answered_at FROM attempt_answers WHERE attempt_id=?').all(a.id);const certificates=db.prepare('SELECT certificate_number,attempt_id,student_id,score,total_questions,percentage,passed,issued_at,status,signature,signing_key_id FROM certificates WHERE exam_id=?').all(examId);const payload={format:'proctify-sync-v1',kind:'results',package_id:crypto.randomUUID(),created_at:new Date().toISOString(),source:'lab-server',online_student_mode:false,exam:{external_ref:`exam-${exam.id}`,title:exam.title,subject_name:exam.subject_name,class_name:exam.class_name,flow_state:exam.flow_state},attempts,certificates,summary:{attempts:attempts.length,submitted:attempts.filter(a=>['submitted','auto_submitted'].includes(a.status)).length,certificates:certificates.length}};const pkg=signPackage(payload);record(db,pkg,'export',examId,'results_exported');return pkg}
-function syncStatus(db){ensureTable(db);return{model:'faculty-prepare-online-lab-execute-offline',online_student_mode:false,packages:db.prepare('SELECT package_id,kind,direction,exam_id,checksum,status,summary,created_at FROM sync_packages ORDER BY id DESC LIMIT 50').all(),counts:db.prepare(`SELECT direction,kind,COUNT(*)c FROM sync_packages GROUP BY direction,kind`).all()}}
-module.exports={buildExamPackage,importExamPackage,buildResultsPackage,readiness,syncStatus,verifyPackage,ensureTable,canonical,sha};
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const bcrypt = require('bcryptjs');
+
+const DATA_DIR = process.env.CBT_DATA_DIR || path.join(__dirname, '..', '..', 'data');
+
+function canonical(v) {
+  if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+  if (v && typeof v === 'object') {
+    return '{' + Object.keys(v).sort()
+      .map((k) => JSON.stringify(k) + ':' + canonical(v[k] === undefined ? null : v[k]))
+      .join(',') + '}';
+  }
+  return JSON.stringify(v === undefined ? null : v);
+}
+function sha(v) {
+  return crypto.createHash('sha256').update(typeof v === 'string' ? v : canonical(v)).digest('hex');
+}
+function ensureTable(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS sync_packages(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    package_id TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK(kind IN('exam','results')),
+    direction TEXT NOT NULL CHECK(direction IN('export','import')),
+    exam_id INTEGER REFERENCES exams(id) ON DELETE SET NULL,
+    checksum TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ready',
+    summary TEXT,
+    created_at TEXT NOT NULL DEFAULT(datetime('now')))`);
+}
+function packageKey() {
+  const env = process.env.CBT_SYNC_PACKAGE_KEY;
+  if (env) {
+    const b = /^[0-9a-f]{64}$/i.test(env) ? Buffer.from(env, 'hex') : Buffer.from(env, 'base64');
+    if (b.length !== 32) throw new Error('CBT_SYNC_PACKAGE_KEY must be 32 bytes (64 hex or base64).');
+    return b;
+  }
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const f = path.join(DATA_DIR, 'sync-package-key');
+  if (!fs.existsSync(f)) fs.writeFileSync(f, crypto.randomBytes(32).toString('base64'), { mode: 0o600 });
+  return Buffer.from(fs.readFileSync(f, 'utf8').trim(), 'base64');
+}
+function encrypt(obj) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', packageKey(), iv);
+  const data = Buffer.concat([c.update(canonical(obj), 'utf8'), c.final()]);
+  return {
+    alg: 'AES-256-GCM', key_id: sha(packageKey()).slice(0, 16),
+    iv: iv.toString('base64url'), tag: c.getAuthTag().toString('base64url'),
+    data: data.toString('base64url'),
+  };
+}
+function decrypt(enc) {
+  if (!enc) return null;
+  if (enc.key_id !== sha(packageKey()).slice(0, 16)) {
+    throw new Error('Answer-key encryption key does not match this lab server. Configure the same CBT_SYNC_PACKAGE_KEY used by the preparation portal.');
+  }
+  const d = crypto.createDecipheriv('aes-256-gcm', packageKey(), Buffer.from(enc.iv, 'base64url'));
+  d.setAuthTag(Buffer.from(enc.tag, 'base64url'));
+  return JSON.parse(Buffer.concat([d.update(Buffer.from(enc.data, 'base64url')), d.final()]).toString('utf8'));
+}
+function signing() {
+  const f = path.join(DATA_DIR, 'cert-signing-key.pem');
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  let priv;
+  if (fs.existsSync(f)) priv = crypto.createPrivateKey(fs.readFileSync(f, 'utf8'));
+  else {
+    priv = crypto.generateKeyPairSync('ed25519').privateKey;
+    fs.writeFileSync(f, priv.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  }
+  const pub = crypto.createPublicKey(priv).export({ type: 'spki', format: 'pem' });
+  return { priv, pub, keyId: sha(pub).slice(0, 16) };
+}
+function signPackage(payload) {
+  const checksum = sha(payload);
+  const s = signing();
+  const signature = crypto.sign(null, Buffer.from(canonical({ ...payload, checksum })), s.priv).toString('base64url');
+  return { ...payload, checksum, signature, signing_key_id: s.keyId, signing_public_key: s.pub };
+}
+function verifyPackage(pkg) {
+  if (!pkg || pkg.format !== 'proctify-sync-v1') throw new Error('Not a Proctify sync package.');
+  const { checksum, signature, signing_public_key, signing_key_id, ...rest } = pkg;
+  if (sha(rest) !== checksum) throw new Error('Package checksum mismatch — file was changed or corrupted.');
+  const trusted = process.env.CBT_SYNC_TRUSTED_PUBLIC_KEY;
+  if (trusted && trusted.trim() !== String(signing_public_key || '').trim()) {
+    throw new Error('Package signer is not trusted by this lab server.');
+  }
+  let ok = false;
+  try {
+    ok = crypto.verify(null, Buffer.from(canonical({ ...rest, checksum })),
+      crypto.createPublicKey(signing_public_key), Buffer.from(signature, 'base64url'));
+  } catch { /* handled below */ }
+  if (!ok) throw new Error('Package signature verification failed.');
+  return true;
+}
+function record(db, pkg, direction, examId, status = 'ready', summary = pkg.summary || {}) {
+  ensureTable(db);
+  db.prepare(`INSERT INTO sync_packages(package_id,kind,direction,exam_id,checksum,status,summary)
+    VALUES(?,?,?,?,?,?,?)
+    ON CONFLICT(package_id) DO UPDATE SET direction=excluded.direction,
+      exam_id=excluded.exam_id,status=excluded.status,summary=excluded.summary`)
+    .run(pkg.package_id, pkg.kind, direction, examId || null, pkg.checksum, status, JSON.stringify(summary));
+}
+
+// Teacher language is Normal / Toast. The database/package store
+// Normal as "normal" and Toast as "random".
+function normalizeSeatingMode(mode, fallback = 'normal') {
+  const value = String(mode || '').trim().toLowerCase();
+  if (['toast', 'random'].includes(value)) return 'random';
+  if (value === 'normal') return 'normal';
+  return fallback === 'random' ? 'random' : 'normal';
+}
+function seatingModeLabel(mode) {
+  return normalizeSeatingMode(mode) === 'random' ? 'Toast (random)' : 'Normal (roll-number order)';
+}
+function admissionOrder(a, b) {
+  return String(a.admission_number).localeCompare(
+    String(b.admission_number), undefined, { numeric: true });
+}
+// A lab's own physical layout decides where seats are: row, then seat,
+// then permanent system number. This is deliberately local to the lab
+// importing the package, so the same package works in another lab.
+function physicalOrder(a, b) {
+  const row = (a.lab_row ?? 9999) - (b.lab_row ?? 9999);
+  if (row) return row;
+  const seat = (a.lab_seat ?? 9999) - (b.lab_seat ?? 9999);
+  if (seat) return seat;
+  return String(a.system_number || a.hostname || a.device_id)
+    .localeCompare(String(b.system_number || b.hostname || b.device_id), undefined, { numeric: true });
+}
+// Toast must be random between labs but stable if the same package is
+// re-imported into the same lab before Start Kiosk. Seed it from the
+// package plus this lab's device set; another lab has different devices
+// and therefore gets its own allocation.
+function seededShuffle(items, seedText) {
+  const out = [...items];
+  let state = crypto.createHash('sha256').update(seedText).digest().readUInt32LE(0) || 1;
+  const next = () => {
+    state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
+    return (state >>> 0) / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+function buildExamPackage(db, examId, options = {}) {
+  ensureTable(db);
+  const exam = db.prepare(`SELECT e.*,s.name subject_name,c.name class_name
+    FROM exams e JOIN subjects s ON s.id=e.subject_id
+    LEFT JOIN classes c ON c.id=e.class_id WHERE e.id=?`).get(examId);
+  if (!exam) throw Object.assign(new Error('Exam not found.'), { status: 404 });
+  const questions = db.prepare(`SELECT q.id external_id,q.question_text,q.option_a,q.option_b,
+      q.option_c,q.option_d,q.correct_option,q.model_answer,q.question_type,q.difficulty,
+      q.image_path,eq.marks
+    FROM exam_questions eq JOIN questions q ON q.id=eq.question_id
+    WHERE eq.exam_id=? ORDER BY eq.id`).all(examId);
+  const students = exam.class_id
+    ? db.prepare(`SELECT admission_number,surname,first_name,other_name,active
+        FROM students WHERE class_id=? ORDER BY admission_number`).all(exam.class_id)
+    : [];
+  const plan = db.prepare(`SELECT * FROM seating_plans WHERE exam_id=?
+    ORDER BY(status='locked') DESC,id DESC LIMIT 1`).get(examId);
+  const mode = normalizeSeatingMode(options.seatingMode || options.seating_mode, plan?.mode || 'normal');
+  const includePreferredAssignments = options.includePreferredAssignments === true
+    || options.include_preferred_assignments === true
+    || options.preferAssignments === true;
+  // Default packages are lab-agnostic: they carry the teacher's seating
+  // choice, not this room's PCs. Exact assignments are an explicit
+  // single-lab option, retained for compatibility.
+  const preferredAssignments = includePreferredAssignments && plan
+    ? db.prepare(`SELECT st.admission_number,sa.seat_position,kd.system_number,kd.lab_row,kd.lab_seat
+        FROM seating_assignments sa JOIN students st ON st.id=sa.student_id
+        LEFT JOIN kiosk_devices kd ON kd.device_id=sa.device_id
+        WHERE sa.plan_id=? ORDER BY sa.seat_position`).all(plan.id)
+    : [];
+  const answerKey = questions.map((q) => ({
+    external_id: q.external_id, correct_option: q.correct_option, model_answer: q.model_answer,
+  }));
+  const expectedStudents = students.filter((s) => s.active !== 0).length;
+  const payload = {
+    format: 'proctify-sync-v1', kind: 'exam', package_id: crypto.randomUUID(),
+    created_at: new Date().toISOString(), source: 'faculty-preparation',
+    online_student_mode: false,
+    exam: {
+      external_ref: `exam-${exam.id}`, title: exam.title,
+      subject_name: exam.subject_name, class_name: exam.class_name,
+      scheduled_date: exam.scheduled_date, scheduled_time: exam.scheduled_time,
+      duration_minutes: exam.duration_minutes, num_questions: exam.num_questions,
+      pass_mark_percent: exam.pass_mark_percent,
+      shuffle_questions: exam.shuffle_questions, shuffle_options: exam.shuffle_options,
+      instructions: exam.instructions, description: exam.description,
+      negative_marking: exam.negative_marking, adaptive: exam.adaptive,
+      question_delivery: exam.question_delivery, is_practice: exam.is_practice,
+      results_visibility: exam.results_visibility,
+    },
+    questions: questions.map(({ correct_option, model_answer, ...q }) => q),
+    answer_key_encrypted: encrypt(answerKey),
+    students,
+    seating: {
+      mode,
+      mode_label: seatingModeLabel(mode),
+      lab_agnostic: !includePreferredAssignments,
+      prefer_assignments: includePreferredAssignments,
+      // Empty by default. The importing lab generates assignments from
+      // its own approved systems and physical layout.
+      assignments: preferredAssignments,
+    },
+    summary: {
+      questions: questions.length, students: students.length,
+      expected_students: expectedStudents, seating_mode: mode,
+      lab_agnostic: !includePreferredAssignments,
+    },
+  };
+  const pkg = signPackage(payload);
+  record(db, pkg, 'export', examId, 'exported');
+  return pkg;
+}
+
+function findNameId(db, table, name) {
+  if (!name) return null;
+  const row = db.prepare(`SELECT id FROM ${table} WHERE name=? COLLATE NOCASE`).get(String(name).trim());
+  return row?.id || null;
+}
+function upsertName(db, table, name) {
+  if (!name) return null;
+  const clean = String(name).trim();
+  return findNameId(db, table, clean)
+    || db.prepare(`INSERT INTO ${table}(name) VALUES(?)`).run(clean).lastInsertRowid;
+}
+function studentSummary(s) {
+  return {
+    admission_number: s.admission_number,
+    name: [s.surname, s.first_name, s.other_name].filter(Boolean).join(' ').trim(),
+  };
+}
+
+function importExamPackage(db, pkg) {
+  ensureTable(db);
+  verifyPackage(pkg);
+  if (pkg.kind !== 'exam') throw new Error('Package is not an exam package.');
+  const key = decrypt(pkg.answer_key_encrypted);
+  const keyMap = new Map((key || []).map((x) => [String(x.external_id), x]));
+  const mode = normalizeSeatingMode(pkg.seating?.mode);
+  const packageStudents = [...(pkg.students || [])]
+    .filter((s) => s?.admission_number)
+    .sort(admissionOrder);
+  const expectedStudents = packageStudents.filter((s) => s.active !== 0);
+
+  return db.transaction(() => {
+    // Tally against the lab's one-time setup BEFORE importing the roster.
+    // Missing package students are then added from the package; extra
+    // students already in the lab class are reported, never deleted or
+    // silently seated for an exam they are not in.
+    const existingClassId = findNameId(db, 'classes', pkg.exam.class_name);
+    const labClassBefore = existingClassId
+      ? db.prepare('SELECT * FROM students WHERE class_id=? AND active=1').all(existingClassId)
+      : [];
+    const labBeforeByAdmission = new Map(labClassBefore.map((s) => [String(s.admission_number), s]));
+    const expectedAdmissions = new Set(expectedStudents.map((s) => String(s.admission_number)));
+    const matchedBefore = expectedStudents.filter((s) => labBeforeByAdmission.has(String(s.admission_number)));
+    const missingBefore = expectedStudents.filter((s) => !labBeforeByAdmission.has(String(s.admission_number)));
+    const extraBefore = labClassBefore.filter((s) => !expectedAdmissions.has(String(s.admission_number)));
+
+    const subjectId = upsertName(db, 'subjects', pkg.exam.subject_name);
+    const classId = upsertName(db, 'classes', pkg.exam.class_name);
+    const studentIds = new Map();
+    for (const s of packageStudents) {
+      let row = db.prepare('SELECT id FROM students WHERE admission_number=?').get(s.admission_number);
+      if (row) {
+        db.prepare('UPDATE students SET surname=?,first_name=?,other_name=?,class_id=?,active=? WHERE id=?')
+          .run(s.surname, s.first_name, s.other_name || null, classId, s.active ?? 1, row.id);
+      } else {
+        row = {
+          id: db.prepare(`INSERT INTO students
+            (admission_number,surname,first_name,other_name,class_id,password_hash,active)
+            VALUES(?,?,?,?,?,?,?)`)
+            .run(s.admission_number, s.surname, s.first_name, s.other_name || null,
+              classId, bcrypt.hashSync(crypto.randomUUID(), 10), s.active ?? 1).lastInsertRowid,
+        };
+      }
+      studentIds.set(String(s.admission_number), row.id);
+    }
+
+    let exam = db.prepare(`SELECT id,flow_state FROM exams
+      WHERE title=? AND subject_id=? AND class_id IS ? ORDER BY id DESC LIMIT 1`)
+      .get(pkg.exam.title, subjectId, classId);
+    if (exam && ['kiosk_lobby', 'live', 'ended'].includes(exam.flow_state)) {
+      throw new Error('This exam is already in lobby/live/ended on the lab server; package import is locked.');
+    }
+    if (exam) {
+      const attempts = db.prepare('SELECT COUNT(*) c FROM exam_attempts WHERE exam_id=?').get(exam.id).c;
+      if (attempts > 0) throw new Error('Students already have attempts for this exam; package import is locked.');
+    }
+    const e = pkg.exam;
+    const examValues = [
+      e.title, subjectId, classId,
+      e.scheduled_date || new Date().toISOString().slice(0, 10),
+      e.scheduled_time || '09:00', e.duration_minutes || 60, e.num_questions || 20,
+      e.pass_mark_percent ?? 40, e.shuffle_questions ?? 1, e.shuffle_options ?? 1,
+      e.instructions || null, e.description || null, e.negative_marking || 0,
+      e.adaptive || 0, e.question_delivery || 'same', e.is_practice || 0,
+      e.results_visibility || 'manual',
+    ];
+    if (!exam) {
+      exam = {
+        id: db.prepare(`INSERT INTO exams
+          (title,subject_id,class_id,scheduled_date,scheduled_time,duration_minutes,
+           num_questions,pass_mark_percent,shuffle_questions,shuffle_options,instructions,
+           description,negative_marking,adaptive,question_delivery,is_practice,
+           results_visibility,flow_state)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft')`).run(...examValues).lastInsertRowid,
+      };
+    } else {
+      db.prepare(`UPDATE exams SET title=?,subject_id=?,class_id=?,scheduled_date=?,
+          scheduled_time=?,duration_minutes=?,num_questions=?,pass_mark_percent=?,
+          shuffle_questions=?,shuffle_options=?,instructions=?,description=?,
+          negative_marking=?,adaptive=?,question_delivery=?,is_practice=?,
+          results_visibility=? WHERE id=?`).run(...examValues, exam.id);
+    }
+
+    db.prepare('DELETE FROM exam_questions WHERE exam_id=?').run(exam.id);
+    const qids = new Map();
+    for (const q of pkg.questions || []) {
+      const k = keyMap.get(String(q.external_id)) || {};
+      let row = db.prepare('SELECT id FROM questions WHERE subject_id=? AND question_text=?')
+        .get(subjectId, q.question_text);
+      if (!row) {
+        row = {
+          id: db.prepare(`INSERT INTO questions
+            (subject_id,class_id,question_text,option_a,option_b,option_c,option_d,
+             correct_option,question_type,model_answer,difficulty,image_path)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+            .run(subjectId, classId, q.question_text, q.option_a, q.option_b, q.option_c,
+              q.option_d, k.correct_option || 'A', q.question_type || 'mcq',
+              k.model_answer || null, q.difficulty || 'medium', q.image_path || null).lastInsertRowid,
+        };
+      } else {
+        db.prepare('UPDATE questions SET correct_option=?,model_answer=? WHERE id=?')
+          .run(k.correct_option || 'A', k.model_answer || null, row.id);
+      }
+      qids.set(q.external_id, row.id);
+      db.prepare('INSERT OR IGNORE INTO exam_questions(exam_id,question_id,marks) VALUES(?,?,?)')
+        .run(exam.id, row.id, q.marks || 0);
+    }
+
+    // Auto-seat in THIS lab. Approved systems and their physical layout
+    // come from the importing lab's one-time setup, never from the
+    // preparation room, unless exact assignments were explicitly chosen.
+    const devices = db.prepare(`SELECT * FROM kiosk_devices
+      WHERE approved=1 AND is_active=1`).all().sort(physicalOrder);
+    const preferAssignments = pkg.seating?.prefer_assignments === true
+      && Array.isArray(pkg.seating?.assignments) && pkg.seating.assignments.length > 0;
+    let pairs = [];
+    let unmapped = 0;
+    if (preferAssignments) {
+      const bySystem = new Map(devices.filter((d) => d.system_number)
+        .map((d) => [String(d.system_number).toLowerCase(), d]));
+      const usedDevices = new Set();
+      for (const a of [...pkg.seating.assignments].sort((x, y) => (x.seat_position || 9999) - (y.seat_position || 9999))) {
+        const student = expectedStudents.find((s) => String(s.admission_number) === String(a.admission_number));
+        if (!student) continue;
+        const dev = a.system_number ? bySystem.get(String(a.system_number).toLowerCase()) : null;
+        if (!dev || usedDevices.has(dev.device_id)) { unmapped++; continue; }
+        usedDevices.add(dev.device_id);
+        pairs.push({ student, device: dev });
+      }
+      pairs.sort((a, b) => physicalOrder(a.device, b.device));
+    } else {
+      const orderedStudents = mode === 'random'
+        ? seededShuffle(expectedStudents,
+          `${pkg.package_id}|${devices.map((d) => d.device_id).join(',')}|${[...expectedAdmissions].join(',')}`)
+        : expectedStudents;
+      pairs = orderedStudents.slice(0, devices.length)
+        .map((student, i) => ({ student, device: devices[i] }))
+        .sort((a, b) => physicalOrder(a.device, b.device));
+    }
+    const seatedAdmissions = new Set(pairs.map((p) => String(p.student.admission_number)));
+    const unseated = expectedStudents.filter((s) => !seatedAdmissions.has(String(s.admission_number)));
+    const usedDeviceIds = new Set(pairs.map((p) => p.device.device_id));
+    const spareDevices = devices.filter((d) => !usedDeviceIds.has(d.device_id));
+
+    db.prepare('DELETE FROM seating_plans WHERE exam_id=?').run(exam.id);
+    const planId = db.prepare(`INSERT INTO seating_plans(exam_id,mode,status,locked_at)
+      VALUES(?,?,'locked',datetime('now'))`).run(exam.id, mode).lastInsertRowid;
+    const insertAssignment = db.prepare(`INSERT INTO seating_assignments
+      (plan_id,student_id,device_id,seat_position) VALUES(?,?,?,?)`);
+    pairs.forEach((pair, i) => {
+      insertAssignment.run(planId, studentIds.get(String(pair.student.admission_number)),
+        pair.device.device_id, i + 1);
+    });
+    const seatingComplete = expectedStudents.length > 0 && unseated.length === 0 && unmapped === 0;
+    if (seatingComplete) {
+      db.prepare(`UPDATE exams SET flow_state='seating_published',is_published=1,
+        is_released=0,published_at=datetime('now') WHERE id=?`).run(exam.id);
+    } else {
+      // Do not pretend the lab is ready with too few systems. The plan
+      // still records the teacher's mode; approve more PCs, then
+      // re-import or regenerate seating before Publish/Start Kiosk.
+      db.prepare(`UPDATE exams SET flow_state='draft',is_published=0,is_released=0 WHERE id=?`)
+        .run(exam.id);
+    }
+
+    const tally = {
+      class_name: pkg.exam.class_name || null,
+      package_students: expectedStudents.length,
+      lab_students_before_import: labClassBefore.length,
+      matched: matchedBefore.length,
+      missing_in_lab_before_import: missingBefore.map(studentSummary),
+      added_from_package: missingBefore.length,
+      extra_in_lab: extraBefore.map(studentSummary),
+    };
+    const seating = {
+      mode, mode_label: seatingModeLabel(mode),
+      lab_agnostic: !preferAssignments,
+      prefer_assignments: preferAssignments,
+      plan_id: planId,
+      seated: pairs.length,
+      expected_students: expectedStudents.length,
+      unseated_students: unseated.map(studentSummary),
+      approved_systems: devices.length,
+      spare_systems: spareDevices.length,
+      assignments: pairs.map((pair, i) => ({
+        admission_number: pair.student.admission_number,
+        system_number: pair.device.system_number || null,
+        hostname: pair.device.hostname || null,
+        lab_row: pair.device.lab_row ?? null,
+        lab_seat: pair.device.lab_seat ?? null,
+        seat_position: i + 1,
+      })),
+    };
+    const importSummary = {
+      ...(pkg.summary || {}),
+      expected_students: expectedStudents.length,
+      expected_admissions: [...expectedAdmissions],
+      seating_mode: mode,
+      lab_agnostic: !preferAssignments,
+      tally,
+      seating: {
+        seated: pairs.length, unseated: unseated.length,
+        approved_systems: devices.length, spare_systems: spareDevices.length,
+      },
+    };
+    const status = !seatingComplete
+      ? 'imported_seating_incomplete'
+      : extraBefore.length ? 'imported_class_tally_attention' : 'imported';
+    record(db, pkg, 'import', exam.id, status, importSummary);
+    return {
+      exam_id: exam.id,
+      questions: qids.size,
+      students: studentIds.size,
+      expected_students: expectedStudents.length,
+      seated: pairs.length,
+      unseated: unseated.length,
+      unseated_students: seating.unseated_students,
+      unmapped_seats: unmapped,
+      spare_systems: spareDevices.length,
+      seating_mode: mode,
+      seating,
+      tally,
+      readiness: readiness(db, exam.id),
+    };
+  })();
+}
+
+function readiness(db, examId) {
+  ensureTable(db);
+  const exam = db.prepare(`SELECT e.*,s.name subject_name,c.name class_name
+    FROM exams e JOIN subjects s ON s.id=e.subject_id
+    LEFT JOIN classes c ON c.id=e.class_id WHERE e.id=?`).get(examId);
+  if (!exam) return null;
+  const q = db.prepare('SELECT COUNT(*) c FROM exam_questions WHERE exam_id=?').get(examId).c;
+  const labStudents = exam.class_id
+    ? db.prepare('SELECT admission_number,surname,first_name,other_name FROM students WHERE class_id=? AND active=1').all(exam.class_id)
+    : [];
+  const plan = db.prepare(`SELECT * FROM seating_plans WHERE exam_id=?
+    ORDER BY(status='locked') DESC,id DESC LIMIT 1`).get(examId);
+  const seated = plan
+    ? db.prepare('SELECT COUNT(*) c FROM seating_assignments WHERE plan_id=?').get(plan.id).c : 0;
+  const unmapped = plan
+    ? db.prepare(`SELECT COUNT(*) c FROM seating_assignments sa
+        LEFT JOIN kiosk_devices kd ON kd.device_id=sa.device_id
+          AND kd.approved=1 AND kd.is_active=1
+        WHERE sa.plan_id=? AND kd.device_id IS NULL`).get(plan.id).c : 0;
+  const online = db.prepare(`SELECT COUNT(*) c FROM kiosk_devices
+    WHERE approved=1 AND is_active=1 AND last_heartbeat IS NOT NULL
+      AND last_heartbeat>=datetime('now','-90 seconds')`).get().c;
+  const approved = db.prepare(`SELECT COUNT(*) c FROM kiosk_devices
+    WHERE approved=1 AND is_active=1`).get().c;
+  const cameras = db.prepare('SELECT COUNT(*) c FROM cctv_cameras WHERE enabled=1').get().c;
+  const pkg = db.prepare(`SELECT * FROM sync_packages WHERE exam_id=? AND direction='import'
+    ORDER BY id DESC LIMIT 1`).get(examId)
+    || db.prepare('SELECT * FROM sync_packages WHERE exam_id=? ORDER BY id DESC LIMIT 1').get(examId)
+    || null;
+  let importSummary = {};
+  try { importSummary = JSON.parse(pkg?.summary || '{}'); } catch { importSummary = {}; }
+  const expectedAdmissions = Array.isArray(importSummary.expected_admissions)
+    ? importSummary.expected_admissions.map(String) : null;
+  const labAdmissions = new Set(labStudents.map((s) => String(s.admission_number)));
+  const expected = expectedAdmissions ? expectedAdmissions.length : labStudents.length;
+  const missingNow = expectedAdmissions
+    ? expectedAdmissions.filter((a) => !labAdmissions.has(a)) : [];
+  const extraNow = expectedAdmissions
+    ? labStudents.filter((s) => !expectedAdmissions.includes(String(s.admission_number))) : [];
+  const mode = plan?.mode || importSummary.seating_mode || 'normal';
+  const spare = Math.max(0, approved - seated);
+  const onlineSpare = Math.max(0, online - seated);
+  const checks = [
+    {
+      key: 'package', label: 'Exam package synced', ok: !!pkg,
+      detail: pkg ? `${pkg.direction} · ${pkg.status}` : 'No sync package recorded',
+    },
+    {
+      key: 'questions', label: 'Questions ready', ok: q > 0 && q >= Math.min(exam.num_questions, q),
+      detail: `${q} in pool · ${exam.num_questions} per student`,
+    },
+    {
+      key: 'students', label: 'Students ready', ok: expected > 0 && missingNow.length === 0,
+      detail: `${expected} expected in ${exam.class_name || 'class'} · ${labStudents.length} active in this lab`,
+    },
+    {
+      key: 'class_tally', label: 'Class tally',
+      ok: !!expectedAdmissions && missingNow.length === 0 && extraNow.length === 0,
+      detail: expectedAdmissions
+        ? `${expected - missingNow.length}/${expected} package students in lab class · ${extraNow.length} extra in lab`
+        : 'No imported package roster to tally against this lab class',
+    },
+    {
+      key: 'seating', label: 'Seating complete',
+      ok: expected > 0 && seated >= expected && unmapped === 0,
+      detail: `${seatingModeLabel(mode)} · ${seated}/${expected} seated in this lab · ${unmapped} unmapped · ${spare} spare system(s)`,
+    },
+    {
+      key: 'pcs', label: 'Lab PCs online', ok: seated > 0 && online >= seated,
+      detail: `${online} online · ${approved} approved · ${onlineSpare} online spare`,
+    },
+    {
+      key: 'cameras', label: 'Cameras configured', ok: cameras > 0,
+      detail: `${cameras} enabled`,
+    },
+    {
+      key: 'flow', label: 'Exam state',
+      ok: ['seating_published', 'kiosk_lobby', 'live', 'ended'].includes(exam.flow_state),
+      detail: exam.flow_state,
+    },
+  ];
+  return {
+    exam: {
+      id: exam.id, title: exam.title, subject_name: exam.subject_name,
+      class_name: exam.class_name, flow_state: exam.flow_state,
+    },
+    ready: checks.filter((c) => c.key !== 'cameras').every((c) => c.ok),
+    checks,
+    counts: {
+      questions: q, students: labStudents.length, expected_students: expected,
+      missing_students: missingNow.length, extra_students: extraNow.length,
+      seated, unmapped, online, approved, spare, online_spare: onlineSpare, cameras,
+    },
+    seating_mode: mode,
+    seating_mode_label: seatingModeLabel(mode),
+    tally: {
+      expected_students: expected,
+      lab_students: labStudents.length,
+      missing_in_lab: missingNow,
+      extra_in_lab: extraNow.map(studentSummary),
+      import_tally: importSummary.tally || null,
+    },
+    package: pkg,
+  };
+}
+
+function buildResultsPackage(db, examId) {
+  ensureTable(db);
+  const exam = db.prepare(`SELECT e.*,s.name subject_name,c.name class_name
+    FROM exams e JOIN subjects s ON s.id=e.subject_id
+    LEFT JOIN classes c ON c.id=e.class_id WHERE e.id=?`).get(examId);
+  if (!exam) throw Object.assign(new Error('Exam not found.'), { status: 404 });
+  const attempts = db.prepare(`SELECT a.*,st.admission_number,st.surname,st.first_name
+    FROM exam_attempts a JOIN students st ON st.id=a.student_id
+    WHERE a.exam_id=? ORDER BY st.admission_number`).all(examId);
+  for (const a of attempts) {
+    a.answers = db.prepare(`SELECT question_id,selected_option,is_skipped,is_flagged,
+      text_answer,manual_marks,manual_feedback,answered_at
+      FROM attempt_answers WHERE attempt_id=?`).all(a.id);
+  }
+  const certificates = db.prepare(`SELECT certificate_number,attempt_id,student_id,score,
+    total_questions,percentage,passed,issued_at,status,signature,signing_key_id
+    FROM certificates WHERE exam_id=?`).all(examId);
+  const payload = {
+    format: 'proctify-sync-v1', kind: 'results', package_id: crypto.randomUUID(),
+    created_at: new Date().toISOString(), source: 'lab-server', online_student_mode: false,
+    exam: {
+      external_ref: `exam-${exam.id}`, title: exam.title,
+      subject_name: exam.subject_name, class_name: exam.class_name,
+      flow_state: exam.flow_state,
+    },
+    attempts, certificates,
+    summary: {
+      attempts: attempts.length,
+      submitted: attempts.filter((a) => ['submitted', 'auto_submitted'].includes(a.status)).length,
+      certificates: certificates.length,
+    },
+  };
+  const pkg = signPackage(payload);
+  record(db, pkg, 'export', examId, 'results_exported');
+  return pkg;
+}
+function syncStatus(db) {
+  ensureTable(db);
+  return {
+    model: 'faculty-prepare-online-lab-execute-offline',
+    online_student_mode: false,
+    packages: db.prepare(`SELECT package_id,kind,direction,exam_id,checksum,status,summary,created_at
+      FROM sync_packages ORDER BY id DESC LIMIT 50`).all(),
+    counts: db.prepare(`SELECT direction,kind,COUNT(*) c FROM sync_packages
+      GROUP BY direction,kind`).all(),
+  };
+}
+
+module.exports = {
+  buildExamPackage, importExamPackage, buildResultsPackage, readiness, syncStatus,
+  verifyPackage, ensureTable, canonical, sha, normalizeSeatingMode, physicalOrder,
+};

@@ -43,6 +43,32 @@ test('probe rejects Microsoft Store stub and unsupported versions', () => {
     probeProblem({ executable: '/usr/bin/python3.12', version: [3, 12, 1] }), null);
 });
 
+test('windows known-path candidates find winget Python312 without PATH', () => {
+  const { windowsKnownPythonCandidates } = nativeDetector._test;
+  const env = {
+    LOCALAPPDATA: 'C:\\Users\\Admin\\AppData\\Local',
+    ProgramFiles: 'C:\\Program Files',
+    'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+    SystemRoot: 'C:\\Windows',
+  };
+  const installed = new Set([
+    'C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Python312\\python.exe',
+    'C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Launcher\\py.exe',
+    'C:\\Windows\\py.exe',
+  ]);
+  const candidates = windowsKnownPythonCandidates(
+    env, (p) => installed.has(p));
+  // Direct Python312 first, then launcher version pins; nothing that
+  // does not exist on disk is probed.
+  assert.deepStrictEqual(candidates[0], [
+    'C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Python312\\python.exe', []]);
+  assert.ok(candidates.some(([cmd, prefix]) =>
+    cmd.endsWith('Launcher\\py.exe') && prefix[0] === '-3.12'));
+  assert.ok(candidates.every(([cmd]) => installed.has(cmd)));
+  assert.strictEqual(
+    windowsKnownPythonCandidates(env, () => false).length, 0);
+});
+
 test('log redaction strips camera credentials', () => {
   const { redactLogLine } = nativeDetector._test;
   const line = redactLogLine(

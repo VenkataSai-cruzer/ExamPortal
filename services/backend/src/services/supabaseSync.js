@@ -20,7 +20,10 @@
 //     CBT_SUPABASE_SERVICE_KEY=<service_role key>
 //     CBT_SUPABASE_FACULTY_ID=<optional: only pull this faculty's packages>
 //   CBT_LAB_NAME=<optional label recorded on pull/push, e.g. "Lab 2">
-//   CBT_SYNC_PACKAGE_KEY=<same 32-byte key faculty type in the portal>
+//   CBT_SYNC_PACKAGE_KEY=<legacy fallback only: paired labs retrieve
+//     their package key automatically from the pairing (lab_get_package_key
+//     RPC) and cache it in memory; set this only for a pairing created
+//     before the portal stored a key, or for service-key labs>
 //
 // When both credential kinds are set the pairing token wins: it can only
 // list/pull that faculty's published packages and push results for them
@@ -58,12 +61,18 @@ function status() {
     anon_key_configured: !!c.anonKey,
     faculty_id_configured: !!c.facultyId,
     lab_name: c.labName,
+    // Paired labs get the package key automatically from the pairing,
+    // so it is never a missing .env var for them; env is legacy fallback.
+    package_key_auto: m === 'pairing_token',
+    package_key_configured: m === 'pairing_token'
+      || !!process.env.CBT_SYNC_PACKAGE_KEY || svc.hasCachedPackageKey(),
     // Names only (never values) so the UI can say exactly what is missing.
     missing: [
       ...(!c.url ? ['CBT_SUPABASE_URL'] : []),
       ...(!c.pairingToken && !c.serviceKey ? ['CBT_LAB_PAIRING_TOKEN'] : []),
       ...(c.pairingToken && !c.anonKey ? ['CBT_SUPABASE_ANON_KEY'] : []),
-      ...(!process.env.CBT_SYNC_PACKAGE_KEY ? ['CBT_SYNC_PACKAGE_KEY'] : []),
+      ...(!process.env.CBT_SYNC_PACKAGE_KEY && m !== 'pairing_token'
+        ? ['CBT_SYNC_PACKAGE_KEY'] : []),
     ],
     online_student_mode: false,
     setup: 'Set CBT_SUPABASE_URL plus either CBT_LAB_PAIRING_TOKEN + '
@@ -81,7 +90,8 @@ function notConfigured() {
 // before it can reach a response or log line.
 function redact(text, c = config()) {
   let out = String(text || '');
-  for (const secret of [c.serviceKey, c.pairingToken, c.anonKey]) {
+  for (const secret of [c.serviceKey, c.pairingToken, c.anonKey,
+    (process.env.CBT_SYNC_PACKAGE_KEY || '').trim()]) {
     if (secret) out = out.split(secret).join('[redacted]');
   }
   return out.slice(0, 300);
@@ -124,6 +134,83 @@ async function request(path, { method = 'GET', body, headers = {} } = {}, fetchI
   return data;
 }
 const rpc = (fn, args, fetchImpl) => request(`rpc/${fn}`, { method: 'POST', body: args }, fetchImpl);
+
+// Auto package key: a paired lab retrieves its key from the pairing
+// (lab_get_package_key returns it only for a valid token) and caches it
+// in memory (hybridSync) before pull / results push / import verify, so
+// nobody hand-types CBT_SYNC_PACKAGE_KEY on the lab PC. The cache is
+// keyed by a hash of URL+token, so a rotated pairing refetches instead
+// of reusing the old faculty's key. Legacy fallback: a pairing with no
+// stored key yet (RPC returns null), a not-yet-migrated Supabase (RPC
+// missing), or service-key/unpaired mode all fall back to
+// CBT_SYNC_PACKAGE_KEY when set. Returns the source used, never the key.
+let packageKeyCacheFor = null;
+let packageKeyInFlight = null;
+function clearPackageKeyCache() {
+  packageKeyCacheFor = null;
+  packageKeyInFlight = null;
+  svc.setCachedPackageKey(null);
+}
+async function ensurePackageKey(fetchImpl) {
+  const c = config();
+  if (mode(c) !== 'pairing_token') {
+    // Service-key / unpaired: env (or lab-local) key only. Drop any
+    // pairing key cached earlier in this process so it cannot leak
+    // into another faculty's verify/sign.
+    if (svc.hasCachedPackageKey()) clearPackageKeyCache();
+    return process.env.CBT_SYNC_PACKAGE_KEY ? 'env' : 'legacy';
+  }
+  const fingerprint = crypto.createHash('sha256')
+    .update(`${c.url}\n${c.pairingToken}`).digest('hex');
+  if (packageKeyCacheFor === fingerprint && svc.hasCachedPackageKey()) return 'pairing_cache';
+  if (packageKeyInFlight?.fingerprint === fingerprint) return packageKeyInFlight.promise;
+  // Pairing rotated: never verify/sign with the previous pairing's key
+  // while the new one is being fetched.
+  if (svc.hasCachedPackageKey()) clearPackageKeyCache();
+  const promise = (async () => {
+    let key;
+    try {
+      key = await rpc('lab_get_package_key', { p_token: c.pairingToken }, fetchImpl);
+    } catch (e) {
+      clearPackageKeyCache();
+      if (process.env.CBT_SYNC_PACKAGE_KEY) return 'env_fallback';
+      throw Object.assign(new Error('Could not retrieve this lab\'s package key '
+        + `from its Faculty Portal pairing: ${e.message} `
+        + 'Check the pairing is still valid, or set CBT_SYNC_PACKAGE_KEY in '
+        + 'services/backend/.env as a legacy fallback and restart Proctify.'),
+      { status: e.status || 502 });
+    }
+    if (!key) {
+      // Legacy pairing with no stored key: env fallback, and do not
+      // cache the miss — once the portal stores a key for this pairing
+      // the next pull/push/import picks it up without a restart.
+      clearPackageKeyCache();
+      if (process.env.CBT_SYNC_PACKAGE_KEY) return 'env_fallback';
+      throw Object.assign(new Error('This lab pairing has no package key yet. '
+        + 'Recreate the lab pairing in the Faculty Portal (new pairings carry '
+        + 'their package key automatically) and update CBT_LAB_PAIRING_TOKEN in '
+        + 'services/backend/.env, or set CBT_SYNC_PACKAGE_KEY there as a legacy '
+        + 'fallback, then restart Proctify.'), { status: 400 });
+    }
+    try {
+      svc.setCachedPackageKey(key);
+    } catch {
+      clearPackageKeyCache();
+      throw Object.assign(new Error('The package key stored for this lab pairing '
+        + 'is not a valid 32-byte key (64 hex or base64). Recreate the lab '
+        + 'pairing in the Faculty Portal and update CBT_LAB_PAIRING_TOKEN in '
+        + 'services/backend/.env, then restart Proctify.'), { status: 502 });
+    }
+    packageKeyCacheFor = fingerprint;
+    return 'pairing';
+  })();
+  packageKeyInFlight = { fingerprint, promise };
+  try {
+    return await promise;
+  } finally {
+    if (packageKeyInFlight?.promise === promise) packageKeyInFlight = null;
+  }
+}
 
 // Local link between a lab exam and the Supabase rows it came from, so a
 // results push lands on the same faculty/exam even in service-key mode,
@@ -237,6 +324,9 @@ async function markPulled(row, fetchImpl) {
 // readiness/pre-exam preview. Exam then runs fully offline.
 async function pullAndImport(db, packageId, fetchImpl) {
   if (!mode()) throw notConfigured();
+  // Retrieve/cache the pairing package key before pulling, so the
+  // import verify/decrypt below uses it (env only as legacy fallback).
+  await ensurePackageKey(fetchImpl);
   const row = await fetchPackageRow(packageId, fetchImpl);
   if (!row) {
     throw Object.assign(new Error(packageId
@@ -293,6 +383,9 @@ async function pushResults(db, examId, fetchImpl, options = {}) {
   const c = config();
   const m = mode(c);
   if (!m) throw notConfigured();
+  // Retrieve/cache the pairing package key before building results, so
+  // the package is HMAC-signed with the key the portal will verify.
+  await ensurePackageKey(fetchImpl);
   ensureTables(db);
   const pkg = svc.buildResultsPackage(db, examId);
   const contentHash = resultsContentHash(pkg);
@@ -318,13 +411,6 @@ async function pushResults(db, examId, fetchImpl, options = {}) {
     // checksum/signature on the stored package before trusting rows.
     verified: 'Signed by lab server (Ed25519); portal re-verifies checksum/signature.',
     lab_name: c.labName,
-    // Names only (never values) so the UI can say exactly what is missing.
-    missing: [
-      ...(!c.url ? ['CBT_SUPABASE_URL'] : []),
-      ...(!c.pairingToken && !c.serviceKey ? ['CBT_LAB_PAIRING_TOKEN'] : []),
-      ...(c.pairingToken && !c.anonKey ? ['CBT_SUPABASE_ANON_KEY'] : []),
-      ...(!process.env.CBT_SYNC_PACKAGE_KEY ? ['CBT_SYNC_PACKAGE_KEY'] : []),
-    ],
   };
   let remote;
   if (m === 'pairing_token') {
@@ -383,4 +469,5 @@ async function pushResults(db, examId, fetchImpl, options = {}) {
 module.exports = {
   config, status, listPackages, pullAndImport, pushResults,
   ensureTables, getLink, portalAttempts, resultsContentHash,
+  ensurePackageKey, clearPackageKeyCache,
 };

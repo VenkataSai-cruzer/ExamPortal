@@ -73,9 +73,10 @@ lab may be used.
 - Correct options and descriptive model answers are not plaintext in the
   package: they are AES-256-GCM encrypted and decrypted only by the lab
   server.
-- Set the same `CBT_SYNC_PACKAGE_KEY` (32 bytes, 64 hex or base64) on
-  preparation and lab systems. Without it, a local key is generated in the
-  data directory — packages then only import on that same server.
+- Paired labs need no package-key setup: Faculty Portal generates the key
+  with the pairing, Publish uses the selected lab's key, and the lab
+  retrieves it automatically with its pairing token. `CBT_SYNC_PACKAGE_KEY`
+  remains only a legacy/service-key/file-package fallback.
 - Optionally set `CBT_SYNC_TRUSTED_PUBLIC_KEY` on the lab server to pin the
   preparation portal signer. Without pinning, signature proves integrity
   from the embedded key, not organisational identity.

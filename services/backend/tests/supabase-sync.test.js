@@ -162,6 +162,7 @@ test('pairing-token list/pull go through lab RPCs scoped by token', async () => 
     calls.push({ url, body });
     assert.equal(opts.headers.apikey, 'anon-public-value');
     assert.equal(body.p_token, 'proctify_lab_pairing-secret');
+    if (url.endsWith('/rpc/lab_get_package_key')) return jsonRes(process.env.CBT_SYNC_PACKAGE_KEY);
     if (url.endsWith('/rpc/lab_list_packages')) return jsonRes([{ ...packageRow, package: undefined }]);
     if (url.endsWith('/rpc/lab_pull_package')) return jsonRes(packageRow);
     if (url.endsWith('/rpc/lab_mark_package_pulled')) return jsonRes(true);
@@ -176,8 +177,8 @@ test('pairing-token list/pull go through lab RPCs scoped by token', async () => 
   assert.equal(pulled.seated, 1);
   importedExamId = pulled.exam_id;
   assert.deepEqual(calls.map((c) => c.url.split('/rpc/')[1]),
-    ['lab_list_packages', 'lab_pull_package', 'lab_mark_package_pulled']);
-  assert.equal(calls[1].body.p_package_id, null); // latest
+    ['lab_list_packages', 'lab_get_package_key', 'lab_pull_package', 'lab_mark_package_pulled']);
+  assert.equal(calls[2].body.p_package_id, null); // latest
 });
 
 
@@ -235,6 +236,7 @@ test('pairing-token push results goes through lab_push_results RPC', async () =>
     calls.push({ url, body });
     assert.equal(opts.headers.apikey, 'anon-public-value');
     assert.equal(body.p_token, 'proctify_lab_pairing-secret');
+    if (url.endsWith('/rpc/lab_get_package_key')) return jsonRes(process.env.CBT_SYNC_PACKAGE_KEY);
     if (url.endsWith('/rpc/lab_list_packages')) return jsonRes([{ ...packageRow, package: undefined }]);
     if (url.endsWith('/rpc/lab_pull_package')) return jsonRes(packageRow);
     if (url.endsWith('/rpc/lab_mark_package_pulled')) return jsonRes(true);
@@ -245,8 +247,11 @@ test('pairing-token push results goes through lab_push_results RPC', async () =>
   };
   const pushed = await supabaseSync.pushResults(db, importedExamId, fakeFetch, { force: true });
   assert.equal(pushed.remote_id, 'row-2');
-  assert.deepEqual(calls.map((c) => c.url.split('/rpc/')[1]), ['lab_push_results']);
-  const pushBody = calls[0].body;
+  // Service-key push in between cleared the pairing cache, so the key
+  // is retrieved again before results are built/signed.
+  assert.deepEqual(calls.map((c) => c.url.split('/rpc/')[1]),
+    ['lab_get_package_key', 'lab_push_results']);
+  const pushBody = calls[1].body;
   assert.equal(pushBody.p_exam_package_id, packageRow.id);
   assert.equal(pushBody.p_package.kind, 'results');
   assert.equal(pushBody.p_attempts[0].admission_number, 'TEST001');

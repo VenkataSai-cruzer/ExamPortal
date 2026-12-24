@@ -5,13 +5,16 @@ router.get('/status',(req,res)=>res.json(svc.syncStatus(db)));
 router.get('/readiness/:examId',(req,res)=>{if(!exam(req,res))return;res.json(svc.readiness(db,Number(req.params.examId)))});
 router.get('/exam/:examId/package',(req,res)=>{if(!exam(req,res))return;try{const pkg=svc.buildExamPackage(db,Number(req.params.examId),{seatingMode:req.query.seating_mode,includePreferredAssignments:['1','true','yes'].includes(String(req.query.include_preferred_assignments||'').toLowerCase())});logActivity(req.admin.username,'SYNC_EXAM_PACKAGE_EXPORT',`exam=${req.params.examId} package=${pkg.package_id}`,req.ip);res.setHeader('Content-Disposition',`attachment; filename="proctify-exam-${req.params.examId}.sync.json"`);res.json(pkg)}catch(e){res.status(e.status||500).json({error:e.message})}});
 router.get('/exam/:examId/results-package',(req,res)=>{if(!exam(req,res))return;try{const pkg=svc.buildResultsPackage(db,Number(req.params.examId));logActivity(req.admin.username,'SYNC_RESULTS_PACKAGE_EXPORT',`exam=${req.params.examId} package=${pkg.package_id}`,req.ip);res.setHeader('Content-Disposition',`attachment; filename="proctify-results-${req.params.examId}.sync.json"`);res.json(pkg)}catch(e){res.status(e.status||500).json({error:e.message})}});
-router.post('/import',(req,res)=>{try{const pkg=req.body?.package||req.body;const result=svc.importExamPackage(db,pkg);logActivity(req.admin.username,'SYNC_EXAM_PACKAGE_IMPORT',`exam=${result.exam_id} package=${pkg.package_id}`,req.ip);res.json({message:`Exam package imported. ${result.seating.mode_label} seating auto-generated in this lab: ${result.seated}/${result.expected_students} seated, ${result.spare_systems} spare. Students still write only in lab kiosk.`,...result})}catch(e){res.status(e.status||400).json({error:e.message})}});
+router.post('/import',async(req,res)=>{try{await supabaseSync.ensurePackageKey();const pkg=req.body?.package||req.body;const result=svc.importExamPackage(db,pkg);logActivity(req.admin.username,'SYNC_EXAM_PACKAGE_IMPORT',`exam=${result.exam_id} package=${pkg.package_id}`,req.ip);res.json({message:`Exam package imported. ${result.seating.mode_label} seating auto-generated in this lab: ${result.seated}/${result.expected_students} seated, ${result.spare_systems} spare. Students still write only in lab kiosk.`,...result})}catch(e){res.status(e.status||400).json({error:e.message})}});
 module.exports=router;
 
 
 // Faculty Portal (Supabase) pull/push: pull imports + auto-seats in this lab, push sends the
-// signed results package back. Secrets stay in backend/.env and are
-// never returned by /supabase/status (booleans only).
+// signed results package back. Pairing/service secrets stay in
+// backend/.env, the package key is auto-retrieved from the pairing and
+// cached in memory only (env = legacy fallback), and none are ever
+// returned by /supabase/status (booleans only). The /import route above
+// also retrieves/caches that key before package verify.
 const supabaseSync = require('../services/supabaseSync');
 router.get('/supabase/status', (req, res) => res.json(supabaseSync.status()));
 router.get('/supabase/packages', async (req, res) => {

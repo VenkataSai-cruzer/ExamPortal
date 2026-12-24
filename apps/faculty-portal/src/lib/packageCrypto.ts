@@ -8,9 +8,12 @@
 //                block i = HMAC(key, "proctify-stream:" || iv || String(i))
 //                tag     = HMAC(key, "proctify-tag:" || iv || cipher)
 //
-// The package key is typed by faculty in the Publish screen, kept in
-// sessionStorage only, and must match CBT_SYNC_PACKAGE_KEY on the lab
-// server. It is never hardcoded, never sent to Supabase, never in a package.
+// The package key is auto-generated when a lab pairing is created and
+// stored in lab_pairings.package_key (owner-only via RLS). The portal
+// fetches the selected lab's key automatically to sign in Publish and to
+// verify results; the paired lab fetches the same key itself. Faculty
+// never see, type, generate, or copy it, it is not in the lab setup
+// block, and it is never inside a package.
 
 import type { ClassRow, ExamDraft, QuestionRow, StudentRow, SubjectRow } from './types';
 import { uid } from './types';
@@ -66,8 +69,8 @@ export function parsePackageKey(raw: string): Uint8Array {
     try { bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0)); } catch { bytes = null; }
   }
   if (!bytes || bytes.length !== 32) {
-    throw new Error('Package key must be 64 hex characters (32 bytes) or base64 of 32 bytes — '
-      + 'the same value as CBT_SYNC_PACKAGE_KEY on the lab server.');
+    throw new Error('The selected lab has an invalid automatic package key — '
+      + 'revoke that pairing in Labs and create a new one.');
   }
   return bytes;
 }
@@ -228,18 +231,18 @@ export async function verifyPackage(pkg: any, packageKey?: string): Promise<Veri
   }
   const signedText = enc.encode(canonical({ ...rest, checksum }));
   if (hmac_signature) {
-    if (!packageKey || !isValidPackageKey(packageKey)) return { ok:false, detail:'Enter the lab package key in Publish first — HMAC signature must be verified.' };
+    if (!packageKey || !isValidPackageKey(packageKey)) return { ok:false, detail:'Select the lab that produced this package — its automatic package key is needed to verify the HMAC signature.' };
     const expected = b64url(await hmac(parsePackageKey(packageKey), [signedText]));
-    return expected===hmac_signature ? {ok:true,detail:'Checksum + lab HMAC-SHA256 signature verified.'} : {ok:false,detail:'Lab HMAC verification failed — wrong package key or tampered package.'};
+    return expected===hmac_signature ? {ok:true,detail:'Checksum + lab HMAC-SHA256 signature verified.'} : {ok:false,detail:'Lab HMAC verification failed — wrong lab selected or tampered package.'};
   }
   if (signature_alg === 'HMAC-SHA256') {
     if (!packageKey || !isValidPackageKey(packageKey)) {
-      return { ok: false, detail: 'Enter the lab package key in Publish first — HMAC signature must be verified.' };
+      return { ok: false, detail: 'Select the lab that produced this package — its automatic package key is needed to verify the HMAC signature.' };
     }
     const expected = b64url(await hmac(parsePackageKey(packageKey), [signedText]));
     return expected === signature
       ? { ok: true, detail: 'Checksum + HMAC-SHA256 signature verified.' }
-      : { ok: false, detail: 'HMAC signature verification failed — wrong package key or tampered package.' };
+      : { ok: false, detail: 'HMAC signature verification failed — wrong lab selected or tampered package.' };
   }
   if (signing_public_key && signature) {
     try {
@@ -252,7 +255,7 @@ export async function verifyPackage(pkg: any, packageKey?: string): Promise<Veri
         ? { ok: true, detail: 'Checksum + Ed25519 lab signature verified.' }
         : { ok: false, detail: 'Ed25519 signature verification failed.' };
     } catch {
-      return { ok: false, detail: 'Ed25519 signature cannot be trusted from the file alone. Use package-key HMAC or Supabase push.' };
+      return { ok: false, detail: 'Ed25519 signature cannot be trusted from the file alone. Select the lab that produced this package so its automatic key can verify it, or use Supabase push.' };
     }
   }
   return { ok: false, detail: 'No signature present — unsigned packages are not accepted.' };

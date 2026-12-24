@@ -1,0 +1,253 @@
+import { useEffect, useState, FormEvent } from 'react';
+import api, { apiErrorMessage } from '../../api/client';
+import { Student, ClassItem } from '../../types';
+import Modal from '../../components/Modal';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import ImportPreview from '../../components/ImportPreview';
+import { useToast } from '../../context/ToastContext';
+
+const emptyForm = { admission_number: '', surname: '', first_name: '', other_name: '', class_id: '' };
+
+export default function Students() {
+  const { showToast } = useToast();
+  const [students, setStudents] = useState<Student[]>([]);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [search, setSearch] = useState('');
+  const [classFilter, setClassFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [form, setForm] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [logoutTarget, setLogoutTarget] = useState<Student | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+
+  const loadStudents = (override?: { search: string; classFilter: string }) => {
+    setLoading(true);
+    const params: any = {};
+    const effectiveSearch = override ? override.search : search;
+    const effectiveClass = override ? override.classFilter : classFilter;
+    if (effectiveSearch) params.search = effectiveSearch;
+    if (effectiveClass) params.classId = effectiveClass;
+    api.get('/students', { params })
+      .then((res) => { setStudents(res.data.students); setLoadError(''); })
+      .catch((err) => setLoadError(apiErrorMessage(err)))
+      .finally(() => setLoading(false));
+  };
+
+  const loadClasses = () => {
+    api.get('/meta/classes').then((res) => setClasses(res.data.classes)).catch((err) => showToast(apiErrorMessage(err), 'error'));
+  };
+
+  useEffect(loadClasses, []);
+
+  useEffect(() => {
+    const t = setTimeout(loadStudents, 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, classFilter]);
+  const maxPage = Math.max(1, Math.ceil(students.length / 50));
+  const safePage = Math.min(page, maxPage);
+  const pageStudents = students.slice((safePage - 1) * 50, safePage * 50);
+
+  const openAdd = () => {
+    setEditingId(null); setForm(emptyForm); setFormError(''); setModalOpen(true);
+  };
+  const openEdit = (s: Student) => {
+    setEditingId(s.id);
+    setForm({ admission_number: s.admission_number, surname: s.surname, first_name: s.first_name, other_name: s.other_name || '', class_id: s.class_id ? String(s.class_id) : '' });
+    setFormError(''); setModalOpen(true);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!form.admission_number.trim() || !form.surname.trim() || !form.first_name.trim()) {
+      setFormError('Registration number, surname and first name are required.');
+      return;
+    }
+    setSaving(true); setFormError('');
+    try {
+      const payload = { admission_number: form.admission_number.trim(), surname: form.surname.trim(), first_name: form.first_name.trim(), other_name: form.other_name.trim(), class_id: form.class_id || null };
+      if (editingId) { await api.put(`/students/${editingId}`, payload); showToast('Student updated.'); }
+      else { await api.post('/students', payload); showToast('Student added.'); }
+      setModalOpen(false); loadStudents();
+    } catch (err) { setFormError(apiErrorMessage(err)); }
+    finally { setSaving(false); }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget || busyAction) return;
+    setBusyAction(true);
+    try {
+      await api.delete(`/students/${deleteTarget.id}`);
+      showToast('Student removed.');
+      setDeleteTarget(null); loadStudents();
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyAction(false); }
+  };
+
+  const handleForceLogout = async () => {
+    if (!logoutTarget || busyAction) return;
+    setBusyAction(true);
+    try {
+      await api.post(`/students/${logoutTarget.id}/force-logout`);
+      showToast(`${logoutTarget.admission_number} signed out. They can sign in again.`);
+      setLogoutTarget(null);
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setBusyAction(false); }
+  };
+
+  // After an import save: refresh the list (and classes, since a typed-new
+  // class may have been created) with filters cleared so the new students show.
+  const handleImportSaved = () => {
+    setSearch(''); setClassFilter(''); setPage(1);
+    loadStudents({ search: '', classFilter: '' });
+    loadClasses();
+  };
+
+  return (
+    <div className="page-section max-w-6xl">
+      <div className="page-header flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="page-title">Students</h1>
+          <p className="page-subtitle">{(search || classFilter) ? `${students.length} matching student${students.length !== 1 ? 's' : ''}` : `${students.length} registered`}</p>
+        </div>
+        <div className="flex gap-2">
+          <button className="btn-secondary" aria-expanded={importOpen} onClick={() => setImportOpen((open) => !open)}>
+            {importOpen ? 'Close import' : 'Import'}
+          </button>
+          <button className="btn-primary" onClick={openAdd}>Add student</button>
+        </div>
+      </div>
+
+      {/* Kept mounted while closed so an in-progress preview is not lost. */}
+      <div className={importOpen ? undefined : 'hidden'}>
+        <ImportPreview kind="students" classNames={classes.map((c) => c.name)} onSaved={handleImportSaved} />
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap gap-2">
+        <input className="input max-w-xs" placeholder="Search name or registration no." value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        <select className="input w-40" value={classFilter} onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}>
+          <option value="">All sections</option>
+          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        {(search || classFilter) && (
+          <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); setClassFilter(''); setPage(1); }}>Clear filters</button>
+        )}
+      </div>
+      {loadError && (
+        <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+          <span>Could not load students: {loadError}</span>
+          <button className="btn-secondary btn-sm" onClick={() => loadStudents()}>Try again</button>
+        </div>
+      )}
+
+      {/* Table */}
+      <div className="table-container">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Registration no.</th>
+              <th>Name</th>
+              <th>Section</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan={4} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
+            ) : pageStudents.length === 0 ? (
+              <tr><td colSpan={4} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Students could not be loaded.' : (search || classFilter) ? 'No students match your filters. Clear filters to see all students.' : 'No students yet. Add a student or import your class list.'}</td></tr>
+            ) : pageStudents.map((s) => (
+              <tr key={s.id}>
+                <td className="font-mono text-gray-700 text-xs">{s.admission_number}</td>
+                <td className="font-medium text-gray-900">{s.surname} {s.first_name}{s.other_name ? ` ${s.other_name}` : ''}</td>
+                <td className="text-gray-500">{s.class_name || <span className="text-gray-300">—</span>}</td>
+                <td className="text-right">
+                  <div className="flex justify-end gap-1">
+                    <button className="btn-ghost btn-sm" onClick={() => setLogoutTarget(s)}>Force logout</button>
+                    <button className="btn-ghost btn-sm" onClick={() => openEdit(s)}>Edit</button>
+                    <button className="btn-ghost btn-sm text-red-600 hover:text-red-700 hover:bg-red-50" onClick={() => setDeleteTarget(s)}>Delete</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {students.length > 50 && (
+        <div className="flex items-center justify-between text-sm text-gray-500">
+          <span>Showing {pageStudents.length} of {students.length} · Page {safePage} of {maxPage}</span>
+          <div className="flex gap-2">
+            <button className="btn-secondary btn-sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>Previous</button>
+            <button className="btn-secondary btn-sm" disabled={safePage >= maxPage} onClick={() => setPage(safePage + 1)}>Next</button>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit modal */}
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit student' : 'Add student'}>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="field">
+            <label className="label">Registration number</label>
+            <input className="input" value={form.admission_number} onChange={(e) => setForm({ ...form, admission_number: e.target.value })} required />
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label className="label">Surname</label>
+              <input className="input" value={form.surname} onChange={(e) => setForm({ ...form, surname: e.target.value })} required />
+            </div>
+            <div className="field">
+              <label className="label">First name</label>
+              <input className="input" value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} required />
+            </div>
+          </div>
+          <div className="field">
+            <label className="label">Other name <span className="text-gray-400 font-normal">(optional)</span></label>
+            <input className="input" value={form.other_name} onChange={(e) => setForm({ ...form, other_name: e.target.value })} />
+          </div>
+          <div className="field">
+            <label className="label">Section</label>
+            <select className="input" value={form.class_id} onChange={(e) => setForm({ ...form, class_id: e.target.value })}>
+              <option value="">— None —</option>
+              {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          {formError && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{formError}</p>}
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" className="btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>
+            <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={!!logoutTarget}
+        title="Force logout"
+        message={`Sign out ${logoutTarget?.surname} ${logoutTarget?.first_name} (${logoutTarget?.admission_number}) everywhere? If they are writing an exam, their kiosk session will end. They can sign in again.`}
+        confirmLabel="Force logout"
+        busy={busyAction}
+        onConfirm={handleForceLogout}
+        onCancel={() => setLogoutTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Remove student"
+        message={`Remove ${deleteTarget?.surname} ${deleteTarget?.first_name}? Their exam history will also be deleted.`}
+        confirmLabel="Remove" busy={busyAction}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </div>
+  );
+}

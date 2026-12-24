@@ -1,0 +1,165 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+process.env.CBT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'proctify-lab-agnostic-'));
+process.env.CBT_SYNC_PACKAGE_KEY = '22'.repeat(32);
+
+const Database = require('better-sqlite3');
+const schema = fs.readFileSync(path.join(__dirname, '../src/db/schema.sql'), 'utf8');
+const svc = require('../src/services/hybridSync');
+
+function freshDb() {
+  const db = new Database(':memory:');
+  db.exec(schema);
+  return db;
+}
+function addStudent(db, classId, admission) {
+  return db.prepare(`INSERT INTO students
+    (admission_number,surname,first_name,class_id,password_hash)
+    VALUES(?,?,?,?, 'x')`).run(admission, 'Student', admission, classId).lastInsertRowid;
+}
+function addDevice(db, deviceId, systemNumber, row, seat) {
+  db.prepare(`INSERT INTO kiosk_devices
+    (device_id,hostname,system_number,lab_row,lab_seat,approved,is_active,last_heartbeat)
+    VALUES(?,?,?,?,?,1,1,datetime('now'))`)
+    .run(deviceId, `${systemNumber}-host`, systemNumber, row, seat);
+}
+function seedPreparation(mode = 'normal') {
+  const db = freshDb();
+  const subjectId = db.prepare("INSERT INTO subjects(name) VALUES('DSA')").run().lastInsertRowid;
+  const classId = db.prepare("INSERT INTO classes(name) VALUES('III CSE-A')").run().lastInsertRowid;
+  const students = ['001', '002', '003'].map((n) => addStudent(db, classId, n));
+  const q = db.prepare(`INSERT INTO questions
+    (subject_id,class_id,question_text,option_a,option_b,option_c,option_d,correct_option)
+    VALUES(?,?,'2+2?','3','4','5','6','B')`).run(subjectId, classId).lastInsertRowid;
+  const examId = db.prepare(`INSERT INTO exams
+    (title,subject_id,class_id,scheduled_date,scheduled_time,num_questions)
+    VALUES('DSA Test',?,?,'2026-12-24','09:00',1)`).run(subjectId, classId).lastInsertRowid;
+  db.prepare('INSERT INTO exam_questions(exam_id,question_id,marks) VALUES(?,?,1)').run(examId, q);
+  // Preparation room PCs exist and a plan exists there; neither may leak
+  // into a default lab-agnostic package.
+  addDevice(db, 'prep-dev-1', 'PC-001', 1, 1);
+  addDevice(db, 'prep-dev-2', 'PC-002', 1, 2);
+  addDevice(db, 'prep-dev-3', 'PC-003', 1, 3);
+  const planId = db.prepare("INSERT INTO seating_plans(exam_id,mode,status) VALUES(?,?,'locked')")
+    .run(examId, mode).lastInsertRowid;
+  students.forEach((studentId, i) => {
+    db.prepare('INSERT INTO seating_assignments(plan_id,student_id,device_id,seat_position) VALUES(?,?,?,?)')
+      .run(planId, studentId, `prep-dev-${i + 1}`, i + 1);
+  });
+  return { db, examId };
+}
+function seedLab({ students = ['001', '002', '003'], devices }) {
+  const db = freshDb();
+  const classId = db.prepare("INSERT INTO classes(name) VALUES('III CSE-A')").run().lastInsertRowid;
+  students.forEach((admission) => addStudent(db, classId, admission));
+  devices.forEach((d) => addDevice(db, ...d));
+  return db;
+}
+function assignments(db, examId) {
+  return db.prepare(`SELECT st.admission_number,kd.device_id,kd.system_number,kd.lab_row,kd.lab_seat
+    FROM seating_plans sp
+    JOIN seating_assignments sa ON sa.plan_id=sp.id
+    JOIN students st ON st.id=sa.student_id
+    JOIN kiosk_devices kd ON kd.device_id=sa.device_id
+    WHERE sp.exam_id=? ORDER BY sa.seat_position`).all(examId);
+}
+
+test('default package carries Normal choice, not fixed PCs; another lab auto-seats physically', () => {
+  const prep = seedPreparation('normal');
+  const pkg = svc.buildExamPackage(prep.db, prep.examId);
+  assert.equal(pkg.seating.mode, 'normal');
+  assert.equal(pkg.seating.lab_agnostic, true);
+  assert.deepEqual(pkg.seating.assignments, []);
+  assert.equal(JSON.stringify(pkg).includes('prep-dev'), false);
+
+  // Lab B systems are deliberately inserted out of physical order and
+  // use different device IDs/system numbers from the preparation room.
+  const labB = seedLab({
+    devices: [
+      ['lab-b-dev-c', 'LABB-03', 2, 1],
+      ['lab-b-dev-a', 'LABB-01', 1, 2],
+      ['lab-b-dev-b', 'LABB-02', 1, 1],
+      ['lab-b-spare', 'LABB-04', 2, 2],
+    ],
+  });
+  const result = svc.importExamPackage(labB, pkg);
+  assert.equal(result.seated, 3);
+  assert.equal(result.spare_systems, 1);
+  assert.equal(result.tally.matched, 3);
+  assert.deepEqual(result.tally.extra_in_lab, []);
+  assert.deepEqual(assignments(labB, result.exam_id).map((a) => [a.admission_number, a.system_number]), [
+    ['001', 'LABB-02'], // row 1 seat 1
+    ['002', 'LABB-01'], // row 1 seat 2
+    ['003', 'LABB-03'], // row 2 seat 1
+  ]);
+  assert.equal(result.readiness.ready, true);
+  assert.equal(labB.prepare('SELECT flow_state FROM exams WHERE id=?').get(result.exam_id).flow_state,
+    'seating_published');
+});
+
+test('same Toast package remaps in a different lab and tallies missing/extra students', () => {
+  const prep = seedPreparation('random');
+  const pkg = svc.buildExamPackage(prep.db, prep.examId, { seatingMode: 'toast' });
+  assert.equal(pkg.seating.mode, 'random');
+  assert.deepEqual(pkg.seating.assignments, []);
+
+  const labA = seedLab({
+    devices: [
+      ['lab-a-1', 'A-01', 1, 1], ['lab-a-2', 'A-02', 1, 2], ['lab-a-3', 'A-03', 1, 3],
+    ],
+  });
+  const a = svc.importExamPackage(labA, pkg);
+  assert.equal(a.seating_mode, 'random');
+  assert.equal(a.seated, 3);
+  assert.equal(new Set(assignments(labA, a.exam_id).map((x) => x.device_id)).size, 3);
+
+  // Occupied-lab fallback: same signed package, Lab C has one package
+  // student missing from its class setup and one extra lab student.
+  const labC = seedLab({
+    students: ['001', '002', '999'],
+    devices: [
+      ['lab-c-9', 'C-09', 3, 1], ['lab-c-7', 'C-07', 1, 1],
+      ['lab-c-8', 'C-08', 2, 1], ['lab-c-10', 'C-10', 3, 2],
+    ],
+  });
+  const c = svc.importExamPackage(labC, pkg);
+  assert.equal(c.seated, 3);
+  assert.equal(c.tally.matched, 2);
+  assert.deepEqual(c.tally.missing_in_lab_before_import.map((s) => s.admission_number), ['003']);
+  assert.equal(c.tally.added_from_package, 1);
+  assert.deepEqual(c.tally.extra_in_lab.map((s) => s.admission_number), ['999']);
+  assert.deepEqual(assignments(labC, c.exam_id).map((x) => x.system_number).sort(),
+    ['C-07', 'C-08', 'C-09']);
+  assert.equal(assignments(labC, c.exam_id).some((x) => x.admission_number === '999'), false);
+  // Extra student is visible in readiness and blocks READY until reviewed.
+  assert.equal(c.readiness.ready, false);
+  assert.equal(c.readiness.counts.extra_students, 1);
+  assert.equal(c.readiness.checks.find((x) => x.key === 'class_tally').ok, false);
+});
+
+test('too few systems in the importing lab is reported, not faked ready', () => {
+  const prep = seedPreparation('normal');
+  const pkg = svc.buildExamPackage(prep.db, prep.examId);
+  const smallLab = seedLab({
+    devices: [['small-1', 'S-01', 1, 1], ['small-2', 'S-02', 1, 2]],
+  });
+  const result = svc.importExamPackage(smallLab, pkg);
+  assert.equal(result.seated, 2);
+  assert.deepEqual(result.unseated_students.map((s) => s.admission_number), ['003']);
+  assert.equal(result.readiness.ready, false);
+  assert.equal(smallLab.prepare('SELECT flow_state FROM exams WHERE id=?').get(result.exam_id).flow_state,
+    'draft');
+});
+
+test('exact assignments remain an explicit single-lab option', () => {
+  const prep = seedPreparation('normal');
+  const pkg = svc.buildExamPackage(prep.db, prep.examId, { includePreferredAssignments: true });
+  assert.equal(pkg.seating.lab_agnostic, false);
+  assert.equal(pkg.seating.prefer_assignments, true);
+  assert.equal(pkg.seating.assignments.length, 3);
+  assert.equal(pkg.seating.assignments[0].system_number, 'PC-001');
+});

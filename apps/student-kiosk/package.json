@@ -1,0 +1,82 @@
+{
+  "name": "proctify-student-kiosk",
+  "version": "1.0.0",
+  "description": "Proctify Student Kiosk for lab PCs",
+  "author": "Proctify",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^31.3.1",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.proctify.studentkiosk",
+    "productName": "Proctify Student Kiosk",
+    "directories": {
+      "output": "../../dist-electron-student"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "discover.js",
+      "setup.html",
+      "unavailable.html",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": false,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "Proctify Student Kiosk",
+      "include": "installer.nsh"
+    },
+    "artifactName": "Proctify-Student-Kiosk-${version}-${os}-${arch}.${ext}",
+    "extraResources": [
+      {
+        "from": "../../services/kiosk-agent",
+        "to": "kiosk-agent",
+        "filter": [
+          "agent.js",
+          "discover.js",
+          "package.json",
+          "node_modules/**/*"
+        ]
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Education"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "VenkataSai-cruzer",
+        "repo": "ExamPortal"
+      }
+    ]
+  }
+}

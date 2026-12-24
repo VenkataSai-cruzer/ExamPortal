@@ -25,39 +25,62 @@ A complete **offline, LAN-based Computer-Based Testing system** for schools. Bui
 ## Project structure
 
 ```
-cbt-system/
-├── backend/            Node.js + Express + SQLite API server
-│   ├── src/
-│   │   ├── db/           schema.sql, db.js (auto-creates DB on first run)
-│   │   ├── routes/       auth, students, questions, exams, exam-session, results, reports, meta, admin
-│   │   ├── middleware/   JWT auth (admin + student, single-login enforcement)
-│   │   ├── utils/        LAN IP detection, activity logging, live client tracker
-│   │   └── server.js     Express + Socket.io entry point
-│   ├── data/              cbt.db lives here (auto-created, gitignored)
-│   └── backups/           database backups (gitignored)
-├── frontend/            React + TypeScript + Tailwind CSS (Vite)
-│   └── src/
-│       ├── pages/admin/    Dashboard, Students, Questions, Exams, Results, Reports, Settings
-│       ├── pages/student/  StudentDashboard, ExamTaking
-│       ├── context/        Auth (admin/student), Toast notifications
-│       └── api/            Axios client with token handling
-├── electron-student/    Windows kiosk client for students (only Electron app)
-├── website/             Proctify download/setup website (see Website below)
-├── samples/             Example CSV files for importing students & questions
-└── package.json          Convenience scripts for the whole project
+ExamPortal/
+├── apps/
+│   ├── teacher/             React + TypeScript + Tailwind (Vite) — admin & student web UI
+│   │   └── src/
+│   │       ├── pages/admin/ Dashboard, Students, Questions, Exams, Results,
+│   │       │                Reports, Settings, CCTV, LiveMonitoring, LabReadiness
+│   │       ├── pages/student/  StudentDashboard, ExamTaking
+│   │       ├── components/  AdminLayout, shared UI
+│   │       ├── context/     Auth (admin/student), Toast notifications
+│   │       └── api/         Axios client with token handling
+│   ├── student-kiosk/       Windows student kiosk (Electron, full-screen lockdown)
+│   ├── teacher-installer/   Windows teacher server app (Electron tray wrapper + auto-update)
+│   ├── website/             Proctify public website — download page, setup guide,
+│   │                        legal pages; deploy to Cloudflare Pages (root: apps/website/)
+│   └── apps-script/         Google Apps Script — faculty Drive publish, lab pull,
+│                            results push (hybrid offline/cloud sync)
+├── services/
+│   ├── backend/             Node.js + Express + SQLite API server
+│   │   ├── src/
+│   │   │   ├── db/          schema.sql, db.js (auto-creates DB on first run)
+│   │   │   ├── routes/      auth, students, questions, exams, exam-session,
+│   │   │   │                results, reports, meta, admin, cctv, sync
+│   │   │   ├── middleware/  JWT auth (admin + student, single-login enforcement)
+│   │   │   ├── services/    spreadsheetImport, studentImportExtract
+│   │   │   └── utils/       LAN IP, activity log, live tracker, cctvEvents,
+│   │   │                    frigatePoller, nativeDetector
+│   │   └── tests/           Jest unit + integration tests (npm test)
+│   ├── kiosk-agent/         Background agent on student PCs (health, WoL, recovery)
+│   └── detector/            Native Python CCTV detector (YOLOX-Tiny + OpenCV),
+│                            no Docker required; models downloaded at setup time
+├── deployment/
+│   └── cctv/                Frigate Docker config for 2-camera lab CCTV
+├── docs/                    Architecture, installation guide, project status,
+│                            CCTV setup guides, HOME-CAMERA-TEST, NATIVE-CCTV
+├── samples/                 CSV/Excel import templates (students, questions)
+├── scripts/                 Dev/ops helpers: seed-demo, seed-test-exam,
+│                            generate-lan-cert, check-student-bundle,
+│                            setup-native-detection (.sh/.ps1)
+├── tests/
+│   └── manual/              End-to-end and load test scripts (run against live server)
+├── .github/workflows/       CI: backend tests + frontend builds on every push/PR
+├── package.json             Workspace scripts (install:all, start, dev:*, kiosk:dist)
+└── README.md                This file
 ```
 
 ---
 
 ## Website
 
-`website/` is the public Proctify website: project details, LAN installer
+`apps/website/` is the public Proctify website: project details, LAN installer
 downloads (latest GitHub Release), lab setup guide, legal pages and contact.
 Download/setup only — no online exam mode, login, or cloud database.
 
-Deploy on Cloudflare Pages from this repo: root directory `website`,
+Deploy on Cloudflare Pages from this repo: root directory `apps/website`,
 build command `npm run build`, output directory `dist`.
-See [website/README.md](website/README.md).
+See [apps/website/README.md](apps/website/README.md).
 
 ---
 
@@ -67,8 +90,8 @@ You need [Node.js](https://nodejs.org) 22+ installed on the server computer (see
 
 ```bash
 # 1. Configure the backend (required secrets)
-cp backend/.env.example backend/.env
-#    then edit backend/.env: set JWT_SECRET and CBT_ADMIN_PASSWORD
+cp services/backend/.env.example services/backend/.env
+#    then edit services/backend/.env: set JWT_SECRET and CBT_ADMIN_PASSWORD
 
 # 2. Install dependencies for every part of the project
 npm run install:all
@@ -246,14 +269,13 @@ the configured server host only).
 
 ```bash
 # Backend tests (full suite)
-cd backend && npm test
+cd services/backend && npm test
 
 # Frontend production builds (admin + student kiosk bundle)
-cd frontend && npm run build && npm run build:student
+cd apps/teacher && npm run build && npm run build:student
 node ../scripts/check-student-bundle.js
 ```
 
 CI (`.github/workflows/ci.yml`) runs the backend test suite and both
 frontend builds on every push and pull request. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute and
 [SECURITY.md](SECURITY.md) for reporting security issues.

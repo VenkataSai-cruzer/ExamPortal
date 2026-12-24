@@ -26,7 +26,7 @@ const https = require('https');
 const readline = require('readline');
 
 const ROOT = path.join(__dirname, '..');
-const BACKEND = path.join(ROOT, 'backend');
+const BACKEND = path.join(ROOT, 'services', 'backend');
 const ENV_FILE = path.join(BACKEND, '.env');
 
 // ---- backend/.env parsing (JWT-independent; password + data dir) ----

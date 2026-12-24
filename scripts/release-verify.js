@@ -31,8 +31,8 @@ console.log('All package checksums/sizes valid (' + m.components.length + ' pack
 const sigPath = path.join(dir, 'manifest.sig');
 if (!fs.existsSync(sigPath)) fail('Missing manifest.sig; signature required.');
 const keyId = m.key_id;
-let pubKeyPath = process.env.RELEASE_PUBLIC_KEY_PATH || path.join(__dirname, '..', 'backend', 'config', 'release-public.pem');
-const keyFile = path.join(__dirname, '..', 'backend', 'config', 'release-keys', keyId + '.pem');
+let pubKeyPath = process.env.RELEASE_PUBLIC_KEY_PATH || path.join(__dirname, '..', 'services', 'backend', 'config', 'release-public.pem');
+const keyFile = path.join(__dirname, '..', 'services', 'backend', 'config', 'release-keys', keyId + '.pem');
 if (fs.existsSync(keyFile)) pubKeyPath = keyFile;
 if (!fs.existsSync(pubKeyPath)) fail('Public key not found: ' + pubKeyPath);
 const publicKey = crypto.createPublicKey(fs.readFileSync(pubKeyPath));

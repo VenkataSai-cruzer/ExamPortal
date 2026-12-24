@@ -8,7 +8,7 @@ function adminPassword() {
   if (process.env.ADMIN_PASS) return process.env.ADMIN_PASS;
   if (process.env.CBT_ADMIN_PASSWORD) return process.env.CBT_ADMIN_PASSWORD;
   try {
-    const env = fs.readFileSync(path.join(__dirname, '..', 'backend', '.env'), 'utf8');
+    const env = fs.readFileSync(path.join(__dirname, '..', 'services', 'backend', '.env'), 'utf8');
     for (const line of env.split(/\r?\n/)) {
       const m = line.match(/^CBT_ADMIN_PASSWORD=(.*)$/);
       if (m) return m[1].trim().replace(/^["']|["']$/g, '');

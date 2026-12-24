@@ -1,0 +1,506 @@
+const { app, BrowserWindow, Menu, shell, ipcMain, dialog, session } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const os = require('os');
+
+const DEVICE_ID_FILE = 'device-id.txt';
+const DEVICE_TOKEN_FILE = 'device-token.txt';
+
+const CONFIG_FILE = 'kiosk-config.json';
+let mainWindow = null;
+let setupWindow = null;
+let serverUrl = null;
+let isQuitting = false;
+// Dev/testing on the SAME PC as the teacher panel: CBT_KIOSK_WINDOWED=1
+// opens a normal window (Alt+Tab to admin works, no always-on-top).
+// Production default (env unset) is fullscreen kiosk, unchanged.
+const WINDOWED = process.env.CBT_KIOSK_WINDOWED === '1';
+// Installed lab PCs start hidden with --agent at login: this process hosts
+// the background agent (auto-discovery, registration, launch commands) and
+// no window opens until the teacher starts the kiosk. The agent then
+// launches this same exe; single-instance routing opens the kiosk window.
+const AGENT_MODE = process.argv.includes('--agent');
+let agentProc = null;
+function startBundledAgent() {
+  const { spawn } = require('child_process');
+  const agentScript = app.isPackaged
+    ? path.join(process.resourcesPath, 'kiosk-agent', 'agent.js')
+    : path.join(__dirname, '..', '..', 'services', 'kiosk-agent', 'agent.js');
+  if (!fs.existsSync(agentScript)) { console.error('[agent] bundled agent not found:', agentScript); return; }
+  agentProc = spawn(process.execPath, [agentScript], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CBT_KIOSK_EXE: process.execPath, CBT_KIOSK_HOSTED: '1' },
+    stdio: 'ignore', windowsHide: true,
+  });
+  agentProc.on('exit', (code) => {
+    agentProc = null;
+    if (!isQuitting) setTimeout(startBundledAgent, 5000); // keep lab PC reachable
+  });
+}
+
+function getConfigPath() {
+  return path.join(app.getPath('userData'), CONFIG_FILE);
+}
+
+function loadConfig() {
+  if (process.env.CBT_SERVER_URL) return process.env.CBT_SERVER_URL.replace(/\/+$/, '');
+  try {
+    const raw = fs.readFileSync(getConfigPath(), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.serverUrl === 'string' && parsed.serverUrl.trim()) {
+      return parsed.serverUrl.trim().replace(/\/+$/, '');
+    }
+  } catch (err) {
+    
+  }
+  return null;
+}
+
+function saveConfig(serverUrlInput) {
+  const value = String(serverUrlInput || '').trim();
+  if (!/^https?:\/\//i.test(value)) {
+    throw new Error('Server URL must start with http:// or https://');
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch (err) {
+    throw new Error('Invalid server URL.');
+  }
+  if (!url.hostname) throw new Error('Invalid server hostname.');
+  const normalized = `${url.protocol}//${url.host}`;
+  fs.mkdirSync(path.dirname(getConfigPath()), { recursive: true });
+  fs.writeFileSync(getConfigPath(), JSON.stringify({ serverUrl: normalized }, null, 2), 'utf8');
+  return normalized;
+}
+
+function getServerOrigin() {
+  try {
+    return new URL(serverUrl).origin;
+  } catch (err) {
+    return null;
+  }
+}
+
+function getDeviceIdPath() { return path.join(app.getPath('userData'), DEVICE_ID_FILE); }
+function getDeviceTokenPath() { return path.join(app.getPath('userData'), DEVICE_TOKEN_FILE); }
+
+function loadOrCreateDeviceId() {
+  try {
+    const v = fs.readFileSync(getDeviceIdPath(), 'utf8').trim();
+    if (v && v.length >= 8) return v;
+  } catch (err) {}
+  const id = (crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex'));
+  try {
+    fs.mkdirSync(path.dirname(getDeviceIdPath()), { recursive: true });
+    fs.writeFileSync(getDeviceIdPath(), id, 'utf8');
+  } catch (err) {}
+  return id;
+}
+
+function loadDeviceToken() {
+  try { return fs.readFileSync(getDeviceTokenPath(), 'utf8').trim() || null; } catch (err) { return null; }
+}
+function saveDeviceToken(token) {
+  try {
+    fs.mkdirSync(path.dirname(getDeviceTokenPath()), { recursive: true });
+    fs.writeFileSync(getDeviceTokenPath(), token, 'utf8');
+  } catch (err) {}
+}
+
+let deviceId = null;
+let deviceToken = null;
+let heartbeatTimer = null;
+let updateTimer = null;
+
+async function deviceRegister() {
+  if (!serverUrl) return;
+  if (!deviceId) deviceId = loadOrCreateDeviceId();
+  try {
+    const res = await fetch(`${serverUrl}/api/kiosk/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        device_id: deviceId,
+        hostname: os.hostname(),
+        device_label: os.hostname(),
+        app_version: app.getVersion(),
+        os_info: `${process.platform} ${os.release()}`,
+      }),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.device_token) {
+      deviceToken = data.device_token;
+      saveDeviceToken(deviceToken);
+    }
+  } catch (err) {}
+}
+
+async function deviceHeartbeat() {
+  if (!serverUrl || !deviceToken) return;
+  try {
+    await fetch(`${serverUrl}/api/kiosk/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
+      body: JSON.stringify({ app_version: app.getVersion() }),
+    });
+  } catch (err) {}
+}
+
+async function checkForUpdates() {
+  if (!serverUrl || !deviceToken) return;
+  try {
+    // Don't update during active exams
+    const ar = await fetch(`${serverUrl}/api/kiosk/exam-active`, { headers: { Authorization: `Bearer ${deviceToken}` } });
+    if (ar.ok) {
+      const ad = await ar.json();
+      if (ad && ad.active) return;
+    }
+    const res = await fetch(`${serverUrl}/api/kiosk/updates/latest?version=${encodeURIComponent(app.getVersion())}`, {
+      headers: { Authorization: `Bearer ${deviceToken}` },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !data.available) return;
+    // report started
+    await fetch(`${serverUrl}/api/kiosk/updates/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
+      body: JSON.stringify({ from_version: app.getVersion(), to_version: data.version, status: 'started' }),
+    });
+    // download
+    const dl = await fetch(`${serverUrl}${data.downloadUrl}`, { headers: { Authorization: `Bearer ${deviceToken}` } });
+    if (!dl.ok) throw new Error('download failed');
+    const buf = Buffer.from(await dl.arrayBuffer());
+    // verify checksum
+    const hash = crypto.createHash('sha256').update(buf).digest('hex');
+    if (hash !== data.checksum) throw new Error('checksum mismatch');
+    const tmpPath = path.join(app.getPath('temp'), data.filename);
+    fs.writeFileSync(tmpPath, buf);
+    // spawn installer silently
+    const { spawn } = require('child_process');
+    const child = spawn(tmpPath, ['/S'], { detached: true, stdio: 'ignore' });
+    child.on('exit', async (code) => {
+      const status = code === 0 ? 'success' : 'failed';
+      try {
+        await fetch(`${serverUrl}/api/kiosk/updates/result`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
+          body: JSON.stringify({ from_version: app.getVersion(), to_version: data.version, status, details: `exit=${code}` }),
+        });
+      } catch (e) {}
+    });
+    child.unref();
+  } catch (err) {
+    try {
+      await fetch(`${serverUrl}/api/kiosk/updates/result`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
+        body: JSON.stringify({ from_version: app.getVersion(), to_version: null, status: 'failed', details: String(err && err.message) }),
+      });
+    } catch (e) {}
+  }
+}
+
+function createSetupWindow() {
+  setupWindow = new BrowserWindow({
+    width: 460,
+    height: 300,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreen: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
+      devTools: false,
+    },
+    title: 'ExamPortal Student Kiosk - Setup',
+  });
+  Menu.setApplicationMenu(null);
+  setupWindow.loadFile(path.join(__dirname, 'setup.html'));
+  setupWindow.on('closed', () => {
+    setupWindow = null;
+    const cfg = loadConfig();
+    if (cfg) {
+      serverUrl = cfg;
+      createKioskWindow();
+    } else {
+      app.quit();
+    }
+  });
+}
+
+const BLOCKED_SHORTCUTS = new Set([
+  'F12', 'F5', 'F11', 'PrintScreen', 'F1',
+]);
+
+function isBlockedShortcut(input) {
+  if (WINDOWED) return false; // dev windowed testing: teacher must reach admin
+  if (BLOCKED_SHORTCUTS.has(input.key)) return true;
+  const ctrl = input.control || input.meta;
+  if (ctrl && (input.key === 'r' || input.key === 'R')) return true;
+  if (ctrl && input.shift && (input.key === 'i' || input.key === 'I' || input.key === 'j' || input.key === 'J' || input.key === 'c' || input.key === 'C')) return true;
+  if (ctrl && (input.key === 'u' || input.key === 'U' || input.key === 'w' || input.key === 'W' || input.key === 'n' || input.key === 'N' || input.key === 't' || input.key === 'T')) return true;
+  if (input.alt && (input.key === 'F4' || input.key === 'ArrowLeft' || input.key === 'ArrowRight')) return true;
+  if (input.key === 'Escape') return true;
+  return false;
+}
+
+function createKioskWindow() {
+  const origin = getServerOrigin();
+  if (!origin) {
+    dialog.showErrorBox('Configuration Error', 'No valid server URL configured.');
+    app.quit();
+    return;
+  }
+
+  mainWindow = new BrowserWindow({
+    kiosk: !WINDOWED,
+    fullscreen: !WINDOWED,
+    frame: WINDOWED,
+    width: WINDOWED ? 1100 : undefined,
+    height: WINDOWED ? 750 : undefined,
+    autoHideMenuBar: true,
+    alwaysOnTop: !WINDOWED,
+    resizable: WINDOWED,
+    movable: WINDOWED,
+    minimizable: WINDOWED,
+    maximizable: WINDOWED,
+    closable: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: false,
+      devTools: false,
+      preload: path.join(__dirname, 'preload.js'),
+    },
+    title: WINDOWED ? 'Proctify Student Kiosk (dev windowed)' : 'ExamPortal Student Kiosk',
+    backgroundColor: '#f8fafc',
+  });
+
+  Menu.setApplicationMenu(null);
+
+  // Lock navigation to the configured server origin and student area.
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    try {
+      const u = new URL(url);
+      if (u.origin !== origin) {
+        event.preventDefault();
+        return;
+      }
+      if (!u.pathname.startsWith('/student-app')) {
+        event.preventDefault();
+        mainWindow.loadURL(`${origin}/student-app/`);
+        return;
+      }
+    } catch (err) {
+      event.preventDefault();
+    }
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  // No right-click menu in the exam window.
+  mainWindow.webContents.on('context-menu', (event) => event.preventDefault());
+
+  // Stay on top of other windows for the whole exam (not in dev windowed).
+  if (!WINDOWED) mainWindow.setAlwaysOnTop(true, 'screen-saver');
+
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (isBlockedShortcut(input)) {
+      event.preventDefault();
+    }
+  });
+
+  mainWindow.webContents.on('devtools-opened', () => {
+    mainWindow.webContents.closeDevTools();
+  });
+
+  mainWindow.webContents.on('did-navigate', (_event, url) => {
+    try {
+      const u = new URL(url);
+      if (!u.pathname.startsWith('/student-app')) {
+        mainWindow.loadURL(`${origin}/student-app/`);
+      }
+    } catch (err) {
+      // ignore
+    }
+  });
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.error('Renderer process gone:', details && details.reason);
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.reload();
+      }
+    }, 1500);
+  });
+
+  mainWindow.webContents.on('crashed', () => {
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.reload();
+      }
+    }, 1500);
+  });
+
+  mainWindow.on('unresponsive', () => {
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.reload();
+      }
+    }, 3000);
+  });
+
+  // Assignment token passed by the Background Agent (on-demand exam binding).
+  // Prefer app.commandLine (reliable for packaged Electron apps) and fall back to argv/env.
+  let assignmentToken = app.commandLine.getSwitchValue('assignment-token') || null;
+  if (!assignmentToken) {
+    for (const a of process.argv) {
+      if (a.startsWith('--assignment-token=')) assignmentToken = a.split('=').slice(1).join('=');
+    }
+  }
+  if (!assignmentToken && process.env.CBT_ASSIGNMENT_TOKEN) assignmentToken = process.env.CBT_ASSIGNMENT_TOKEN;
+  const targetUrl = assignmentToken
+    ? `${serverUrl}/student-app/?at=${encodeURIComponent(assignmentToken)}`
+    : `${serverUrl}/student-app/`;
+  const unavailableUrl = `file://${path.join(__dirname, 'unavailable.html')}`;
+  const loadWithRetry = async (attempt = 0) => {
+    try {
+      await mainWindow.loadURL(targetUrl);
+    } catch (err) {
+      try { await mainWindow.loadFile(path.join(__dirname, 'unavailable.html')); } catch (e) {}
+      setTimeout(() => loadWithRetry(attempt + 1), 3000);
+    }
+  };
+  loadWithRetry();
+
+  // Device registration + heartbeat + update checks
+  (async () => {
+    deviceToken = loadDeviceToken();
+    if (!deviceToken) await deviceRegister();
+    await deviceHeartbeat();
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    heartbeatTimer = setInterval(deviceHeartbeat, 30000);
+    if (updateTimer) clearInterval(updateTimer);
+    updateTimer = setInterval(checkForUpdates, 300000); // 5 min
+    setTimeout(checkForUpdates, 60000);
+  })();
+
+  // Periodically ensure kiosk mode stays active (not in dev windowed).
+  const kioskInterval = WINDOWED ? null : setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      if (kioskInterval) clearInterval(kioskInterval);
+      return;
+    }
+    try {
+      if (!mainWindow.isKiosk()) mainWindow.setKiosk(true);
+      if (!mainWindow.isFullScreen()) mainWindow.setFullScreen(true);
+    } catch (err) {
+      // ignore transient window state errors
+    }
+  }, 5000);
+
+  mainWindow.on('closed', () => {
+    if (kioskInterval) clearInterval(kioskInterval);
+    if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+    if (updateTimer) { clearInterval(updateTimer); updateTimer = null; }
+    mainWindow = null;
+  });
+}
+
+// Single instance lock.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv) => {
+    // A new launch may carry a fresh assignment token. Reload the kiosk with it.
+    let newToken = app.commandLine.getSwitchValue('assignment-token') || null;
+    if (!newToken) {
+      for (const a of argv) {
+        if (a.startsWith('--assignment-token=')) newToken = a.split('=').slice(1).join('=');
+      }
+    }
+    if (!newToken && process.env.CBT_ASSIGNMENT_TOKEN) newToken = process.env.CBT_ASSIGNMENT_TOKEN;
+    if (argv.includes('--stop-kiosk')) { if (mainWindow) mainWindow.close(); return; }
+    if (!mainWindow && !setupWindow) {
+      serverUrl = loadConfig();
+      if (serverUrl) createKioskWindow(); else createSetupWindow();
+    }
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+      if (newToken && serverUrl) {
+        const url = `${serverUrl}/student-app/?at=${encodeURIComponent(newToken)}`;
+        mainWindow.loadURL(url).catch(() => {});
+      }
+    }
+  });
+}
+
+app.whenReady().then(() => {
+  // Restrict permissions in the renderer.
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  // Lab TLS: when CBT_TLS_INSECURE=1 (set by the agent/installer only for a
+  // self-signed lab certificate), accept certificate errors for the
+  // configured server origin only. Prefer installing a trusted local CA
+  // (mkcert) and leaving this off.
+  if (process.env.CBT_TLS_INSECURE === '1') {
+    session.defaultSession.setCertificateVerifyProc((request, callback) => {
+      try {
+        const allowedHost = serverUrl ? new URL(serverUrl).hostname : null;
+        callback(request.hostname === allowedHost ? 0 : -2);
+      } catch (e) {
+        callback(-2);
+      }
+    });
+  }
+
+  // Auto-start only the hidden agent at login; the kiosk window itself is
+  // on-demand from the teacher. Installer also creates a scheduled task.
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--agent'] });
+  serverUrl = loadConfig();
+  if (AGENT_MODE) { startBundledAgent(); return; }
+  if (!serverUrl) {
+    createSetupWindow();
+  } else {
+    createKioskWindow();
+  }
+});
+
+app.on('window-all-closed', () => {
+  if (AGENT_MODE) return; // hidden agent keeps running between exams
+  if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
+});
+
+ipcMain.handle('get-config', async () => {
+  const cfg = loadConfig();
+  return cfg ? { serverUrl: cfg } : null;
+});
+
+ipcMain.handle('discover-server', async () => {
+  const { discoverServers } = require('./discover');
+  const found = await discoverServers();
+  return found;
+});
+
+ipcMain.handle('save-config', async (_event, serverUrlInput) => {
+  try {
+    const normalized = saveConfig(serverUrlInput);
+    serverUrl = normalized;
+    return { ok: true, serverUrl: normalized };
+  } catch (err) {
+    throw new Error(err && err.message ? err.message : 'Failed to save configuration.');
+  }
+});

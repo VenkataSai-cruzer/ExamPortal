@@ -21,14 +21,15 @@ release-output/
 *.AppImage
 
 # Backend runtime data
-backend/data/
-backend/backups/
+**/data/
+**/backups/
 uploads/
 logs/
 *.log
 *.db
 *.db-wal
 *.db-shm
+*.db-*
 *.sqlite
 *.sqlite3
 
@@ -55,11 +56,11 @@ EOF
 *.key
 *.p12
 *.pfx
-backend/config/release-keys/
-backend/certs/
-backend/.env
-backend/.env.*
-!backend/.env.example
+**/config/release-keys/
+**/certs/
+services/backend/.env
+services/backend/.env.*
+!services/backend/.env.example
 
 # Service/agent state and logs
 cbt-server-service.json
@@ -80,33 +81,38 @@ agent.log
 *.rpm
 
 # Frontend build info
-frontend/tsconfig.tsbuildinfo
 *.tsbuildinfo
 
-# OS/editor
-*.swp
-*.swo
+# Keep student env file
+!apps/teacher/.env.student
 
 # Electron build output
+dist-electron-server/
+dist-electron-student/
 
 # Local scratch and temp files
+.freebuff/
 scratchpad/
 temp/
+semantic-review/
 
 # Local test result/output JSON files
 tests/manual/*.json
 deployment/cctv/storage/
-dist-electron-server/
-semantic-review/
 
-# Website (website/)
-website/node_modules/
-website/dist/
-*.tsbuildinfo
+# Restructured paths — node_modules and dist in all subfolders
+**/node_modules/
+**/dist/
+**/dist-student/
+
+# Native CCTV detector (new path)
+services/detector/models/*.onnx
+services/detector/models/*.part
+services/detector/.venv/
+services/detector/__pycache__/
 
 # Generated Frigate config backups may contain camera passwords
 deployment/cctv/config/*.bak-*
 
-# Native CCTV detector model (downloaded once, bundled by installer)
-detector/models/*.onnx
-detector/__pycache__/
+# Installer staging (bundled Node runtime)
+build-resources/

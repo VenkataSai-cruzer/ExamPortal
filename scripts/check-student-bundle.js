@@ -4,9 +4,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const assetsDir = path.join(__dirname, '..', 'frontend', 'dist-student', 'assets');
+const assetsDir = path.join(__dirname, '..', 'apps', 'teacher', 'dist-student', 'assets');
 if (!fs.existsSync(assetsDir)) {
-  console.error('dist-student not found. Run: cd frontend && npm run build:student');
+  console.error('dist-student not found. Run: cd apps/teacher && npm run build:student');
   process.exit(1);
 }
 const js = fs.readdirSync(assetsDir)

@@ -1,0 +1,312 @@
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useAdminAuth } from '../context/AdminAuthContext';
+import api from '../api/client';
+import CommandPalette from './CommandPalette';
+
+const navItems = [
+  { to: '/admin/dashboard', label: 'Dashboard',      icon: 'grid',           group: 'main' },
+  { to: '/admin/students',  label: 'Students',       icon: 'users',          group: 'main' },
+  { to: '/admin/questions', label: 'Questions',      icon: 'file-text',      group: 'main' },
+  { to: '/admin/exams',     label: 'Exams',          icon: 'calendar',       group: 'main' },
+  { to: '/admin/live',      label: 'Live Monitor',   icon: 'activity',       group: 'main' },
+  { to: '/admin/results',   label: 'Results',        icon: 'check-circle',   group: 'main' },
+  { to: '/admin/certificates', label: 'Certificates',icon: 'award',          group: 'main' },
+  { to: '/admin/lab-companion', label: 'Lab Companion',  icon: 'smartphone',     group: 'system' },
+  { to: '/admin/kiosks',    label: 'Laboratory',         icon: 'monitor',        group: 'system' },
+  { to: '/admin/seating',   label: 'Seating Plans',        icon: 'layout',         group: 'system' },
+  { to: '/admin/cctv',      label: 'CCTV',                 icon: 'camera',         group: 'system' },
+  { to: '/admin/sync', label: 'Hybrid Sync', icon: 'refresh-cw', group: 'system' },
+  { to: '/admin/settings',  label: 'Settings',       icon: 'settings',       group: 'system' },
+];
+
+const Icon = ({ name, size = 16 }: { name: string; size?: number }) => {
+  const paths: Record<string, JSX.Element> = {
+    grid: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
+    users: <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></>,
+    'file-text': <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></>,
+    calendar: <><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></>,
+    activity: <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>,
+    'check-circle': <><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></>,
+    award: <><circle cx="12" cy="8" r="6"/><path d="M8.21 13.89 7 23l5-3 5 3-1.21-9.11"/></>,
+    'bar-chart-2': <path d="M18 20V10M12 20V4M6 20v-6"/>,
+    camera: <><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></>,
+    monitor: <><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></>,
+    smartphone: <><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></>,
+    layout: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></>,
+    'refresh-cw': <><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></>,
+    archive: <><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></>,
+    settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></>,
+    'log-out': <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></>,
+    'panel-left': <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></>,
+    menu: <><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></>,
+    search: <><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></>,
+    wifi: <><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></>,
+    pencil: <><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></>,
+  };
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {paths[name] ?? null}
+    </svg>
+  );
+};
+
+export default function AdminLayout() {
+  const { admin, logout } = useAdminAuth();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const mainRef = useRef<HTMLElement>(null);
+  const [primaryIP, setPrimaryIP] = useState<string>('');
+  const [port, setPort] = useState<number>(3000);
+  const [connectedCount, setConnectedCount] = useState(0);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const fetchStatus = () => {
+      api.get('/admin/server-status').then((res) => {
+        if (!mounted) return;
+        setPrimaryIP(res.data.primaryIP);
+        setPort(res.data.port);
+        setConnectedCount(res.data.connectedClients);
+      }).catch(() => {});
+    };
+    fetchStatus();
+    const interval = setInterval(fetchStatus, 8000);
+    return () => { mounted = false; clearInterval(interval); };
+  }, []);
+
+  // App-shell mode: lock document scrolling while the admin shell is
+  // mounted (see html.admin-shell in index.css). Removed on unmount
+  // so login/student pages scroll normally again.
+  useEffect(() => {
+    document.documentElement.classList.add('admin-shell');
+    return () => document.documentElement.classList.remove('admin-shell');
+  }, []);
+
+  // Each admin page starts at the top of the internal scroll region,
+  // and sticky tab bars stack under the measured page-header height.
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    main.scrollTo({ top: 0 });
+    setMobileMenuOpen(false);
+    const header = main.querySelector<HTMLElement>('.page-header');
+    if (!header) {
+      main.style.setProperty('--admin-page-header-h', '0px');
+      return;
+    }
+    const apply = () =>
+      main.style.setProperty('--admin-page-header-h', `${header.offsetHeight}px`);
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
+
+  const handleLogout = () => { logout(); navigate('/admin/login'); };
+  const mainNav   = navItems.filter((n) => n.group === 'main');
+  const systemNav = navItems.filter((n) => n.group === 'system');
+
+  const initials = admin?.full_name
+    ? admin.full_name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
+    : 'FA';
+
+  return (
+    <div className="flex h-dvh max-h-dvh w-full overflow-hidden" style={{ backgroundColor: '#F7F8FA' }}>
+
+      {/* Mobile overlay */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 bg-black/30 backdrop-blur-sm z-40 md:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* ============================================================
+          SIDEBAR — clean white/gray, left border only
+          ============================================================ */}
+      <aside
+        className={`bg-white border-r border-gray-200 flex-col shrink-0 h-full min-h-0
+          transition-all duration-200 ease-out z-50 w-[220px]
+          ${sidebarCollapsed ? 'md:w-[56px]' : 'md:w-[220px]'}
+          ${mobileMenuOpen ? 'flex fixed inset-y-0 left-0 shadow-xl' : 'hidden md:flex'}`}
+      >
+        {/* Wordmark */}
+        <div className={`h-14 border-b border-gray-100 flex items-center shrink-0 px-4 gap-2.5
+          ${sidebarCollapsed ? 'md:justify-center md:px-0 md:gap-0' : ''}`}>
+          <div className="w-7 h-7 rounded-lg bg-gray-900 flex items-center justify-center shrink-0 text-white">
+            <Icon name="pencil" size={14} />
+          </div>
+          <span className={`font-semibold text-sm text-gray-900 tracking-tight truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            {admin?.school_name || 'Proctify'}
+          </span>
+        </div>
+
+        {/* Nav */}
+        <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-3 px-2 space-y-0.5" aria-label="Admin">
+          {mainNav.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end
+              onClick={() => setMobileMenuOpen(false)}
+              title={sidebarCollapsed ? item.label : undefined}
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium
+                 transition-colors duration-100
+                 ${sidebarCollapsed ? 'md:justify-center md:px-0' : ''}
+                 ${isActive
+                   ? 'bg-gray-900 text-white'
+                   : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'}`
+              }
+            >
+              <Icon name={item.icon} size={15} />
+              <span className={`truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>{item.label}</span>
+            </NavLink>
+          ))}
+
+          {/* Divider */}
+          <div className="my-2 mx-1 border-t border-gray-100" />
+
+          <div className={`px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400 select-none ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            System
+          </div>
+
+          {systemNav.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end
+              onClick={() => setMobileMenuOpen(false)}
+              title={sidebarCollapsed ? item.label : undefined}
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium
+                 transition-colors duration-100
+                 ${sidebarCollapsed ? 'md:justify-center md:px-0' : ''}
+                 ${isActive
+                   ? 'bg-gray-900 text-white'
+                   : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'}`
+              }
+            >
+              <Icon name={item.icon} size={15} />
+              <span className={`truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>{item.label}</span>
+            </NavLink>
+          ))}
+        </nav>
+
+        {/* User + logout */}
+        <div className="border-t border-gray-100 px-2 py-3 space-y-0.5 shrink-0">
+          <div className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            <div className="w-6 h-6 rounded-full bg-gray-900 text-white flex items-center justify-center text-[10px] font-bold shrink-0 select-none">
+              {initials}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-gray-900 truncate leading-tight">{admin?.full_name}</div>
+              <div className="text-[10px] text-gray-400 capitalize leading-tight">{admin?.role || 'admin'}</div>
+            </div>
+          </div>
+          <button
+            onClick={handleLogout}
+            title={sidebarCollapsed ? 'Sign out' : undefined}
+            className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium w-full
+              text-gray-400 hover:bg-gray-100 hover:text-gray-900 transition-colors duration-100
+              ${sidebarCollapsed ? 'md:justify-center md:px-0' : ''}`}
+          >
+            <Icon name="log-out" size={15} />
+            <span className={sidebarCollapsed ? 'md:hidden' : undefined}>Sign out</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* ============================================================
+          MAIN
+          ============================================================ */}
+      <div className="flex-1 min-w-0 min-h-0 h-full flex flex-col overflow-hidden">
+
+        {/* Topbar */}
+        <header className="h-14 bg-white border-b border-gray-200 px-4 flex items-center justify-between gap-4 shrink-0 relative z-30">
+          <div className="flex items-center gap-1">
+            {/* Mobile */}
+            <button
+              className="md:hidden btn-ghost btn-icon -ml-1"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              aria-expanded={mobileMenuOpen}
+            >
+              <Icon name="menu" />
+            </button>
+            {/* Desktop collapse */}
+            <button
+              className="hidden md:flex btn-ghost btn-icon -ml-1"
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              <Icon name="panel-left" />
+            </button>
+          </div>
+
+          {/* Command palette */}
+          <button
+            onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}
+            className="hidden sm:flex flex-1 max-w-[280px] items-center gap-2 text-sm text-gray-400
+              bg-gray-50 border border-gray-200 rounded-lg px-3 py-1.5
+              hover:border-gray-300 hover:text-gray-600 transition-colors duration-150"
+            aria-label="Quick navigation (Ctrl K)"
+          >
+            <Icon name="search" size={14} />
+            <span className="flex-1 text-left text-sm">Search…</span>
+            <kbd className="text-[11px] font-mono bg-white border border-gray-200 rounded px-1.5 py-0.5 text-gray-400">
+              ⌘K
+            </kbd>
+          </button>
+
+          {/* Right cluster */}
+          <div className="flex items-center gap-3 shrink-0">
+            {/* Server */}
+            <div className="hidden sm:flex items-center gap-1.5 text-xs text-gray-400 bg-gray-50 border border-gray-200 rounded-lg px-3 py-1.5">
+              <Icon name="wifi" size={13} />
+              <span className="font-mono text-gray-600">{primaryIP}:{port}</span>
+            </div>
+
+            {/* Connected */}
+            <div className="flex items-center gap-1.5 text-xs font-medium text-gray-600">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+              {connectedCount}<span className="hidden sm:inline">online</span>
+            </div>
+
+            {/* Avatar */}
+            <div className="w-7 h-7 rounded-full bg-gray-900 text-white flex items-center justify-center text-[11px] font-bold select-none">
+              {initials}
+            </div>
+          </div>
+        </header>
+
+        {/* Page — the only scrolling region in the admin shell.
+            Sidebar/topbar stay fixed; page headers, tab bars, tables
+            and modals manage their own internal scroll/sticky. */}
+        <main
+          ref={mainRef}
+          className="admin-main flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain"
+        >
+          <div className="admin-page">
+            <Outlet />
+          </div>
+        </main>
+
+        <CommandPalette />
+      </div>
+    </div>
+  );
+}

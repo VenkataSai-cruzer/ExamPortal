@@ -1,0 +1,37 @@
+'use strict';
+/* Config validation for both installers (runs anywhere, no Electron build):
+ * product names, bundled resources, shortcuts, data preservation, agent
+ * autostart, release workflow and website download labels. */
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+const json = (p) => JSON.parse(read(p));
+let failures = 0;
+const check = (name, ok) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`); if (!ok) failures++; };
+
+const teacher = json('apps/teacher-installer/package.json');
+const student = json('apps/student-kiosk/package.json');
+check('Teacher product name', teacher.build.productName === 'Proctify Teacher');
+check('Student product name', student.build.productName === 'Proctify Student Kiosk');
+check('Teacher artifact name', /Proctify-Teacher-/.test(teacher.build.artifactName));
+check('Student artifact name', /Proctify-Student-Kiosk-/.test(student.build.artifactName));
+const tRes = JSON.stringify(teacher.build.extraResources);
+check('Teacher bundles backend+deps', tRes.includes('backend') && !tRes.includes('!node_modules'));
+check('Teacher bundles frontend+student', tRes.includes('frontend/dist') && tRes.includes('dist-student'));
+check('Teacher bundles detector+setup', tRes.includes('detector') && tRes.includes('setup-native-detection'));
+check('Teacher bundles Node runtime', tRes.includes('node-bin'));
+check('Teacher shortcuts + preserve data', teacher.build.nsis.createDesktopShortcut && teacher.build.nsis.deleteAppDataOnUninstall === false);
+check('Student bundles agent+deps', JSON.stringify(student.build.extraResources).includes('kiosk-agent'));
+check('Student shortcuts + preserve data', student.build.nsis.createDesktopShortcut && student.build.nsis.deleteAppDataOnUninstall === false);
+check('Student NSIS autostart include', student.build.nsis.include === 'installer.nsh' && fs.existsSync(path.join(root, 'apps/student-kiosk/installer.nsh')));
+check('Student hidden agent mode', read('apps/student-kiosk/main.js').includes("'--agent'") && read('apps/student-kiosk/main.js').includes('startBundledAgent'));
+check('Agent hosted stop (no taskkill host)', read('services/kiosk-agent/agent.js').includes('CBT_KIOSK_HOSTED'));
+check('Teacher first-run + login item', read('apps/teacher-installer/main.js').includes('showFirstRunWindow') && read('apps/teacher-installer/main.js').includes('setLoginItemSettings'));
+check('Teacher legacy data migration', read('apps/teacher-installer/main.js').includes('migrateLegacyUserData'));
+check('Linux targets both', teacher.build.linux.target.includes('AppImage') && student.build.linux.target.includes('AppImage'));
+const wf = read('.github/workflows/release.yml');
+check('Release workflow tag + windows + linux + checksums', wf.includes("tags: ['v*']") && wf.includes('windows-latest') && wf.includes('ubuntu-latest') && wf.includes('SHA256SUMS'));
+check('Website labels Teacher/Kiosk', read('apps/website/src/components/Downloads.tsx').includes('Proctify Teacher'));
+if (failures) { console.error(`${failures} installer check(s) failed`); process.exit(1); }
+console.log('All installer checks passed.');

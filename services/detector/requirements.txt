@@ -1,0 +1,10 @@
+# Proctify native CCTV detector (no Docker).
+# Installed into detector/.venv by scripts/setup-native-detection.ps1/.sh
+# (never system pip). One-time download is ~110 MB: the OpenCV headless
+# wheel is ~90 MB and numpy ~17 MB; the model adds ~20 MB.
+# Windows installer note: bundle an embeddable Python + these wheels and
+# detector/models/yolox_tiny.onnx in the Teacher installer so faculty
+# never run pip manually.
+# opencv >=4.10: first line with solid Python 3.12/3.13 + numpy 2 wheels.
+numpy>=1.26,<3
+opencv-python-headless>=4.10,<5

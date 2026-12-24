@@ -8,8 +8,8 @@ the lab kiosk**, then pushes the signed results package back to Supabase
 after End Exam. **There is no online student mode** — students never log in
 to the portal or Supabase; they write only on lab kiosk PCs. Internet is
 needed only for the pull before the slot and the push after it; file
-export/import (Hybrid Sync) and the Apps Script/Drive hybrid remain offline
-fallbacks with the same `proctify-sync-v1` package format.
+export/import (Hybrid Sync) remains an offline fallback with the same
+`proctify-sync-v1` package format.
 
 ```
 Faculty Portal (separate app)          Supabase                 Lab server
@@ -131,7 +131,7 @@ portal Publish screen, it is kept in `sessionStorage` only, and it must
 match `CBT_SYNC_PACKAGE_KEY` on the lab server (step 6). It is never sent
 to Supabase and never inside a package; packages are HMAC-SHA256 signed
 with the answer key HMAC-stream encrypted, byte-compatible with
-`services/backend/src/services/hybridSync.js` (and the Apps Script hybrid).
+`services/backend/src/services/hybridSync.js`.
 
 ## 5. Point the website "Faculty Login" at the portal
 

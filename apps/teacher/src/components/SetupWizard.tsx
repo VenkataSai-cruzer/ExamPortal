@@ -14,7 +14,7 @@ export default function SetupWizard() {
   const { admin, updateAdmin } = useAdminAuth();
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [college, setCollege] = useState(admin?.school_name === 'My College' ? '' : admin?.school_name || '');
+  const [college, setCollege] = useState(['My College', 'My School'].includes(admin?.school_name || '') ? '' : admin?.school_name || '');
   const [section, setSection] = useState('III CSE-A');
   const [subject, setSubject] = useState('Data Structures');
   const [facultyName, setFacultyName] = useState('');

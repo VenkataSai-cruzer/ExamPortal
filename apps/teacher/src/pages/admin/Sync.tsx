@@ -12,6 +12,8 @@ type Pkg = {
   package_id: string; kind: string; direction: string;
   exam_id: number; status: string; created_at: string;
 };
+type SupaStatus = { configured: boolean; mode: string | null; lab_name?: string | null; setup?: string };
+type SupaPkg = { package_id: string; title?: string; class_code?: string; subject_code?: string; seating_mode?: string; status?: string; published_at?: string; created_at?: string; summary?: any };
 type ImportResult = {
   exam_id: number; seated: number; expected_students: number;
   spare_systems: number; seating: any; tally: any; readiness: Ready;
@@ -31,7 +33,10 @@ export default function Sync() {
   const [seatingMode, setSeatingMode] = useState<'normal' | 'toast'>('normal');
   const [exactAssignments, setExactAssignments] = useState(false);
   const [lastImport, setLastImport] = useState<ImportResult | null>(null);
-  const [appsScript, setAppsScript] = useState<any>(null);
+  const [supa, setSupa] = useState<SupaStatus | null>(null);
+  const [supaPkgs, setSupaPkgs] = useState<SupaPkg[]>([]);
+  const [supaPkgId, setSupaPkgId] = useState('');
+  const [supaError, setSupaError] = useState('');
 
   const loadStatus = () => api.get('/sync/status')
     .then((r) => setPackages(r.data.packages || [])).catch(() => {});
@@ -43,7 +48,7 @@ export default function Sync() {
       if (list[0]) setExamId(String(list[0].id));
     }).catch((e) => toast.error(apiErrorMessage(e)));
     loadStatus();
-    api.get('/sync/apps-script/status').then((r) => setAppsScript(r.data)).catch(() => {});
+    loadSupabase();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -114,19 +119,32 @@ export default function Sync() {
       setReady(readyRes.data);
     } catch (e) { toast.error(apiErrorMessage(e)); } finally { setBusy(false); }
   };
-  const pullAppsScript = async () => {
+  const loadSupabase = async () => {
+    try {
+      const st = await api.get('/sync/supabase/status');
+      setSupa(st.data); setSupaError('');
+      if (st.data.configured) {
+        const r = await api.get('/sync/supabase/packages');
+        setSupaPkgs(r.data.packages || []);
+        if (r.data.packages?.[0]) setSupaPkgId(r.data.packages[0].package_id);
+      }
+    } catch (e) { setSupaError(apiErrorMessage(e)); }
+  };
+  const pullSupabase = async () => {
     setBusy(true);
     try {
-      const r = await api.post('/sync/apps-script/pull', {});
+      const r = await api.post('/sync/supabase/pull', supaPkgId ? { package_id: supaPkgId } : {});
       toast.success(r.data.message);
       setLastImport(r.data); setExamId(String(r.data.exam_id)); setReady(r.data.readiness);
-      loadStatus();
+      loadStatus(); loadSupabase();
+      const list = await api.get('/exams').catch(() => null);
+      if (list) setExams(list.data.exams || list.data || []);
     } catch (e) { toast.error(apiErrorMessage(e)); } finally { setBusy(false); }
   };
-  const pushAppsScriptResults = async () => {
+  const pushSupabaseResults = async () => {
     setBusy(true);
     try {
-      const r = await api.post(`/sync/apps-script/push-results/${examId}`, {});
+      const r = await api.post(`/sync/supabase/push-results/${examId}`, {});
       toast.success(r.data.message); loadStatus();
     } catch (e) { toast.error(apiErrorMessage(e)); } finally { setBusy(false); }
   };
@@ -145,6 +163,55 @@ export default function Sync() {
             then Start Kiosk → Start Exam. Students write only in lab kiosk,
             offline-safe. No online student mode.
           </p>
+        </div>
+      </div>
+
+      <div className="card" style={{ borderColor: '#2563eb' }}>
+        <h2>Faculty Portal — pull exam package</h2>
+        <p className="page-subtitle">
+          Faculty prepare anywhere in the Faculty Portal and publish a signed
+          package. This lab pulls it over the internet, tallies the class,
+          auto-seats on its own systems, then runs the exam offline in the
+          kiosk. Results push back after End Exam. No online student mode.
+        </p>
+        {supaError && <p role="alert">{supaError}</p>}
+        {supa && !supa.configured && (
+          <div>
+            <p><strong>Not configured on this lab server.</strong> Add to <code>services/backend/.env</code>, then restart Proctify:</p>
+            <pre style={{ overflowX: 'auto', fontSize: 12 }}>{`CBT_SUPABASE_URL=https://<project-ref>.supabase.co
+CBT_LAB_PAIRING_TOKEN=<lab pairing token>
+CBT_SUPABASE_ANON_KEY=<anon public key>
+CBT_LAB_NAME=Lab 1
+CBT_SYNC_PACKAGE_KEY=<64 hex chars — same key faculty enter when publishing>`}</pre>
+            <p className="page-subtitle">Pairing token is preferred (one faculty, revocable). Service key fallback: <code>CBT_SUPABASE_SERVICE_KEY</code> + <code>CBT_SUPABASE_FACULTY_ID</code> instead of pairing token + anon key. Never share these keys in chat or screenshots. See docs/FACULTY-PORTAL.md.</p>
+          </div>
+        )}
+        {supa?.configured && (
+          <p>Connected{supa.lab_name ? ` as ${supa.lab_name}` : ''} · {supa.mode === 'pairing_token' ? 'lab pairing token' : 'service key'} · {supaPkgs.length} published package(s)</p>
+        )}
+        {supa?.configured && supaPkgs.length > 0 && (
+          <label>
+            Published package
+            <select value={supaPkgId} onChange={(e) => setSupaPkgId(e.target.value)}>
+              {supaPkgs.map((pk) => (
+                <option key={pk.package_id} value={pk.package_id}>
+                  {pk.title || pk.package_id.slice(0, 8)} · {pk.class_code || ''} · {pk.subject_code || ''} · {pk.seating_mode || 'normal'} · {pk.status || 'published'}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {supa?.configured && supaPkgs.length === 0 && (
+          <p className="page-subtitle">No published packages yet — faculty publish from the Faculty Portal, then Refresh.</p>
+        )}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+          <button className="btn-primary" disabled={busy || !supa?.configured || supaPkgs.length === 0} onClick={pullSupabase}>
+            Pull package &amp; auto-seat
+          </button>
+          <button className="btn-secondary" disabled={busy || !examId || !supa?.configured} onClick={pushSupabaseResults}>
+            Push results to Faculty Portal
+          </button>
+          <button className="btn-secondary" disabled={busy} onClick={loadSupabase}>Refresh</button>
         </div>
       </div>
 
@@ -216,27 +283,6 @@ export default function Sync() {
         </p>
       </div>
 
-      <div className="card">
-        <h2>Google Apps Script — faculty Drive</h2>
-        <p className="page-subtitle">
-          Faculty prepare in their own Sheet/Drive and publish from the
-          Proctify menu. This lab pulls the signed package, tallies the
-          class, auto-seats on its own systems, runs the exam offline,
-          then pushes results back to the faculty Sheet. No online
-          student mode.
-        </p>
-        <p>{appsScript?.configured
-          ? 'Configured on this lab server.'
-          : 'Not configured: set CBT_APPS_SCRIPT_URL and CBT_APPS_SCRIPT_PAIRING_KEY in backend/.env and restart. See docs/APPS-SCRIPT-DRIVE-HYBRID.md.'}</p>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn-primary" disabled={busy || !appsScript?.configured} onClick={pullAppsScript}>
-            Pull latest package from faculty Drive
-          </button>
-          <button className="btn-secondary" disabled={busy || !examId || !appsScript?.configured} onClick={pushAppsScriptResults}>
-            Push results to faculty Sheet
-          </button>
-        </div>
-      </div>
 
       {lastImport && tally && seating && (
         <div className="card">
@@ -284,7 +330,7 @@ export default function Sync() {
         <div className="card">
           <h2>Pre-exam preview — confirm before Start Kiosk</h2>
           <p>{ready.pre_exam_preview.summary}</p>
-          <div className="grid">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 12 }}>
             <div className="card"><strong>Class / Subject</strong><p>{ready.pre_exam_preview.class?.name || ready.exam?.class_name || '-'} · {ready.pre_exam_preview.class?.canonical_code || ready.canonical?.class?.canonical_code || ''}<br/>{ready.pre_exam_preview.subject?.name || ready.exam?.subject_name || '-'} · {ready.pre_exam_preview.subject?.canonical_code || ready.canonical?.subject?.canonical_code || ''}</p></div>
             <div className="card"><strong>Students / Questions</strong><p>{ready.pre_exam_preview.expected_students ?? ready.counts?.expected_students} students · {ready.pre_exam_preview.questions ?? ready.counts?.questions} questions</p></div>
             <div className="card"><strong>Seating / Systems</strong><p>{ready.seating_mode_label} · {ready.counts?.seated}/{ready.counts?.expected_students} seated · {ready.counts?.online} online · {ready.counts?.spare} spare</p></div>
@@ -301,14 +347,11 @@ export default function Sync() {
       {ready && (
         <div className="card">
           <h2>Lab readiness: {ready.ready ? 'READY' : 'NOT READY'}</h2>
-          <div className="grid">
+          <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
             {ready.checks.map((c) => (
-              <div key={c.key} className="card">
-                <strong>{c.ok ? '✓' : '✗'} {c.label}</strong>
-                <p>{c.detail}</p>
-              </div>
+              <li key={c.key}><strong>{c.ok ? '✓' : '✗'} {c.label}</strong> — {c.detail}</li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
 

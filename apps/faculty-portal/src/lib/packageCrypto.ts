@@ -1,5 +1,5 @@
-// Signed exam packages: proctify-sync-v1, byte-compatible with
-// apps/apps-script/Code.gs and verified by services/backend hybridSync.js.
+// Signed exam packages: proctify-sync-v1, verified by the lab backend
+// (services/backend/src/services/hybridSync.js).
 //
 //   checksum   = SHA-256 hex of canonical(payload)
 //   signature  = HMAC-SHA256(packageKey, canonical({ ...payload, checksum }))
@@ -18,7 +18,6 @@ import { uid } from './types';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-/** Canonical JSON: sorted keys, undefined -> null. Must match lab/apps-script. */
 export function canonical(v: any): string {
   if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
   if (v && typeof v === 'object') {

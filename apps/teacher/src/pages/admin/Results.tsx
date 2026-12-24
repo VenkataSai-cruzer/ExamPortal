@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import api, { apiErrorMessage } from '../../api/client';
+import api, { apiErrorMessage, downloadAuthenticated } from '../../api/client';
 import { Exam } from '../../types';
 import { useToast } from '../../context/ToastContext';
 import ConfirmDialog from '../../components/ConfirmDialog';
@@ -188,8 +188,21 @@ export default function Results() {
     finally { setMarkingBusy(false); }
   };
 
-  const exportFile = (type: 'excel' | 'pdf') =>
-    window.open(`/api/results/exam/${examId}/export/${type}?token=${localStorage.getItem('cbt_admin_token')}`, '_blank');
+  const [exporting, setExporting] = useState<'excel' | 'pdf' | ''>('');
+  const exportFile = async (type: 'excel' | 'pdf') => {
+    if (!examId || exporting) return;
+    setExporting(type);
+    try {
+      // Authenticated blob download: window.open cannot send the Bearer
+      // header, so it used to fail with "No token provided."
+      await downloadAuthenticated(
+        `/results/exam/${examId}/export/${type}`,
+        `results.${type === 'excel' ? 'xlsx' : 'pdf'}`,
+      );
+      showToast(`Results ${type === 'excel' ? 'Excel' : 'PDF'} downloaded.`);
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+    finally { setExporting(''); }
+  };
 
   return (
     <div className="page-section max-w-6xl">
@@ -203,8 +216,8 @@ export default function Results() {
             {exams.length === 0 && <option value="">{examsLoading ? 'Loading exams…' : 'No exams yet'}</option>}
             {exams.map((e) => <option key={e.id} value={e.id}>{displayExamTitle(e)} — {examStageLabel(e)}</option>)}
           </select>
-          <button className="btn-secondary btn-sm" onClick={() => exportFile('excel')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export Excel</button>
-          <button className="btn-secondary btn-sm" onClick={() => exportFile('pdf')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export PDF</button>
+          <button className="btn-secondary btn-sm" onClick={() => exportFile('excel')} disabled={!examId || loading || results.length === 0 || !!exporting} title={results.length === 0 ? 'No results to export yet' : undefined}>{exporting === 'excel' ? 'Exporting…' : 'Export Excel'}</button>
+          <button className="btn-secondary btn-sm" onClick={() => exportFile('pdf')} disabled={!examId || loading || results.length === 0 || !!exporting} title={results.length === 0 ? 'No results to export yet' : undefined}>{exporting === 'pdf' ? 'Exporting…' : 'Export PDF'}</button>
         </div>
       </div>
 

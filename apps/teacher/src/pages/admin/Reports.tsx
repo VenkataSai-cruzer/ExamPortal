@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import api, { apiErrorMessage } from '../../api/client';
+import api, { apiErrorMessage, downloadAuthenticated } from '../../api/client';
 import { Exam } from '../../types';
 import { useToast } from '../../context/ToastContext';
 
@@ -82,8 +82,13 @@ export default function Reports() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attendanceExamId]);
 
-  const exportReport = (type: 'by-subject' | 'by-class') =>
-    window.open(`/api/reports/export/excel?type=${type}&token=${localStorage.getItem('cbt_admin_token')}`, '_blank');
+  const exportReport = async (type: 'by-subject' | 'by-class') => {
+    try {
+      // Authenticated blob download (window.open cannot send the Bearer header).
+      await downloadAuthenticated(`/reports/export/excel?type=${type}`, `${type}-report.xlsx`);
+      showToast('Report Excel downloaded.');
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
 
   return (
     <div className="page-section max-w-5xl">

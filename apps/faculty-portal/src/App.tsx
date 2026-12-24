@@ -22,6 +22,7 @@ import type {
   RegistryRow, ResultAttempt, ResultRow, StudentRow,
 } from './lib/types';
 import { emptyData, normalizeCode, parseAliases, uid } from './lib/types';
+import { formatPackageDateTime, packageTimestampToIso } from './lib/dateTime';
 
 type Tab = 'overview' | 'classes' | 'subjects' | 'students' | 'questions' | 'exams' | 'publish' | 'labs' | 'results';
 // Demo mode is a local development aid only: production builds never
@@ -1410,7 +1411,7 @@ function ResultsSection({ ctx, refresh }: { ctx: Ctx; refresh: () => Promise<voi
     row.attempts.forEach((a) => lines.push([
       a.admission_number, a.name, row.class_code, row.subject_code, row.exam_title,
       a.score ?? '', a.total ?? '', a.percentage ?? '',
-      a.passed == null ? '' : a.passed ? 'PASS' : 'FAIL', a.status, a.submitted_at,
+      a.passed == null ? '' : a.passed ? 'PASS' : 'FAIL', a.status, packageTimestampToIso(a.submitted_at),
     ].map(esc).join(',')));
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     const a = document.createElement('a');
@@ -1521,7 +1522,7 @@ function ResultsSection({ ctx, refresh }: { ctx: Ctx; refresh: () => Promise<voi
                     <td>{a.passed == null ? '—'
                       : <span className={`badge ${a.passed ? 'ok' : 'bad-badge'}`}>{a.passed ? 'PASS' : 'FAIL'}</span>}</td>
                     <td className="small">{a.status || '—'}</td>
-                    <td className="small">{a.submitted_at ? new Date(a.submitted_at).toLocaleString() : '—'}</td>
+                    <td className="small">{formatPackageDateTime(a.submitted_at)}</td>
                   </tr>
                 ))}
                 {!selected.attempts.length && <tr><td colSpan={7} className="muted">This package has no attempts.</td></tr>}

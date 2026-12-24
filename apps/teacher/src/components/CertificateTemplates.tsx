@@ -14,7 +14,7 @@ const EMPTY: FormState = {
   name: '', description: '', exam_type: '', title_text: 'CERTIFICATE OF ACHIEVEMENT',
   body_template: 'This is to certify that {{recipient_name}} has successfully passed {{exam_name}} ({{subject_name}}) with {{marks}} marks. Issued on {{issue_date}}.',
   footer_text: 'This certificate is digitally verifiable on the local network.',
-  font_family: 'Helvetica', accent_color: '#1e3a8a',
+  font_family: 'Helvetica', accent_color: '#173f6f',
 };
 
 export default function CertificateTemplates() {

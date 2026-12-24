@@ -113,7 +113,7 @@ export default function ResultReview() {
             ) : (
               <div className="space-y-1.5 mb-3">
                 {(['A', 'B', 'C', 'D'] as const).map((k) => (
-                  <div key={k} className={`px-3 py-2 rounded-lg border text-sm ${q.student_answer === k ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200'}`}>
+                  <div key={k} className={`px-3 py-2 rounded-lg border text-sm ${q.student_answer === k ? 'border-brand-500 bg-brand-50' : 'border-gray-200'}`}>
                     <span className="font-semibold mr-2">{k}.</span>{q.options[k]}
                     {q.correct_option === k && <span className="ml-2 text-emerald-600 text-xs font-medium">(correct)</span>}
                   </div>

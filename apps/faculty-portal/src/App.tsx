@@ -257,9 +257,9 @@ const WEBSITE_URL = 'https://proctify.pages.dev';
 function BrandMark({ size = 26 }: { size?: number }) {
   return (
     <svg viewBox="0 0 32 32" width={size} height={size} role="img" aria-label="Proctify logo">
-      <rect x="1" y="1" width="30" height="30" rx="8" fill="#1d4ed8" />
+      <rect x="1" y="1" width="30" height="30" rx="8" fill="#1d4e89" />
       <path d="M10 23V9h6.2a5 5 0 0 1 0 10H13" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="22.5" cy="22.5" r="2.4" fill="#38bdf8" />
+      <circle cx="22.5" cy="22.5" r="2.4" fill="#d7e1ec" />
     </svg>
   );
 }

@@ -427,7 +427,7 @@ export default function LabCompanion() {
           <button
             key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
             className={`min-h-[48px] px-4 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
-              tab === t ? 'bg-indigo-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              tab === t ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
           >
             {label}

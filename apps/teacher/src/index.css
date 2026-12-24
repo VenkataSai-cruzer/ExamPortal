@@ -4,12 +4,12 @@
 
 /* ------------------------------------------------------------------
    ExamPortal — Professional design system
-   Inspired by: Linear, Vercel, Craft, Notion
+   Same standard as the Proctify website
    ------------------------------------------------------------------
    Principles:
    1. Inter / system-ui, tight tracking, strong hierarchy.
-   2. Light theme: #FAFAFA bg, white surfaces, deep navy sidebar.
-   3. One brand accent (#4F46E5 indigo), warm neutrals otherwise.
+   2. Light theme: #fafafa bg, white surfaces, neutral grays.
+   3. One brand accent (#1d4e89 deep blue), flat, no gradients/glow.
    4. Micro-animations on user actions only. No loops.
    5. Generous whitespace, subtle shadows, 8-pt grid.
    ------------------------------------------------------------------ */
@@ -32,15 +32,15 @@
   html.admin-shell body { overscroll-behavior: none; }
 
   body {
-    background-color: #F7F8FA;
+    background-color: #fafafa;
     @apply text-gray-900 antialiased;
     font-feature-settings: 'cv11', 'ss01';
   }
 
-  ::selection { background: #EEF2FF; color: #3730A3; }
+  ::selection { background: #e9eef4; color: #173f6f; }
 
   *:focus-visible {
-    @apply outline-none ring-2 ring-indigo-500 ring-offset-2 ring-offset-white;
+    @apply outline-none ring-2 ring-brand-600 ring-offset-2 ring-offset-white;
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -49,8 +49,8 @@
 
   ::-webkit-scrollbar { width: 5px; height: 5px; }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 99px; }
-  ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+  ::-webkit-scrollbar-thumb { background: #c3c8cf; border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: #9aa1ab; }
 }
 
 @layer components {
@@ -67,8 +67,8 @@
   .btn:active:not(:disabled) { transform: scale(0.98); }
 
   .btn-primary {
-    @apply btn bg-gray-900 text-white
-           hover:bg-gray-800 active:bg-black;
+    @apply btn bg-brand-600 text-white
+           hover:bg-brand-700 active:bg-brand-800;
   }
   .btn-secondary {
     @apply btn bg-white text-gray-700 border border-gray-200
@@ -112,7 +112,7 @@
   .input {
     @apply w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5
            text-sm text-gray-900 placeholder:text-gray-400
-           focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15
+           focus:border-brand-500 focus:ring-2 focus:ring-brand-600/15
            transition-colors duration-150 ease-out;
   }
   .input-sm    { @apply px-3 py-1.5 text-xs; }
@@ -124,7 +124,7 @@
      BADGES / CHIPS
      ================================================================ */
   .badge         { @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium; }
-  .badge-primary { @apply badge bg-indigo-50 text-indigo-700 ring-1 ring-indigo-100; }
+  .badge-primary { @apply badge bg-brand-50 text-brand-700 ring-1 ring-brand-100; }
   .badge-success { @apply badge bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100; }
   .badge-warning { @apply badge bg-amber-50 text-amber-700 ring-1 ring-amber-100; }
   .badge-danger  { @apply badge bg-red-50 text-red-700 ring-1 ring-red-100; }
@@ -156,14 +156,14 @@
     position: sticky;
     top: 0;
     z-index: 10;
-    background-color: #F9FAFB;
-    box-shadow: inset 0 -1px 0 #E5E7EB;
+    background-color: #f2f3f5;
+    box-shadow: inset 0 -1px 0 #d8dbe0;
   }
   .table-sticky-head th {
     position: sticky;
     top: 0;
     z-index: 10;
-    background-color: #F9FAFB;
+    background-color: #f2f3f5;
   }
   .table td              { @apply px-4 py-3.5 text-gray-700 border-b border-gray-100; }
   .table tbody tr        { @apply transition-colors duration-100 hover:bg-gray-50/60; }
@@ -173,7 +173,7 @@
      MODALS
      ================================================================ */
   .modal-overlay    {
-    @apply fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-50
+    @apply fixed inset-0 bg-gray-900/40 z-50
            flex items-center justify-center p-4 overflow-y-auto overscroll-contain;
   }
   .modal-container  {
@@ -220,19 +220,15 @@
     margin-bottom: 0;
     padding-top: 0.75rem;
     padding-bottom: 0.75rem;
-    background-color: rgb(247 248 250 / 0.92);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border-bottom: 1px solid rgb(229 231 235 / 0.8);
+    background-color: #fafafa;
+    border-bottom: 1px solid #d8dbe0;
   }
   /* Tab bars stick directly under the page header. */
   .admin-main .page-tabs {
     position: sticky;
     top: var(--admin-page-header-h);
     z-index: 15;
-    background-color: rgb(247 248 250 / 0.92);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background-color: #fafafa;
   }
   .admin-main .page-tabs > * { flex-shrink: 0; }
   .page-title       { @apply text-2xl font-bold text-gray-900 tracking-tight; }
@@ -281,14 +277,14 @@
   .status-dot-green  { @apply status-dot bg-emerald-500; }
   .status-dot-amber  { @apply status-dot bg-amber-400; }
   .status-dot-red    { @apply status-dot bg-red-500; }
-  .status-dot-blue   { @apply status-dot bg-indigo-500; }
+  .status-dot-blue   { @apply status-dot bg-brand-600; }
   .status-dot-grey   { @apply status-dot bg-gray-400; }
 
   /* ================================================================
      LIVE MONITORING TILES
      ================================================================ */
   .student-card           { @apply bg-white rounded-lg border p-3 text-xs transition-colors duration-150; }
-  .student-card-writing   { @apply student-card border-indigo-200 bg-indigo-50/40; }
+  .student-card-writing   { @apply student-card border-brand-200 bg-brand-50/60; }
   .student-card-flagged   { @apply student-card border-amber-400 bg-amber-50; }
   .student-card-submitted { @apply student-card border-gray-200 opacity-60; }
   .student-card-offline   { @apply student-card border-gray-200 opacity-30; }

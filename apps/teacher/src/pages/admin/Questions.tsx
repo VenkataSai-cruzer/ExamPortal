@@ -277,7 +277,7 @@ export default function Questions() {
             ) : questions.length === 0 ? (
               <tr><td colSpan={6} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Questions could not be loaded.' : (search || subjectFilter || classFilter) ? 'No questions match your filters. Clear filters to see all questions.' : 'No questions yet. Add a question or import a PDF/Excel/CSV file.'}</td></tr>
             ) : questions.map((q) => (
-              <tr key={q.id} className={selected.has(q.id) ? 'bg-indigo-50/40' : undefined}>
+              <tr key={q.id} className={selected.has(q.id) ? 'bg-brand-50/40' : undefined}>
                 <td><input type="checkbox" checked={selected.has(q.id)} onChange={() => toggleSelect(q.id)} aria-label={`Select question ${q.id}`} className="rounded border-gray-300" /></td>
                 <td className="max-w-sm truncate text-gray-800">
                   {q.question_text}
@@ -408,7 +408,7 @@ export default function Questions() {
                 <button key={m.key} type="button"
                   onClick={() => setGenMode(m.key)}
                   disabled={m.key === 'openai' && genStatus != null && !genStatus.openai.available}
-                  className={`border rounded-lg p-3 text-left transition-colors text-sm ${genMode === m.key ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200 hover:border-gray-300'}`}
+                  className={`border rounded-lg p-3 text-left transition-colors text-sm ${genMode === m.key ? 'border-brand-500 bg-brand-50' : 'border-gray-200 hover:border-gray-300'}`}
                 >
                   <div className="font-medium text-gray-900">{m.name}</div>
                   <div className="text-xs text-gray-500 mt-0.5">{m.desc}</div>

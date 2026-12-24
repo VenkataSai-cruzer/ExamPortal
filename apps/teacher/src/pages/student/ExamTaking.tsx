@@ -569,7 +569,7 @@ export default function ExamTaking() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4" role="status" aria-live="polite">
         <div className="text-center">
-          <div aria-hidden="true" className="w-10 h-10 border-4 border-indigo-600/25 border-t-indigo-600 rounded-full animate-spin mx-auto mb-4" />
+          <div aria-hidden="true" className="w-10 h-10 border-4 border-brand-600/25 border-t-brand-600 rounded-full animate-spin mx-auto mb-4" />
           <p className="text-gray-600 text-sm font-medium">Loading your exam…</p>
           {identityLine && <p className="text-gray-500 text-xs mt-1">{identityLine}</p>}
         </div>
@@ -582,7 +582,7 @@ export default function ExamTaking() {
       <div className="min-h-screen flex items-center justify-center px-4 bg-gray-50">
         <div className="card p-8 max-w-md w-full text-center animate-fade-in">
           <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4">
-            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#8a6620" strokeWidth="2"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
           </div>
           <h1 className="text-xl font-bold text-gray-900">Waiting for your teacher to start</h1>
           {identityLine && <p className="text-gray-700 text-sm font-medium mt-2">{identityLine}</p>}
@@ -613,7 +613,7 @@ export default function ExamTaking() {
       <div className="min-h-screen flex items-center justify-center px-4 bg-gray-50">
         <div className="card p-8 max-w-md w-full text-center animate-fade-in">
           <div className="w-16 h-16 rounded-full mx-auto flex items-center justify-center mb-4 bg-emerald-100">
-            <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#047857" strokeWidth="2.5"><path d="M20 6 9 17l-5-5" /></svg>
+            <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#26573f" strokeWidth="2.5"><path d="M20 6 9 17l-5-5" /></svg>
           </div>
           <h1 ref={successHeadingRef} tabIndex={-1} className="text-xl font-bold text-gray-900 outline-none">Exam submitted</h1>
           <p className="text-gray-600 text-sm mt-1">{session?.examTitle}</p>
@@ -631,9 +631,9 @@ export default function ExamTaking() {
         <div className="card p-8 max-w-md w-full text-center animate-fade-in">
           <div className={`w-16 h-16 rounded-full mx-auto flex items-center justify-center mb-4 ${result.passed ? 'bg-emerald-100' : 'bg-red-100'}`}>
             {result.passed ? (
-              <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth="2.5"><path d="M20 6 9 17l-5-5" /></svg>
+              <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2e6b4f" strokeWidth="2.5"><path d="M20 6 9 17l-5-5" /></svg>
             ) : (
-              <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12" /></svg>
+              <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#9b2c2c" strokeWidth="2.5"><path d="M18 6 6 18M6 6l12 12" /></svg>
             )}
           </div>
           <h1 ref={successHeadingRef} tabIndex={-1} className="text-xl font-bold text-gray-900 outline-none">Exam submitted</h1>
@@ -722,7 +722,7 @@ export default function ExamTaking() {
         ? 'bg-amber-100 text-amber-900'
         : 'bg-gray-100 text-gray-700';
     const flaggedRing = a?.flagged && (a?.selected || (a?.text && a.text.trim())) ? ' ring-2 ring-inset ring-amber-500' : '';
-    const currentRing = idx === current ? ' ring-2 ring-indigo-600 ring-offset-1 font-extrabold underline underline-offset-2' : '';
+    const currentRing = idx === current ? ' ring-2 ring-brand-600 ring-offset-1 font-extrabold underline underline-offset-2' : '';
     return base + flaggedRing + currentRing;
   };
   const saveText = saveStatus === 'saving'
@@ -734,7 +734,7 @@ export default function ExamTaking() {
   return (
     <div ref={containerRef} className="min-h-screen bg-gray-50 select-none" onCopy={(e) => e.preventDefault()} onPaste={(e) => e.preventDefault()}>
       {/* Skip-to-content link for keyboard users */}
-      <a href="#question-panel" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:bg-white focus:rounded focus:shadow focus:text-indigo-700 focus:text-sm focus:font-medium">
+      <a href="#question-panel" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:bg-white focus:rounded focus:shadow focus:text-brand-700 focus:text-sm focus:font-medium">
         Skip to question
       </a>
 
@@ -746,7 +746,7 @@ export default function ExamTaking() {
           <div className="text-xs text-gray-600">
             Question {session.adaptive ? (session.answeredCount || 0) + 1 : current + 1} of {session.adaptive ? session.totalQuestions : questions.length}
             {session.adaptive && (
-              <span className="ml-2 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold capitalize">
+              <span className="ml-2 px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 font-semibold capitalize">
                 {q.difficulty || session.currentDifficulty} level
               </span>
             )}
@@ -764,7 +764,7 @@ export default function ExamTaking() {
             {saveText}
           </span>
           <div
-            className={`font-mono font-bold text-lg px-4 py-1.5 rounded-lg tabular-nums ${lowTime ? 'bg-red-100 text-red-800' : warningTime ? 'bg-amber-100 text-amber-900' : 'bg-indigo-50 text-indigo-800'}`}
+            className={`font-mono font-bold text-lg px-4 py-1.5 rounded-lg tabular-nums ${lowTime ? 'bg-red-100 text-red-800' : warningTime ? 'bg-amber-100 text-amber-900' : 'bg-brand-50 text-brand-800'}`}
             role="timer"
             aria-label={`Time remaining: ${timerLabel}`}
           >
@@ -823,8 +823,8 @@ export default function ExamTaking() {
               {q.options.map((opt) => (
                 <label
                   key={opt.key}
-                  className={`w-full px-4 py-3 min-h-[52px] rounded-lg border transition-colors flex items-center gap-3 cursor-pointer focus-within:ring-2 focus-within:ring-indigo-500 focus-within:ring-offset-2 ${
-                    ans.selected === opt.key ? 'border-indigo-600 bg-indigo-50' : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
+                  className={`w-full px-4 py-3 min-h-[52px] rounded-lg border transition-colors flex items-center gap-3 cursor-pointer focus-within:ring-2 focus-within:ring-brand-500 focus-within:ring-offset-2 ${
+                    ans.selected === opt.key ? 'border-brand-600 bg-brand-50' : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
                   }`}
                 >
                   <input
@@ -835,11 +835,11 @@ export default function ExamTaking() {
                     onChange={() => selectOption(q.id, opt.key)}
                     className="sr-only"
                   />
-                  <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${ans.selected === opt.key ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-700'}`} aria-hidden="true">
+                  <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${ans.selected === opt.key ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-700'}`} aria-hidden="true">
                     {opt.key}
                   </span>
                   <span className="text-sm text-gray-900">{opt.text}</span>
-                  {ans.selected === opt.key && <span className="ml-auto text-xs font-semibold text-indigo-800">Selected</span>}
+                  {ans.selected === opt.key && <span className="ml-auto text-xs font-semibold text-brand-800">Selected</span>}
                 </label>
               ))}
             </div>
@@ -930,7 +930,7 @@ export default function ExamTaking() {
             <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-emerald-100 ring-1 ring-emerald-300" /> Answered</li>
             <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-amber-100 ring-1 ring-amber-400" /> Flagged for review (⚑; amber ring if also answered)</li>
             <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-gray-100 ring-1 ring-gray-300" /> Unanswered</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-white ring-2 ring-indigo-600" /> Current question (underlined)</li>
+            <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-white ring-2 ring-brand-600" /> Current question (underlined)</li>
           </ul>
           <button className="btn-primary w-full min-h-[48px]" onClick={() => setSubmitConfirmOpen(true)}>
             Review &amp; finish exam
@@ -964,7 +964,7 @@ export default function ExamTaking() {
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/80 px-4" role="alertdialog" aria-label="Exam paused">
           <div className="card p-8 max-w-md w-full text-center">
             <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4">
-              <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2.5"><path d="M9 5v14M15 5v14" /></svg>
+              <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#8a6620" strokeWidth="2.5"><path d="M9 5v14M15 5v14" /></svg>
             </div>
             <h2 className="text-xl font-bold text-gray-900">Exam Paused</h2>
             <p className="text-sm text-gray-500 mt-2">
@@ -1001,7 +1001,7 @@ export default function ExamTaking() {
         alert
       >
         <div className="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mb-3">
-          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#92400e" strokeWidth="2"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L14.7 3.86a2 2 0 0 0-3.4 0Z" /></svg>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#6f511a" strokeWidth="2"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L14.7 3.86a2 2 0 0 0-3.4 0Z" /></svg>
         </div>
         <p className="text-sm text-gray-700 leading-relaxed">
           It looks like you left the exam window. This has been noted for your teacher

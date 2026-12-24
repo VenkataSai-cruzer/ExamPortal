@@ -53,7 +53,7 @@ export default function StudentLogin() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-navy-950 px-4" role="status" aria-live="polite">
         <div className="text-center">
-          <div aria-hidden="true" className="w-12 h-12 border-[3px] border-indigo-400/40 border-t-indigo-300 rounded-full animate-spin mx-auto mb-5" />
+          <div aria-hidden="true" className="w-12 h-12 border-[3px] border-brand-400/40 border-t-brand-300 rounded-full animate-spin mx-auto mb-5" />
           <p className="text-sm text-gray-200 font-medium">Connecting to the exam server…</p>
           <p className="text-xs text-gray-300 mt-1">Please wait on this screen.</p>
         </div>
@@ -65,7 +65,7 @@ export default function StudentLogin() {
     <div className="min-h-screen flex items-center justify-center bg-navy-950 px-4">
       <div className="card p-8 w-full max-w-md text-center shadow-xl">
         <div className="w-12 h-12 rounded-2xl bg-red-50 flex items-center justify-center mx-auto mb-5">
-          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#DC2626" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#9b2c2c" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="12" r="10" /><path d="M12 8v4m0 4h.01" />
           </svg>
         </div>

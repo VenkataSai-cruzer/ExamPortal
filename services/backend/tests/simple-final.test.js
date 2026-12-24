@@ -120,3 +120,16 @@ test('simple-all: draft Start Kiosk auto-prepares seating; plain language everyw
   assert.match(read('apps/teacher/src/pages/admin/Students.tsx'), /Import students/);
   assert.match(read('docs/SIMPLE-FLOW.md'), /Every feature, one simple flow/);
 });
+
+test('portals use the approved professional palette, no AI indigo/gradients', () => {
+  // Same standard as website PR #52: flat white/charcoal, one deep
+  // blue #1d4e89, no gradients/glow/saturated indigo.
+  const tw = read('apps/teacher/tailwind.config.js');
+  assert.match(tw, /600: '#1d4e89'/);
+  assert.doesNotMatch(tw, /indigo|4F46E5|6366F1|gradient/i);
+  const teacherCss = read('apps/teacher/src/index.css');
+  assert.doesNotMatch(teacherCss, /indigo|backdrop-blur/);
+  const facultyCss = read('apps/faculty-portal/src/index.css');
+  assert.match(facultyCss, /--blue: #1d4e89/);
+  assert.doesNotMatch(facultyCss, /1d4ed8|gradient|999px/);
+});

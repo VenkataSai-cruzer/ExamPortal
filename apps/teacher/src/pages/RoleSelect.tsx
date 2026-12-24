@@ -18,7 +18,7 @@ export default function RoleSelect() {
       {/* ── Top nav bar ── */}
       <header className="h-14 border-b border-gray-100 flex items-center px-6 sm:px-8">
         <div className="flex items-center gap-2.5 text-gray-900">
-          <div className="w-7 h-7 rounded-lg bg-gray-900 flex items-center justify-center text-white">
+          <div className="w-7 h-7 rounded-md bg-brand-600 flex items-center justify-center text-white">
             <LogoMark />
           </div>
           <span className="font-semibold text-sm tracking-tight">Proctify</span>
@@ -50,7 +50,7 @@ export default function RoleSelect() {
             <div className="mt-10">
               <Link
                 to="/admin/login"
-                className="inline-flex items-center gap-2 bg-gray-900 text-white text-sm font-medium px-5 py-2.5 rounded-lg hover:bg-gray-800 transition-colors duration-150"
+                className="inline-flex items-center gap-2 bg-brand-600 text-white text-sm font-medium px-5 py-2.5 rounded-lg hover:bg-brand-700 transition-colors duration-150"
               >
                 Sign in as Faculty
                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -82,7 +82,6 @@ export default function RoleSelect() {
           <div
             className="absolute inset-0"
             style={{
-              backgroundImage: 'radial-gradient(circle, #d1d5db 1px, transparent 1px)',
               backgroundSize: '24px 24px',
             }}
           />
@@ -122,12 +121,12 @@ export default function RoleSelect() {
                         key={opt.label}
                         className={`flex items-center gap-3 px-3 py-2.5 rounded-lg border text-xs transition-colors ${
                           opt.selected
-                            ? 'border-indigo-500 bg-indigo-50 text-indigo-800'
+                            ? 'border-brand-500 bg-brand-50 text-brand-800'
                             : 'border-gray-200 text-gray-600'
                         }`}
                       >
                         <span className={`w-5 h-5 rounded-full flex items-center justify-center font-semibold text-[10px] shrink-0 ${
-                          opt.selected ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-500'
+                          opt.selected ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-500'
                         }`}>
                           {opt.label}
                         </span>
@@ -140,7 +139,7 @@ export default function RoleSelect() {
                 <div className="px-4 py-2.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
                   <span className="text-xs text-gray-400">28 minutes left</span>
                   <div className="w-20 h-1.5 rounded-full bg-gray-200 overflow-hidden">
-                    <div className="h-full w-[70%] rounded-full bg-indigo-500" />
+                    <div className="h-full w-[70%] rounded-full bg-brand-500" />
                   </div>
                 </div>
               </div>

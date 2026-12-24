@@ -85,7 +85,7 @@ export default function CommandPalette() {
                 onClick={() => choose(item.to)}
                 onMouseEnter={() => setIndex(i)}
                 className={`w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition-colors duration-150 ease-out ${
-                  i === index ? 'bg-indigo-50 text-indigo-700' : 'text-gray-700'
+                  i === index ? 'bg-brand-50 text-brand-700' : 'text-gray-700'
                 }`}
               >
                 <span className="font-medium">{item.label}</span>

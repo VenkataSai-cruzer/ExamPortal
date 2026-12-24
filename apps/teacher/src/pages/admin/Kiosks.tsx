@@ -258,7 +258,7 @@ export default function Kiosks() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Laboratory</h1>
-          <p className="page-subtitle">One-time setup: install Student Kiosk on every lab PC, approve each PC here, set its permanent system number (PC-001) and physical row/seat. Normal seating follows this layout. <a className="text-indigo-600 hover:underline" href="/admin/seating">Seating</a> · <a className="text-indigo-600 hover:underline" href="/admin/cctv">CCTV</a> · <a className="text-indigo-600 hover:underline" href="/admin/lab-companion">Lab Companion</a></p>
+          <p className="page-subtitle">One-time setup: install Student Kiosk on every lab PC, approve each PC here, set its permanent system number (PC-001) and physical row/seat. Normal seating follows this layout. <a className="text-brand-600 hover:underline" href="/admin/seating">Seating</a> · <a className="text-brand-600 hover:underline" href="/admin/cctv">CCTV</a> · <a className="text-brand-600 hover:underline" href="/admin/lab-companion">Lab Companion</a></p>
         </div>
         <div className="flex gap-2">
           {tab === 'releases' && <button className="btn-primary" onClick={() => setReleaseModal(true)}>Upload kiosk update</button>}
@@ -272,7 +272,7 @@ export default function Kiosks() {
           ['releases', `Advanced: kiosk updates (${releases.length})`],
           ['deployments', `Advanced: update history (${deployments.length})`],
         ] as const).map(([t, label]) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ease-out ${tab === t ? 'bg-indigo-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ease-out ${tab === t ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
             {label}
           </button>
         ))}

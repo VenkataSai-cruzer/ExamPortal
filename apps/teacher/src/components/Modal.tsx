@@ -86,7 +86,7 @@ export default function Modal({
 
   return (
     <div
-      className="fixed inset-0 bg-black/30 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-modal-backdrop"
+      className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4 overflow-y-auto overscroll-contain animate-modal-backdrop"
       onClick={onClose}
     >
       <div

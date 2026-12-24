@@ -227,7 +227,7 @@ export default function Sync() {
               <span
                 aria-current={current ? 'step' : undefined}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium ${
-                  current ? 'bg-indigo-700 text-white'
+                  current ? 'bg-brand-700 text-white'
                   : done ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100'
                   : 'bg-gray-100 text-gray-500'}`}
               >
@@ -370,7 +370,7 @@ export default function Sync() {
           {['Start kiosk', 'Start exam', 'End exam', 'Send results'].map((label, i) => (
             <li key={label} className="flex items-center gap-2">
               <span className={!initialLoading && i === conductSubStep && state !== 'draft'
-                ? 'font-semibold text-indigo-700'
+                ? 'font-semibold text-brand-700'
                 : !initialLoading && (i < conductSubStep || state === 'ended' && i < 3) ? 'text-emerald-700' : 'text-gray-400'}>
                 {!initialLoading && i < conductSubStep ? '✓ ' : ''}3.{i + 1} {label}
               </span>

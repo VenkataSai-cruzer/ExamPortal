@@ -145,12 +145,12 @@ export default function AdminLayout() {
     : 'FA';
 
   return (
-    <div className="flex h-dvh max-h-dvh w-full overflow-hidden" style={{ backgroundColor: '#F7F8FA' }}>
+    <div className="flex h-dvh max-h-dvh w-full overflow-hidden" style={{ backgroundColor: '#fafafa' }}>
 
       {/* Mobile overlay */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 bg-black/30 backdrop-blur-sm z-40 md:hidden"
+          className="fixed inset-0 bg-black/30 z-40 md:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
@@ -167,7 +167,7 @@ export default function AdminLayout() {
         {/* Wordmark */}
         <div className={`h-14 border-b border-gray-100 flex items-center shrink-0 px-4 gap-2.5
           ${sidebarCollapsed ? 'md:justify-center md:px-0 md:gap-0' : ''}`}>
-          <div className="w-7 h-7 rounded-lg bg-gray-900 flex items-center justify-center shrink-0 text-white">
+          <div className="w-7 h-7 rounded-md bg-brand-600 flex items-center justify-center shrink-0 text-white">
             <Icon name="pencil" size={14} />
           </div>
           <span className={`min-w-0 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
@@ -192,7 +192,7 @@ export default function AdminLayout() {
                  transition-colors duration-100
                  ${sidebarCollapsed ? 'md:justify-center md:px-0' : ''}
                  ${isActive
-                   ? 'bg-gray-900 text-white'
+                   ? 'bg-brand-50 text-brand-700'
                    : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'}`
               }
             >
@@ -220,7 +220,7 @@ export default function AdminLayout() {
                  transition-colors duration-100
                  ${sidebarCollapsed ? 'md:justify-center md:px-0' : ''}
                  ${isActive
-                   ? 'bg-gray-900 text-white'
+                   ? 'bg-brand-50 text-brand-700'
                    : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'}`
               }
             >

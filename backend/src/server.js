@@ -35,6 +35,7 @@ const kioskDeviceRoutes = require('./routes/kioskDevice');
 const seatingRoutes = require('./routes/seating');
 const releasesRoutes = require('./routes/releases');
 const liveRoutes = require('./routes/live');
+const importRoutes = require('./routes/import');
 
 const app = express();
 const { loadTlsOptions } = require('./utils/tls');
@@ -90,6 +91,7 @@ app.use('/api/kiosk', kioskDeviceRoutes);
 app.use('/api/admin/seating', seatingRoutes);
 app.use('/api/admin/releases', releasesRoutes);
 app.use('/api/admin/live', liveRoutes);
+app.use('/api/import', importRoutes);
 
 // -------------------- Student import staging cleanup --------------------
 // Runs once after database initialization and then periodically. It only ever

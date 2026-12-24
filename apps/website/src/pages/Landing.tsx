@@ -31,7 +31,7 @@ export default function Landing() {
       <section className="hero-band">
         <div className="container wide hero-grid">
           <div>
-            <p className="hero-badge"><span className="dot" aria-hidden="true" />For college computer labs</p>
+            <p className="hero-badge">For college computer labs</p>
             <h1>Prepare exams anywhere. Run them offline in your lab.</h1>
             <p className="lead-light">
               Faculty prepare exams in the Faculty Portal and publish them to
@@ -52,7 +52,6 @@ export default function Landing() {
           <div className="product-mock" role="img"
             aria-label="Proctify Teacher on exam day: exam received in the lab, seating ready, kiosks locked, results ready to send back.">
             <div className="mock-bar">
-              <span className="win-dot" /><span className="win-dot" /><span className="win-dot" />
               <strong>Proctify Teacher — Exam day</strong>
             </div>
             <div className="mock-shell">

@@ -9,5 +9,5 @@
   } catch (e) { /* storage unavailable: stay light */ }
   document.documentElement.dataset.theme = theme;
   var meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#0a1120' : '#ffffff');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#17181a' : '#ffffff');
 })();

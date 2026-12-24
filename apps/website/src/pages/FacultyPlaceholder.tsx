@@ -1,32 +1,33 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { SUPPORT_EMAIL } from '../lib/site';
+import { FACULTY_PORTAL_URL, SUPPORT_EMAIL } from '../lib/site';
 
-// Placeholder for the default "/faculty" Faculty Login target. The Faculty
-// Portal is a separate application; set VITE_FACULTY_PORTAL_URL to its
-// deployed URL and Faculty Login will go straight there instead.
+// "/faculty" is a convenience address: send faculty straight to the
+// separate Faculty Portal application.
 export default function FacultyPlaceholder() {
+  useEffect(() => {
+    window.location.replace(FACULTY_PORTAL_URL);
+  }, []);
   return (
     <main className="container">
       <section className="page-hero">
         <p className="eyebrow">Faculty Portal</p>
-        <h1>The Faculty Portal lives separately</h1>
+        <h1>Opening the Faculty Portal…</h1>
         <p className="muted lead">
           Faculty sign in to the Faculty Portal — a separate, secure workspace
-          for preparing classes, question banks and exams from anywhere. This
-          website is the public front door: product information, downloads,
-          setup and support. There is no student login here, and no online
-          student exam mode anywhere in Proctify.
-        </p>
-        <p className="muted">
-          If you are faculty and expected a sign-in screen, your college’s
-          Faculty Portal address has not been linked from this site yet —
-          contact your Proctify administrator, or email{' '}
-          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+          for preparing classes, question banks and exams from anywhere. There
+          is no student login here, and no online student exam mode anywhere
+          in Proctify.
         </p>
         <div className="hero-actions">
-          <Link className="btn" to="/guide">How Proctify works</Link>
+          <a className="btn" href={FACULTY_PORTAL_URL}>Continue to Faculty Login</a>
+          <Link className="btn secondary" to="/guide">How Proctify works</Link>
           <Link className="btn secondary" to="/">Proctify home</Link>
         </div>
+        <p className="muted">
+          Trouble signing in? Email{' '}
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+        </p>
       </section>
     </main>
   );

@@ -145,7 +145,7 @@ router.get('/exams/:examId', (req, res) => {
   const assignedDeviceIds = new Set(assignments.map((a) => a.assigned_device_id));
   const spareDevices = db.prepare(
     'SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1'
-  ).all().filter((d) => isOnline(d) && !assignedDeviceIds.has(d.device_id)
+  ).all().filter((d) => d.system_number && isOnline(d) && !assignedDeviceIds.has(d.device_id)
     && !db.prepare(`SELECT id FROM device_sessions WHERE device_id = ? AND status IN ('pending','active')`).get(d.device_id)
     && !db.prepare(`SELECT id FROM device_sessions WHERE device_id = ? AND exam_id = ? AND status = 'quarantined'`).get(d.device_id, exam.id))
     .sort(physicalOrder)
@@ -271,7 +271,7 @@ router.post('/exams/:examId/reassign-system', (req, res) => {
     'SELECT device_id FROM seating_assignments WHERE plan_id = ?'
   ).all(plan.id).map((r) => r.device_id));
   const spares = db.prepare('SELECT * FROM kiosk_devices WHERE approved = 1 AND is_active = 1').all()
-    .filter((d) => isOnline(d) && !assignedIds.has(d.device_id)
+    .filter((d) => d.system_number && isOnline(d) && !assignedIds.has(d.device_id)
       && !db.prepare(`SELECT id FROM device_sessions WHERE device_id = ? AND status IN ('pending','active')`).get(d.device_id)
     && !db.prepare(`SELECT id FROM device_sessions WHERE device_id = ? AND exam_id = ? AND status = 'quarantined'`).get(d.device_id, exam.id))
     .sort(physicalOrder);

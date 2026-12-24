@@ -134,17 +134,36 @@ async function deviceRegister() {
       deviceToken = data.device_token;
       saveDeviceToken(deviceToken);
     }
+    // Adopt canonical identity for this physical PC (agent + kiosk
+    // share one approved system, never duplicate rows).
+    if (data && data.device_id && data.device_id !== deviceId) {
+      deviceId = data.device_id;
+      try {
+        fs.mkdirSync(path.dirname(getDeviceIdPath()), { recursive: true });
+        fs.writeFileSync(getDeviceIdPath(), deviceId, 'utf8');
+      } catch (err) {}
+    }
   } catch (err) {}
 }
 
 async function deviceHeartbeat() {
   if (!serverUrl || !deviceToken) return;
   try {
-    await fetch(`${serverUrl}/api/kiosk/heartbeat`, {
+    const res = await fetch(`${serverUrl}/api/kiosk/heartbeat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
       body: JSON.stringify({ app_version: app.getVersion() }),
     });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data && data.device_id && data.device_id !== deviceId) {
+        deviceId = data.device_id;
+        try {
+          fs.mkdirSync(path.dirname(getDeviceIdPath()), { recursive: true });
+          fs.writeFileSync(getDeviceIdPath(), deviceId, 'utf8');
+        } catch (err) {}
+      }
+    }
   } catch (err) {}
 }
 

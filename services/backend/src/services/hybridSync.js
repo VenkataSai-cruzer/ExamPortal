@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const registry = require('./canonicalRegistry');
+const { physicalOrder, seatingDevices } = require('../utils/labDevices');
 
 const DATA_DIR = process.env.CBT_DATA_DIR || path.join(__dirname, '..', '..', 'data');
 
@@ -146,16 +147,9 @@ function admissionOrder(a, b) {
     String(b.admission_number), undefined, { numeric: true });
 }
 // A lab's own physical layout decides where seats are: row, then seat,
-// then permanent system number. This is deliberately local to the lab
-// importing the package, so the same package works in another lab.
-function physicalOrder(a, b) {
-  const row = (a.lab_row ?? 9999) - (b.lab_row ?? 9999);
-  if (row) return row;
-  const seat = (a.lab_seat ?? 9999) - (b.lab_seat ?? 9999);
-  if (seat) return seat;
-  return String(a.system_number || a.hostname || a.device_id)
-    .localeCompare(String(b.system_number || b.hostname || b.device_id), undefined, { numeric: true });
-}
+// then permanent system number (physicalOrder from labDevices). This is
+// deliberately local to the lab importing the package, so the same
+// package works in another lab.
 // Toast must be random between labs but stable if the same package is
 // re-imported into the same lab before Start Kiosk. Seed it from the
 // package plus this lab's device set; another lab has different devices
@@ -480,11 +474,12 @@ function importExamPackage(db, pkg) {
         .run(exam.id, row.id, q.marks || 0);
     }
 
-    // Auto-seat in THIS lab. Approved systems and their physical layout
-    // come from the importing lab's one-time setup, never from the
-    // preparation room, unless exact assignments were explicitly chosen.
-    const devices = db.prepare(`SELECT * FROM kiosk_devices
-      WHERE approved=1 AND is_active=1`).all().sort(physicalOrder);
+    // Auto-seat in THIS lab, only on approved systems with a system
+    // number that are online now. Layout comes from the importing
+    // lab's one-time setup, never from the preparation room, unless
+    // exact assignments were explicitly chosen.
+    const partition = seatingDevices(db);
+    const devices = partition.eligible;
     const preferAssignments = pkg.seating?.prefer_assignments === true
       && Array.isArray(pkg.seating?.assignments) && pkg.seating.assignments.length > 0;
     let pairs = [];
@@ -560,7 +555,9 @@ function importExamPackage(db, pkg) {
       seated: pairs.length,
       expected_students: expectedStudents.length,
       unseated_students: unseated.map(studentSummary),
-      approved_systems: devices.length,
+      approved_systems: partition.approved.length,
+      online_systems: devices.length,
+      offline_systems: partition.offlineAssigned.map((d) => d.system_number),
       spare_systems: spareDevices.length,
       assignments: pairs.map((pair, i) => ({
         admission_number: pair.student.admission_number,
@@ -583,7 +580,10 @@ function importExamPackage(db, pkg) {
       registry: registryTally,
       seating: {
         seated: pairs.length, unseated: unseated.length,
-        approved_systems: devices.length, spare_systems: spareDevices.length,
+        approved_systems: partition.approved.length,
+        online_systems: devices.length,
+        offline_systems: partition.offlineAssigned.map((d) => d.system_number),
+        spare_systems: spareDevices.length,
       },
     };
     const status = !seatingComplete
@@ -670,6 +670,8 @@ function readiness(db, examId) {
     FROM seating_assignments sa JOIN kiosk_devices kd ON kd.device_id=sa.device_id
     WHERE sa.plan_id=? ORDER BY sa.seat_position`).all(plan.id) : [];
   const offlineSeated = seatedDevices.filter((d) => !d.online);
+  const partition = seatingDevices(db);
+  const offlineAssigned = partition.offlineAssigned;
   const canonicalConflicts = registry.findConflicts(db);
   const registrySnapshot = registry.registrySnapshot(db);
   const registryCounts = {
@@ -717,10 +719,12 @@ function readiness(db, examId) {
     },
     {
       key: 'pcs', label: 'Lab PCs online',
-      ok: seated > 0 && offlineSeated.length === 0,
+      ok: seated > 0 && seated >= expected && offlineSeated.length === 0,
       detail: offlineSeated.length
         ? `Blocker: assigned system(s) offline: ${offlineSeated.map((d) => d.system_number || d.hostname).join(', ')} — start the kiosk agent on those PCs, then Refresh readiness`
-        : `${online} online · ${approved} approved · ${onlineSpare} online spare`,
+        : seated < expected && offlineAssigned.length
+          ? `Blocker: assigned system(s) offline: ${offlineAssigned.map((d) => d.system_number).join(', ')} — seating uses online systems only; start the kiosk agent on those PCs, then re-import/regenerate seating`
+          : `${online} online · ${approved} approved · ${onlineSpare} online spare`,
     },
     {
       key: 'cameras', label: 'Cameras configured', ok: cameras > 0,

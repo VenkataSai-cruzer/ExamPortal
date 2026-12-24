@@ -397,6 +397,16 @@ CREATE TABLE IF NOT EXISTS kiosk_devices (
   updated_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- One physical PC runs agent + Electron kiosk; each component holds its
+-- own token for the same canonical device row (duplicate-PC fix).
+CREATE TABLE IF NOT EXISTS kiosk_device_tokens (
+  token_hash   TEXT PRIMARY KEY,
+  device_id    TEXT NOT NULL,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_kiosk_device_tokens_device ON kiosk_device_tokens(device_id);
+
 CREATE INDEX IF NOT EXISTS idx_kiosk_devices_device_id ON kiosk_devices(device_id);
 CREATE INDEX IF NOT EXISTS idx_kiosk_devices_active ON kiosk_devices(is_active);
 -- NOTE: idx_kiosk_devices_system_number is created in db.js AFTER the

@@ -199,3 +199,18 @@ test('imported exam stuck in draft self-heals to seating_published; offline PC i
   assert.equal(offline.ready, false);
   assert.match(offline.blockers.find((b) => b.key === 'pcs').detail, /PC-002.*kiosk agent/);
 });
+
+test('import seats only online assigned PCs; offline PC-001 named blocker', () => {
+  const prep = seedPreparation('normal');
+  const pkg = svc.buildExamPackage(prep.db, prep.examId);
+  const lab = seedLab({ devices: [['d1','PC-001',1,1],['d2','PC-002',1,2],['d3','PC-003',1,3]] });
+  lab.prepare("UPDATE kiosk_devices SET last_heartbeat=datetime('now','-10 minutes') WHERE device_id='d1'").run();
+  const r = svc.importExamPackage(lab, pkg);
+  assert.equal(r.seated, 2, 'offline PC-001 receives no student');
+  assert.equal(r.unseated, 1);
+  assert.deepEqual(r.seating.offline_systems, ['PC-001']);
+  assert.ok(assignments(lab, r.exam_id).every((a) => a.system_number !== 'PC-001'));
+  const readiness = svc.readiness(lab, r.exam_id);
+  assert.equal(readiness.ready, false);
+  assert.match(readiness.blockers.find((b) => b.key === 'pcs').detail, /PC-001/);
+});

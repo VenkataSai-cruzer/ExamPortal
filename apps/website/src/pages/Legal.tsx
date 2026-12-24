@@ -165,7 +165,7 @@ export function Cookies() {
         on this public website only, and only if configured; it is disabled by
         default, and if enabled this page and the Privacy Policy will name the
         provider.</p>
-      <table className="legal-table">
+      <div className="table-wrap"><table className="legal-table">
         <thead>
           <tr><th>Name / key</th><th>Where</th><th>Purpose</th><th>Duration</th></tr>
         </thead>
@@ -183,7 +183,7 @@ export function Cookies() {
             <td>Keeps faculty signed in securely</td><td>Session / until sign-out</td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
       <h2>Managing cookies</h2>
       <p>You can clear cookies and site data at any time in your browser
         settings; doing so only resets the notice, preferences and any Faculty
@@ -208,14 +208,14 @@ export function Licence() {
       <h2>Third-party software</h2>
       <p>Proctify builds on open-source components, each under its own licence,
         including:</p>
-      <table className="legal-table">
+      <div className="table-wrap"><table className="legal-table">
         <thead><tr><th>Component</th><th>Used for</th><th>Licence</th></tr></thead>
         <tbody>
           <tr><td>React, React Router, Vite</td><td>Web interfaces</td><td>MIT</td></tr>
           <tr><td>Electron</td><td>Lab teacher and student kiosk apps</td><td>MIT</td></tr>
           <tr><td>Node.js</td><td>Lab and portal runtimes</td><td>MIT</td></tr>
         </tbody>
-      </table>
+      </table></div>
       <p>Full licence texts for bundled components are included with the
         software distributions.</p>
     </LegalLayout>
@@ -262,7 +262,7 @@ export function DataRetention() {
       <p>Proctify is hybrid: preparation data and returned results live in the
         Faculty Portal, while live exam data is created on the lab teacher PC
         and syncs back as a results package. Student PCs retain no exam data.</p>
-      <table className="legal-table">
+      <div className="table-wrap"><table className="legal-table">
         <thead><tr><th>Data</th><th>Where</th><th>Kept for</th></tr></thead>
         <tbody>
           <tr>
@@ -306,7 +306,7 @@ export function DataRetention() {
             <td>Provider-defined, short; no exam data.</td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
       <h2>Deletion</h2>
       <p>Students should ask the faculty/institution that ran their exam about
         attempt and result data. Faculty can delete preparation data in the

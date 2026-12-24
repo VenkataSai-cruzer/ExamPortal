@@ -79,7 +79,9 @@ end $$;
 drop policy if exists "faculty read own files"   on storage.objects;
 drop policy if exists "faculty upload own files" on storage.objects;
 drop policy if exists "faculty delete own files" on storage.objects;
-delete from storage.buckets where id = 'faculty-files';
+-- Note: direct DELETE from storage.buckets is blocked by Supabase RLS.
+-- Delete the faculty-files bucket via Dashboard → Storage → Delete bucket
+-- before or after this migration. This is a no-op if the bucket is already gone.
 
 -- ---------------------------------------------------------------------
 -- 3. Old-online-only objects: student join/attempt/SEB/event tables,

@@ -5,7 +5,7 @@ import { useToast } from '../../context/ToastContext';
 type Exam = { id: number; title: string; flow_state: string };
 type Check = { key: string; label: string; ok: boolean; detail: string };
 type Ready = {
-  ready: boolean; checks: Check[]; counts: any; exam: any;
+  ready: boolean; checks: Check[]; counts: any; exam: any; pre_exam_preview?: any; canonical?: any;
   seating_mode_label?: string; tally?: any;
 };
 type Pkg = {
@@ -102,6 +102,16 @@ export default function Sync() {
     }
   };
 
+  const confirmStartKiosk = async () => {
+    if (!examId || busy) return;
+    setBusy(true);
+    try {
+      const r = await api.post(`/exams/${examId}/start-kiosk`);
+      toast.success(r.data.message || 'Kiosks started. Students are in the lobby.');
+      const readyRes = await api.get(`/sync/readiness/${examId}`);
+      setReady(readyRes.data);
+    } catch (e) { toast.error(apiErrorMessage(e)); } finally { setBusy(false); }
+  };
   const tally = lastImport?.tally;
   const seating = lastImport?.seating;
 
@@ -227,6 +237,24 @@ export default function Sync() {
             → End Exam, or Stop Kiosk before start. Reassign a stuck system to
             a spare from Live Monitor. Results and certificates follow End Exam.
           </p>
+        </div>
+      )}
+
+      {ready?.pre_exam_preview && (
+        <div className="card">
+          <h2>Pre-exam preview — confirm before Start Kiosk</h2>
+          <p>{ready.pre_exam_preview.summary}</p>
+          <div className="grid">
+            <div className="card"><strong>Class / Subject</strong><p>{ready.pre_exam_preview.class?.name || ready.exam?.class_name || '-'} · {ready.pre_exam_preview.class?.canonical_code || ready.canonical?.class?.canonical_code || ''}<br/>{ready.pre_exam_preview.subject?.name || ready.exam?.subject_name || '-'} · {ready.pre_exam_preview.subject?.canonical_code || ready.canonical?.subject?.canonical_code || ''}</p></div>
+            <div className="card"><strong>Students / Questions</strong><p>{ready.pre_exam_preview.expected_students ?? ready.counts?.expected_students} students · {ready.pre_exam_preview.questions ?? ready.counts?.questions} questions</p></div>
+            <div className="card"><strong>Seating / Systems</strong><p>{ready.seating_mode_label} · {ready.counts?.seated}/{ready.counts?.expected_students} seated · {ready.counts?.online} online · {ready.counts?.spare} spare</p></div>
+            <div className="card"><strong>Cameras / Readiness</strong><p>{ready.counts?.cameras} camera(s) · {ready.ready ? 'READY' : 'NOT READY'}</p></div>
+          </div>
+          {ready.pre_exam_preview.blockers?.length > 0 && <p role="alert">Blockers: {ready.pre_exam_preview.blockers.map((b:any)=>b.label||b).join(' · ')}</p>}
+          <button className="btn-primary" disabled={busy || !ready.ready || ready.exam?.flow_state !== 'seating_published'} onClick={confirmStartKiosk}>
+            Confirm preview &amp; Start Kiosk
+          </button>
+          {ready.exam?.flow_state !== 'seating_published' && <p className="page-subtitle">Start Kiosk is available after seating is published; current state: {ready.exam?.flow_state}.</p>}
         </div>
       )}
 

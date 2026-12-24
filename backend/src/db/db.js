@@ -267,6 +267,11 @@ if (isNewDb) {
   console.log('==============================================');
 }
 
+// Canonical registry: classes/subjects canonical_code + aliases columns,
+// deterministic backfill for existing rows, unique code indexes. Runs
+// after the first-run seed so seeded classes/subjects get codes too.
+require('../services/canonicalRegistry').ensureCanonicalRegistry(db);
+
 module.exports = db;
 
 module.exports.DATA_DIR = DATA_DIR;

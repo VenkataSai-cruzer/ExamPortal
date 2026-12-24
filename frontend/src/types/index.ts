@@ -23,6 +23,9 @@ export interface Student {
 export interface ClassItem {
   id: number;
   name: string;
+  canonical_code?: string;
+  code?: string;
+  aliases?: string[];
   student_count?: number;
   question_count?: number;
 }
@@ -30,6 +33,9 @@ export interface ClassItem {
 export interface Subject {
   id: number;
   name: string;
+  canonical_code?: string;
+  code?: string;
+  aliases?: string[];
 }
 
 export interface AcademicSession {

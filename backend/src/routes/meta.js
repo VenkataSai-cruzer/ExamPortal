@@ -4,13 +4,44 @@ const { requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { sanitizeText } = require('../utils/sanitize');
 const { assignedSubjectIds } = require('../utils/facultyScope');
+const registry = require('../services/canonicalRegistry');
 
 const router = express.Router();
 router.use(requireAdmin);
 
+// Create accepts { name, canonical_code|code, aliases } (aliases: array or
+// comma-separated string). Name/code/alias collisions are 409 conflicts
+// naming the existing entry; an omitted code is derived deterministically.
+function createRegistryEntry(kind, req, res) {
+  const name = sanitizeText(req.body && req.body.name);
+  if (!name) {
+    return res.status(400).json({ error: kind === 'class' ? 'Class name is required.' : 'Subject name is required.' });
+  }
+  try {
+    const entry = registry.createCanonical(db, kind, {
+      name: String(name).trim(),
+      canonical_code: req.body.canonical_code ?? req.body.code,
+      aliases: Array.isArray(req.body.aliases)
+        ? req.body.aliases.map((a) => sanitizeText(a)).filter(Boolean)
+        : sanitizeText(req.body.aliases),
+    });
+    return res.status(201).json(entry);
+  } catch (e) {
+    if (e instanceof registry.CanonicalConflictError) {
+      return res.status(409).json({ error: e.message, conflict: e.conflict });
+    }
+    if (e instanceof registry.CanonicalValidationError) {
+      return res.status(400).json({ error: e.message });
+    }
+    throw e;
+  }
+}
+
 // ---------- Classes ----------
 router.get('/classes', (req, res) => {
-  const classes = db.prepare('SELECT * FROM classes ORDER BY name').all();
+  registry.ensureCanonicalRegistry(db);
+  const classes = db.prepare('SELECT * FROM classes ORDER BY name').all()
+    .map((c) => registry.decorateRow('class', c));
   // Attach student + question counts so the UI can show "III CSE-A (30 students, 18 questions)"
   const counts = db.prepare(`
     SELECT c.id as class_id,
@@ -28,16 +59,7 @@ router.get('/classes', (req, res) => {
     question_count: countMap[c.id]?.question_count || 0,
   }))});
 });
-router.post('/classes', (req, res) => {
-  const name = sanitizeText(req.body.name);
-  if (!name) return res.status(400).json({ error: 'Class name is required.' });
-  try {
-    const result = db.prepare('INSERT INTO classes (name) VALUES (?)').run(String(name).trim());
-    res.status(201).json({ id: result.lastInsertRowid });
-  } catch (e) {
-    res.status(409).json({ error: 'A class with this name already exists.' });
-  }
-});
+router.post('/classes', (req, res) => createRegistryEntry('class', req, res));
 router.delete('/classes/:id', (req, res) => {
   db.prepare('DELETE FROM classes WHERE id = ?').run(req.params.id);
   res.json({ message: 'Class deleted.' });
@@ -45,20 +67,13 @@ router.delete('/classes/:id', (req, res) => {
 
 // ---------- Subjects ----------
 router.get('/subjects', (req, res) => {
-  const all = db.prepare('SELECT * FROM subjects ORDER BY name').all();
+  registry.ensureCanonicalRegistry(db);
+  const all = db.prepare('SELECT * FROM subjects ORDER BY name').all()
+    .map((sub) => registry.decorateRow('subject', sub));
   const scope = assignedSubjectIds(req.admin);
   res.json({ subjects: scope === null ? all : all.filter((sub) => scope.includes(sub.id)) });
 });
-router.post('/subjects', (req, res) => {
-  const name = sanitizeText(req.body.name);
-  if (!name) return res.status(400).json({ error: 'Subject name is required.' });
-  try {
-    const result = db.prepare('INSERT INTO subjects (name) VALUES (?)').run(String(name).trim());
-    res.status(201).json({ id: result.lastInsertRowid });
-  } catch (e) {
-    res.status(409).json({ error: 'A subject with this name already exists.' });
-  }
-});
+router.post('/subjects', (req, res) => createRegistryEntry('subject', req, res));
 router.delete('/subjects/:id', (req, res) => {
   db.prepare('DELETE FROM subjects WHERE id = ?').run(req.params.id);
   res.json({ message: 'Subject deleted.' });

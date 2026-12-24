@@ -608,8 +608,8 @@ function AcademicTab() {
           {classes.length === 0 && !loadError && <p className="text-sm text-gray-400">No sections yet. Create one with the button above.</p>}
           <div className="flex flex-wrap gap-2">
             {classes.map((c) => (
-              <span key={c.id} className="badge-neutral gap-2">
-                {c.name}
+              <span key={c.id} className="badge-neutral gap-2" title={c.aliases?.length ? `Aliases: ${c.aliases.join(', ')}` : undefined}>
+                {c.name}{c.canonical_code || c.code ? <span className="text-gray-400 text-xs">{c.canonical_code || c.code}</span> : null}
                 {(c.student_count || 0) > 0 && (
                   <span className="text-gray-400 text-xs">({c.student_count})</span>
                 )}
@@ -632,8 +632,8 @@ function AcademicTab() {
           {subjects.length === 0 && !loadError && <p className="text-sm text-gray-400">No subjects yet. Add your first subject above.</p>}
           <div className="flex flex-wrap gap-2">
             {subjects.map((s) => (
-              <span key={s.id} className="badge-neutral gap-2">
-                {s.name}
+              <span key={s.id} className="badge-neutral gap-2" title={s.aliases?.length ? `Aliases: ${s.aliases.join(', ')}` : undefined}>
+                {s.name}{s.canonical_code || s.code ? <span className="text-gray-400 text-xs">{s.canonical_code || s.code}</span> : null}
                 <button aria-label={`Remove subject ${s.name}`} title={`Remove subject ${s.name}`}
                   onClick={() => setRemoveTarget({ kind: 'subject', id: s.id, name: s.name, detail: ' Questions and exams using it may be affected.' })}
                   className="text-gray-500 hover:text-red-700 transition-colors duration-150 ease-out">×</button>

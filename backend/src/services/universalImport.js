@@ -20,6 +20,7 @@
 
 const { loadWorkbook, cellText: sheetCellText, SpreadsheetError } = require('./spreadsheetImport');
 const { sanitizeText } = require('../utils/sanitize');
+const registry = require('./canonicalRegistry');
 
 const MAX_ROWS = 5000;
 const HEADER_SEARCH_ROWS = 10;
@@ -47,7 +48,11 @@ const SYNONYMS = {
     'hall ticket', 'hall ticket number', 'hall ticket no', 'ht no', 'student id', 'pin number', 'pin no'],
   class_name: ['class name', 'class', 'class section', 'section', 'branch section', 'year section',
     'year branch section', 'branch and section', 'programme section', 'program section', 'batch section', 'group'],
-  subject: ['subject', 'subject name', 'course', 'course name', 'paper', 'paper name', 'subject code'],
+  subject: ['subject', 'subject name', 'course', 'course name', 'paper', 'paper name'],
+  // Canonical registry codes may arrive as their own columns; they map to
+  // the registry entry first, with the name column as fallback.
+  class_code: ['class code', 'section code', 'canonical class code'],
+  subject_code: ['subject code', 'course code', 'canonical subject code'],
   question_text: ['question text', 'question', 'questions', 'q text', 'question statement', 'problem statement', 'problem'],
   option_a: ['option a', 'a', 'option 1', 'choice a', 'choice 1', 'opt a', 'first option'],
   option_b: ['option b', 'b', 'option 2', 'choice b', 'choice 2', 'opt b', 'second option'],
@@ -70,7 +75,7 @@ const HEADER_TO_FIELD = (() => {
     for (const n of names) if (!map.has(n)) map.set(n, field);
   }
   // Canonical field names themselves (question_text, registration_number...).
-  for (const f of [...FIELDS.students, ...FIELDS.questions, 'surname', 'first_name', 'other_name']) {
+  for (const f of [...FIELDS.students, ...FIELDS.questions, 'surname', 'first_name', 'other_name', 'class_code', 'subject_code']) {
     map.set(normalizeHeader(f), f);
   }
   map.set('class', 'class_name');
@@ -148,6 +153,12 @@ function normKeyText(s) {
 // Coerce an extracted/edited raw row into canonical fields. Accepts the
 // aliases the old import shapes used (class, correct_option,
 // admission_number, surname/first_name) so edited rows round-trip safely.
+function mappingCode(raw, kindKey, field) {
+  const mapping = raw && raw._canonical;
+  if (!mapping) return '';
+  const entry = mapping[kindKey];
+  return str(mapping[field] ?? (entry && (entry.canonical_code ?? entry.code)) ?? '');
+}
 function canonicalRow(kind, raw) {
   const r = raw || {};
   if (kind === 'students') {
@@ -159,11 +170,14 @@ function canonicalRow(kind, raw) {
       name,
       registration_number: cleanRegistration(r.registration_number ?? r.admission_number ?? r.roll_number ?? ''),
       class_name: str(r.class_name ?? r.class ?? ''),
+      class_code: registry.normalizeCode(r.class_code ?? mappingCode(r, 'class', 'class_code')),
     };
   }
   const row = {
-    subject: str(r.subject),
+    subject: str(r.subject ?? r.subject_name ?? ''),
+    subject_code: registry.normalizeCode(r.subject_code ?? mappingCode(r, 'subject', 'subject_code')),
     class_name: str(r.class_name ?? r.class ?? ''),
+    class_code: registry.normalizeCode(r.class_code ?? mappingCode(r, 'class', 'class_code')),
     question_text: str(r.question_text ?? r.question ?? ''),
     option_a: str(r.option_a), option_b: str(r.option_b),
     option_c: str(r.option_c), option_d: str(r.option_d),
@@ -181,9 +195,9 @@ function validateRow(kind, row) {
   if (kind === 'students') {
     if (!row.name) errors.push('name is missing.');
     if (!row.registration_number) errors.push('registration_number is missing.');
-    if (!row.class_name) errors.push('class_name is missing.');
+    if (!row.class_name && !row.class_code) errors.push('class_name is missing.');
   } else {
-    if (!row.subject) errors.push('subject is missing.');
+    if (!row.subject && !row.subject_code) errors.push('subject is missing.');
     // class_name is optional for questions (blank = any section, class_id NULL),
     // matching the question bank and the preview UI. Students require a class.
     if (!row.question_text) errors.push('question_text is missing.');
@@ -228,13 +242,71 @@ function dbState(db, kind) {
   return { subjectIdByName, subjectNameById, questionKeys };
 }
 
-// Attach _row/_errors/_duplicate to canonical rows. scopeIds: null =
-// unrestricted faculty; otherwise the subject ids a teacher may import.
+// Attach _canonical mapping/suggestions to a row and rewrite its
+// class/subject to the canonical name+code when the input resolves by
+// code, name or alias ("3 CSE A" -> III CSE-A / III-CSE-A, "DSA" ->
+// Data Structures / DATA-STRUCTURES). Unmatched input keeps its text and
+// carries suggestions + the code it would be created with. Read-only:
+// preview must never write to the database.
+function annotateCanonical(db, kind, row, entries) {
+  const classMapping = registry.mappingInEntries(entries.classes, 'class', {
+    code: row.class_code || null, name: row.class_name || null,
+  });
+  if (classMapping.status === 'matched') {
+    row.class_name = classMapping.name;
+    row.class_code = classMapping.canonical_code;
+  }
+  if (kind === 'students') {
+    row._canonical = {
+      class: classMapping,
+      class_code: classMapping.canonical_code || row.class_code || null,
+      class_name: classMapping.name || row.class_name || null,
+      suggestions: classMapping.suggestions,
+    };
+    return row._canonical;
+  }
+  const subjectMapping = registry.mappingInEntries(entries.subjects, 'subject', {
+    code: row.subject_code || null, name: row.subject || null,
+  });
+  if (subjectMapping.status === 'matched') {
+    row.subject = subjectMapping.name;
+    row.subject_code = subjectMapping.canonical_code;
+  }
+  row._canonical = {
+    subject: subjectMapping,
+    class: classMapping,
+    subject_code: subjectMapping.canonical_code || row.subject_code || null,
+    subject_name: subjectMapping.name || row.subject || null,
+    class_code: classMapping.canonical_code || row.class_code || null,
+    class_name: classMapping.name || row.class_name || null,
+    suggestions: { subject: subjectMapping.suggestions, class: classMapping.suggestions },
+  };
+  return row._canonical;
+}
+
+// Attach _row/_errors/_duplicate/_canonical to canonical rows. scopeIds:
+// null = unrestricted faculty; otherwise the subject ids a teacher may import.
 function annotateRows(db, kind, rows, scopeIds) {
   const state = dbState(db, kind);
+  const entries = {
+    classes: registry.loadEntries(db, 'classes'),
+    subjects: registry.loadEntries(db, 'subjects'),
+  };
   const seen = new Map(); // duplicateKey -> first _row
   for (const row of rows) {
+    annotateCanonical(db, kind, row, entries);
     const errors = validateRow(kind, row);
+    // A code that matches nothing cannot create a nameless entry on save.
+    const classMapping = row._canonical.class;
+    if (classMapping.input_code && !classMapping.input && classMapping.status !== 'matched') {
+      errors.push(`class_code "${classMapping.input_code}" does not match any class; add class_name to create it.`);
+    }
+    if (kind === 'questions') {
+      const subjectMapping = row._canonical.subject;
+      if (subjectMapping.input_code && !subjectMapping.input && subjectMapping.status !== 'matched') {
+        errors.push(`subject_code "${subjectMapping.input_code}" does not match any subject; add subject to create it.`);
+      }
+    }
     let duplicate = false;
     const key = duplicateKey(kind, row);
     if (key && seen.has(key)) {
@@ -255,10 +327,14 @@ function annotateRows(db, kind, rows, scopeIds) {
         duplicate = true;
         errors.push('This question already exists for this subject.');
       }
-      if (scopeIds !== null && row.subject) {
-        const sid = state.subjectIdByName.get(normKeyText(row.subject));
-        if (sid === undefined || !scopeIds.includes(Number(sid))) {
-          errors.push(`Subject "${row.subject}" is not assigned to you.`);
+      if (scopeIds !== null && (row.subject || row.subject_code)) {
+        // Scope follows the canonical entry: importing by alias/code of an
+        // assigned subject is fine; an unmatched subject would create a
+        // new one, which a restricted teacher may not do.
+        const sid = row._canonical.subject.id
+          ?? state.subjectIdByName.get(normKeyText(row.subject));
+        if (sid === undefined || sid === null || !scopeIds.includes(Number(sid))) {
+          errors.push(`Subject "${row.subject || row.subject_code}" is not assigned to you.`);
         }
       }
     }
@@ -312,7 +388,9 @@ function rowsFromGrid(kind, grid) {
   const { colFor, headerRow } = best;
   const warnings = [];
   if (headerRow > 0) warnings.push(`Skipped ${headerRow} title row(s) above the header row.`);
-  const missing = FIELDS[kind].filter((f) => f !== 'difficulty' && !best.matched.has(f));
+  const missing = FIELDS[kind].filter((f) => f !== 'difficulty' && !best.matched.has(f)
+    && !(f === 'class_name' && colFor.has('class_code'))
+    && !(f === 'subject' && colFor.has('subject_code')));
   if (missing.length) {
     warnings.push(`No column found for: ${missing.join(', ')}. Those fields are blank below — fill them before saving.`);
   }
@@ -323,7 +401,7 @@ function rowsFromGrid(kind, grid) {
   const get = (cells, field) => (colFor.has(field) ? str(cells[colFor.get(field)]) : '');
 
   const rows = [];
-  const fillDown = { subject: '', class_name: '' }; // vertically merged cells
+  const fillDown = { subject: '', class_name: '', subject_code: '', class_code: '' }; // vertically merged cells
   for (let r = headerRow + 1; r < grid.length; r++) {
     const cells = grid[r] || [];
     if (cells.every((c) => !str(c))) continue;
@@ -335,7 +413,7 @@ function rowsFromGrid(kind, grid) {
       continue;
     }
     const raw = {};
-    for (const f of [...FIELDS[kind], 'surname', 'first_name', 'other_name']) raw[f] = get(cells, f);
+    for (const f of [...FIELDS[kind], 'surname', 'first_name', 'other_name', 'class_code', 'subject_code']) raw[f] = get(cells, f);
     if (splitClass && (colFor.has('_year') || colFor.has('_branch'))) {
       const parts = [get(cells, '_year'), get(cells, '_branch')];
       // 'section' mapped to class_name; in split mode it is the last part.
@@ -344,9 +422,9 @@ function rowsFromGrid(kind, grid) {
       // "III CSE A" -> "III CSE-A" to match class naming used elsewhere.
       raw.class_name = combined.replace(/^(\S+\s+\S+)\s+([A-Za-z])$/, '$1-$2');
     }
-    for (const f of ['subject', 'class_name']) {
+    for (const f of ['subject', 'class_name', 'subject_code', 'class_code']) {
       if (raw[f]) fillDown[f] = raw[f];
-      else if (fillDown[f] && colFor.has(f === 'subject' ? 'subject' : 'class_name')) raw[f] = fillDown[f];
+      else if (fillDown[f] && colFor.has(f)) raw[f] = fillDown[f];
     }
     const row = canonicalRow(kind, raw);
     row._row = r + 1; // 1-based sheet row, as the teacher sees in Excel
@@ -811,6 +889,11 @@ async function previewImport(db, scopeIds, { kind, fileName, buffer }) {
     extracted = extractDelimited(kind, buffer);
   }
   const rows = annotateRows(db, kind, extracted.rows, scopeIds);
+  const registryOptions = registry.registryOptions(db);
+  if (scopeIds !== null) {
+    registryOptions.subjects = registryOptions.subjects
+      .filter((sub) => scopeIds.includes(Number(sub.id)));
+  }
   return {
     kind,
     fileName: fileName || '',
@@ -821,19 +904,31 @@ async function previewImport(db, scopeIds, { kind, fileName, buffer }) {
     rows,
     summary: summarize(rows),
     warnings: extracted.warnings || [],
+    // Canonical choices for mapping unmatched rows; each row's _canonical
+    // carries its own mapping + suggestions.
+    registry_options: registryOptions,
+    canonical_registry: registryOptions,
   };
 }
 
-function getOrCreateByName(db, table, name, cache) {
-  const key = normKeyText(name);
-  if (cache.has(key)) return cache.get(key);
-  let row = db.prepare(`SELECT id FROM ${table} WHERE name = ? COLLATE NOCASE`).get(name.trim());
-  if (!row) {
-    const info = db.prepare(`INSERT INTO ${table} (name) VALUES (?)`).run(name.trim());
-    row = { id: Number(info.lastInsertRowid) };
-  }
-  cache.set(key, row.id);
-  return row.id;
+// Save-side registry resolution: explicit class_code/subject_code (or a
+// teacher-chosen _canonical mapping, already folded into those fields by
+// canonicalRow) wins, then name/alias; a new entry is created with the
+// supplied code or its deterministic derived code. The teacher's original
+// wording is kept as an alias when it differs from the canonical name.
+function upsertForImport(db, kind, name, code, originalInput, cache, used) {
+  const cleanName = name ? sanitizeText(name) : '';
+  const cacheKey = `${kind}|${code || ''}|${normKeyText(cleanName)}`;
+  if (cache.has(cacheKey)) return cache.get(cacheKey);
+  const entry = registry.upsertCanonical(db, kind, {
+    name: cleanName || undefined,
+    canonical_code: code || undefined,
+    aliases: originalInput && normKeyText(originalInput) !== normKeyText(cleanName)
+      ? [originalInput] : [],
+  });
+  cache.set(cacheKey, entry);
+  if (!used.some((e) => e.id === entry.id)) used.push(entry);
+  return entry;
 }
 
 // Save edited rows. Re-validates everything server-side (the preview's
@@ -859,12 +954,14 @@ function saveImport(db, scopeIds, { kind, rows: inputRows }) {
   }
 
   const createdIds = [];
-  const classCache = new Map();
-  const subjectCache = new Map();
+  const registryCache = new Map();
+  const usedClasses = [];
+  const usedSubjects = [];
   const tx = db.transaction(() => {
     for (const row of valid) {
-      const classId = row.class_name
-        ? getOrCreateByName(db, 'classes', sanitizeText(row.class_name), classCache)
+      const classId = (row.class_name || row.class_code)
+        ? upsertForImport(db, 'class', row.class_name, row.class_code,
+          row._canonical?.class?.input, registryCache, usedClasses).id
         : null;
       if (kind === 'students') {
         const parts = sanitizeText(row.name).split(/\s+/).filter(Boolean);
@@ -878,7 +975,8 @@ function saveImport(db, scopeIds, { kind, rows: inputRows }) {
       } else {
         // Scope was checked in annotateRows before any subject creation,
         // so a restricted teacher can never create an unassigned subject.
-        const subjectId = getOrCreateByName(db, 'subjects', sanitizeText(row.subject), subjectCache);
+        const subjectId = upsertForImport(db, 'subject', row.subject, row.subject_code,
+          row._canonical?.subject?.input, registryCache, usedSubjects).id;
         const info = db.prepare(
           `INSERT INTO questions (subject_id, class_id, question_text, option_a, option_b, option_c, option_d, correct_option, difficulty)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -898,6 +996,8 @@ function saveImport(db, scopeIds, { kind, rows: inputRows }) {
     skipped: errors.length,
     errors,
     createdIds,
+    canonical: { classes: usedClasses, subjects: usedSubjects },
+    registry_options: registry.registryOptions(db),
   };
 }
 

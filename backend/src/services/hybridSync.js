@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
+const registry = require('./canonicalRegistry');
 
 const DATA_DIR = process.env.CBT_DATA_DIR || path.join(__dirname, '..', '..', 'data');
 
@@ -149,19 +150,37 @@ function seededShuffle(items, seedText) {
 
 function buildExamPackage(db, examId, options = {}) {
   ensureTable(db);
-  const exam = db.prepare(`SELECT e.*,s.name subject_name,c.name class_name
+  registry.ensureCanonicalRegistry(db);
+  const exam = db.prepare(`SELECT e.*,s.name subject_name,s.canonical_code subject_code,
+      s.aliases subject_aliases,c.name class_name,c.canonical_code class_code,
+      c.aliases class_aliases
     FROM exams e JOIN subjects s ON s.id=e.subject_id
     LEFT JOIN classes c ON c.id=e.class_id WHERE e.id=?`).get(examId);
   if (!exam) throw Object.assign(new Error('Exam not found.'), { status: 404 });
   const questions = db.prepare(`SELECT q.id external_id,q.question_text,q.option_a,q.option_b,
       q.option_c,q.option_d,q.correct_option,q.model_answer,q.question_type,q.difficulty,
-      q.image_path,eq.marks
+      q.image_path,eq.marks,
+      qs.name subject_name,qs.canonical_code subject_code,qs.aliases subject_aliases,
+      qc.name class_name,qc.canonical_code class_code,qc.aliases class_aliases
     FROM exam_questions eq JOIN questions q ON q.id=eq.question_id
-    WHERE eq.exam_id=? ORDER BY eq.id`).all(examId);
-  const students = exam.class_id
-    ? db.prepare(`SELECT admission_number,surname,first_name,other_name,active
-        FROM students WHERE class_id=? ORDER BY admission_number`).all(exam.class_id)
-    : [];
+    JOIN subjects qs ON qs.id=q.subject_id
+    LEFT JOIN classes qc ON qc.id=q.class_id
+    WHERE eq.exam_id=? ORDER BY eq.id`).all(examId)
+    .map((q) => ({
+      ...q,
+      subject_aliases: registry.parseAliases(q.subject_aliases),
+      class_aliases: registry.parseAliases(q.class_aliases),
+      // A question with no class of its own belongs to the exam's class.
+      class_name: q.class_name || exam.class_name,
+      class_code: q.class_code || exam.class_code,
+    }));
+  const students = (exam.class_id
+    ? db.prepare(`SELECT st.admission_number,st.surname,st.first_name,st.other_name,st.active,
+          c.name class_name,c.canonical_code class_code,c.aliases class_aliases
+        FROM students st LEFT JOIN classes c ON c.id=st.class_id
+        WHERE st.class_id=? ORDER BY st.admission_number`).all(exam.class_id)
+    : []).map((st) => ({ ...st, class_aliases: registry.parseAliases(st.class_aliases) }));
+  const registrySnapshot = registry.registrySnapshot(db);
   const plan = db.prepare(`SELECT * FROM seating_plans WHERE exam_id=?
     ORDER BY(status='locked') DESC,id DESC LIMIT 1`).get(examId);
   const mode = normalizeSeatingMode(options.seatingMode || options.seating_mode, plan?.mode || 'normal');
@@ -185,9 +204,18 @@ function buildExamPackage(db, examId, options = {}) {
     format: 'proctify-sync-v1', kind: 'exam', package_id: crypto.randomUUID(),
     created_at: new Date().toISOString(), source: 'faculty-preparation',
     online_student_mode: false,
+    // Canonical registry travels with the package: the lab upserts these
+    // entries by code (alias/name fallback) before tallying students, so
+    // both sides agree on what III-CSE-A / DATA-STRUCTURES mean.
+    registry: registrySnapshot,
     exam: {
       external_ref: `exam-${exam.id}`, title: exam.title,
-      subject_name: exam.subject_name, class_name: exam.class_name,
+      subject_name: exam.subject_name, subject_code: exam.subject_code,
+      subject_canonical_code: exam.subject_code,
+      subject_aliases: registry.parseAliases(exam.subject_aliases),
+      class_name: exam.class_name, class_code: exam.class_code,
+      class_canonical_code: exam.class_code,
+      class_aliases: registry.parseAliases(exam.class_aliases),
       scheduled_date: exam.scheduled_date, scheduled_time: exam.scheduled_time,
       duration_minutes: exam.duration_minutes, num_questions: exam.num_questions,
       pass_mark_percent: exam.pass_mark_percent,
@@ -213,6 +241,11 @@ function buildExamPackage(db, examId, options = {}) {
       questions: questions.length, students: students.length,
       expected_students: expectedStudents, seating_mode: mode,
       lab_agnostic: !includePreferredAssignments,
+      subject_code: exam.subject_code, class_code: exam.class_code,
+      registry: {
+        classes: registrySnapshot.classes.length,
+        subjects: registrySnapshot.subjects.length,
+      },
     },
   };
   const pkg = signPackage(payload);
@@ -220,16 +253,28 @@ function buildExamPackage(db, examId, options = {}) {
   return pkg;
 }
 
-function findNameId(db, table, name) {
-  if (!name) return null;
-  const row = db.prepare(`SELECT id FROM ${table} WHERE name=? COLLATE NOCASE`).get(String(name).trim());
-  return row?.id || null;
+// Registry upsert tally: how each package entry landed in this lab
+// (created, matched by code/alias/name, or adopted the package code).
+function emptyRegistryTally() {
+  return { created: 0, matched_by_code: 0, matched_by_alias: 0, matched_by_name: 0, adopted_code: 0, dropped_aliases: [] };
 }
-function upsertName(db, table, name) {
-  if (!name) return null;
-  const clean = String(name).trim();
-  return findNameId(db, table, clean)
-    || db.prepare(`INSERT INTO ${table}(name) VALUES(?)`).run(clean).lastInsertRowid;
+function tallyRegistryEntry(tally, entry) {
+  if (entry.created) tally.created++;
+  else if (entry.matched_by === 'code') tally.matched_by_code++;
+  else if (entry.matched_by === 'alias') tally.matched_by_alias++;
+  else if (entry.matched_by === 'name') tally.matched_by_name++;
+  if (entry.adopted_code) tally.adopted_code++;
+  for (const alias of entry.dropped_aliases || []) tally.dropped_aliases.push(alias);
+}
+function upsertRegistryEntry(db, kind, entry, tally) {
+  if (!entry || (!entry.name && !entry.canonical_code && !entry.code)) return null;
+  const result = registry.upsertCanonical(db, kind, {
+    name: entry.name,
+    canonical_code: entry.canonical_code || entry.code,
+    aliases: entry.aliases,
+  });
+  if (tally) tallyRegistryEntry(tally, result);
+  return result;
 }
 function studentSummary(s) {
   return {
@@ -251,11 +296,19 @@ function importExamPackage(db, pkg) {
   const expectedStudents = packageStudents.filter((s) => s.active !== 0);
 
   return db.transaction(() => {
+    registry.ensureCanonicalRegistry(db);
     // Tally against the lab's one-time setup BEFORE importing the roster.
-    // Missing package students are then added from the package; extra
-    // students already in the lab class are reported, never deleted or
-    // silently seated for an exam they are not in.
-    const existingClassId = findNameId(db, 'classes', pkg.exam.class_name);
+    // The lab class is found by canonical code first, then alias, then
+    // name — a lab that calls it "3 CSE A" still tallies against the
+    // package's III-CSE-A. Missing package students are then added from
+    // the package; extra students already in the lab class are reported,
+    // never deleted or silently seated for an exam they are not in.
+    const existingClass = registry.resolveCanonical(db, 'class', {
+      code: pkg.exam.class_code || pkg.exam.class_canonical_code,
+      name: pkg.exam.class_name,
+      aliases: pkg.exam.class_aliases,
+    });
+    const existingClassId = existingClass?.id || null;
     const labClassBefore = existingClassId
       ? db.prepare('SELECT * FROM students WHERE class_id=? AND active=1').all(existingClassId)
       : [];
@@ -265,21 +318,57 @@ function importExamPackage(db, pkg) {
     const missingBefore = expectedStudents.filter((s) => !labBeforeByAdmission.has(String(s.admission_number)));
     const extraBefore = labClassBefore.filter((s) => !expectedAdmissions.has(String(s.admission_number)));
 
-    const subjectId = upsertName(db, 'subjects', pkg.exam.subject_name);
-    const classId = upsertName(db, 'classes', pkg.exam.class_name);
+    // Upsert the package registry by code (alias/name fallback, adopting
+    // the package code), then the exam's own subject/class the same way.
+    // Older packages without a registry/codes fall back to name upsert
+    // and get deterministic codes derived locally.
+    const registryTally = { classes: emptyRegistryTally(), subjects: emptyRegistryTally() };
+    for (const entry of pkg.registry?.classes || []) {
+      upsertRegistryEntry(db, 'class', entry, registryTally.classes);
+    }
+    for (const entry of pkg.registry?.subjects || []) {
+      upsertRegistryEntry(db, 'subject', entry, registryTally.subjects);
+    }
+    const subjectEntry = upsertRegistryEntry(db, 'subject', {
+      name: pkg.exam.subject_name,
+      canonical_code: pkg.exam.subject_code || pkg.exam.subject_canonical_code,
+      aliases: pkg.exam.subject_aliases,
+    }, registryTally.subjects);
+    const classEntry = upsertRegistryEntry(db, 'class', {
+      name: pkg.exam.class_name,
+      canonical_code: pkg.exam.class_code || pkg.exam.class_canonical_code,
+      aliases: pkg.exam.class_aliases,
+    }, registryTally.classes);
+    const subjectId = subjectEntry?.id || null;
+    const classId = classEntry?.id || null;
+    const studentClassCache = new Map();
+    const classIdForStudent = (s) => {
+      const code = s.class_code || s.class_canonical_code;
+      if (!code && !s.class_name) return classId;
+      if (code && classEntry && registry.normalizeCode(code) === classEntry.canonical_code) return classId;
+      const cacheKey = `${code || ''}|${s.class_name || ''}`;
+      if (!studentClassCache.has(cacheKey)) {
+        const entry = upsertRegistryEntry(db, 'class', {
+          name: s.class_name, canonical_code: code, aliases: s.class_aliases,
+        }, registryTally.classes);
+        studentClassCache.set(cacheKey, entry?.id || classId);
+      }
+      return studentClassCache.get(cacheKey);
+    };
     const studentIds = new Map();
     for (const s of packageStudents) {
+      const studentClassId = classIdForStudent(s);
       let row = db.prepare('SELECT id FROM students WHERE admission_number=?').get(s.admission_number);
       if (row) {
         db.prepare('UPDATE students SET surname=?,first_name=?,other_name=?,class_id=?,active=? WHERE id=?')
-          .run(s.surname, s.first_name, s.other_name || null, classId, s.active ?? 1, row.id);
+          .run(s.surname, s.first_name, s.other_name || null, studentClassId, s.active ?? 1, row.id);
       } else {
         row = {
           id: db.prepare(`INSERT INTO students
             (admission_number,surname,first_name,other_name,class_id,password_hash,active)
             VALUES(?,?,?,?,?,?,?)`)
             .run(s.admission_number, s.surname, s.first_name, s.other_name || null,
-              classId, bcrypt.hashSync(crypto.randomUUID(), 10), s.active ?? 1).lastInsertRowid,
+              studentClassId, bcrypt.hashSync(crypto.randomUUID(), 10), s.active ?? 1).lastInsertRowid,
         };
       }
       studentIds.set(String(s.admission_number), row.id);
@@ -324,23 +413,41 @@ function importExamPackage(db, pkg) {
 
     db.prepare('DELETE FROM exam_questions WHERE exam_id=?').run(exam.id);
     const qids = new Map();
+    const questionRegistryCache = new Map();
+    const registryIdFor = (kind, name, code, aliases, fallbackId, fallbackCode) => {
+      if (!code && !name) return fallbackId;
+      if (code && fallbackCode && registry.normalizeCode(code) === fallbackCode) return fallbackId;
+      const cacheKey = `${kind}|${code || ''}|${name || ''}`;
+      if (!questionRegistryCache.has(cacheKey)) {
+        const entry = upsertRegistryEntry(db, kind, { name, canonical_code: code, aliases },
+          kind === 'class' ? registryTally.classes : registryTally.subjects);
+        questionRegistryCache.set(cacheKey, entry?.id || fallbackId);
+      }
+      return questionRegistryCache.get(cacheKey);
+    };
     for (const q of pkg.questions || []) {
       const k = keyMap.get(String(q.external_id)) || {};
+      const qSubjectId = registryIdFor('subject', q.subject_name,
+        q.subject_code || q.subject_canonical_code, q.subject_aliases,
+        subjectId, subjectEntry?.canonical_code);
+      const qClassId = registryIdFor('class', q.class_name,
+        q.class_code || q.class_canonical_code, q.class_aliases,
+        classId, classEntry?.canonical_code);
       let row = db.prepare('SELECT id FROM questions WHERE subject_id=? AND question_text=?')
-        .get(subjectId, q.question_text);
+        .get(qSubjectId, q.question_text);
       if (!row) {
         row = {
           id: db.prepare(`INSERT INTO questions
             (subject_id,class_id,question_text,option_a,option_b,option_c,option_d,
              correct_option,question_type,model_answer,difficulty,image_path)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-            .run(subjectId, classId, q.question_text, q.option_a, q.option_b, q.option_c,
+            .run(qSubjectId, qClassId, q.question_text, q.option_a, q.option_b, q.option_c,
               q.option_d, k.correct_option || 'A', q.question_type || 'mcq',
               k.model_answer || null, q.difficulty || 'medium', q.image_path || null).lastInsertRowid,
         };
       } else {
-        db.prepare('UPDATE questions SET correct_option=?,model_answer=? WHERE id=?')
-          .run(k.correct_option || 'A', k.model_answer || null, row.id);
+        db.prepare('UPDATE questions SET class_id=?,correct_option=?,model_answer=? WHERE id=?')
+          .run(qClassId, k.correct_option || 'A', k.model_answer || null, row.id);
       }
       qids.set(q.external_id, row.id);
       db.prepare('INSERT OR IGNORE INTO exam_questions(exam_id,question_id,marks) VALUES(?,?,?)')
@@ -405,7 +512,13 @@ function importExamPackage(db, pkg) {
     }
 
     const tally = {
-      class_name: pkg.exam.class_name || null,
+      class_name: classEntry?.name || pkg.exam.class_name || null,
+      class_code: classEntry?.canonical_code || null,
+      class_matched_by: existingClass?.matched_by || (classEntry?.created ? 'created' : classEntry?.matched_by || null),
+      subject_name: subjectEntry?.name || pkg.exam.subject_name || null,
+      subject_code: subjectEntry?.canonical_code || null,
+      subject_matched_by: subjectEntry?.created ? 'created' : subjectEntry?.matched_by || null,
+      registry: registryTally,
       package_students: expectedStudents.length,
       lab_students_before_import: labClassBefore.length,
       matched: matchedBefore.length,
@@ -439,6 +552,9 @@ function importExamPackage(db, pkg) {
       seating_mode: mode,
       lab_agnostic: !preferAssignments,
       tally,
+      class_code: classEntry?.canonical_code || null,
+      subject_code: subjectEntry?.canonical_code || null,
+      registry: registryTally,
       seating: {
         seated: pairs.length, unseated: unseated.length,
         approved_systems: devices.length, spare_systems: spareDevices.length,
@@ -450,6 +566,10 @@ function importExamPackage(db, pkg) {
     record(db, pkg, 'import', exam.id, status, importSummary);
     return {
       exam_id: exam.id,
+      subject_code: subjectEntry?.canonical_code || null,
+      class_code: classEntry?.canonical_code || null,
+      canonical: { subject: subjectEntry, class: classEntry, registry: registryTally },
+      registry: registryTally,
       questions: qids.size,
       students: studentIds.size,
       expected_students: expectedStudents.length,
@@ -468,7 +588,10 @@ function importExamPackage(db, pkg) {
 
 function readiness(db, examId) {
   ensureTable(db);
-  const exam = db.prepare(`SELECT e.*,s.name subject_name,c.name class_name
+  registry.ensureCanonicalRegistry(db);
+  const exam = db.prepare(`SELECT e.*,s.name subject_name,s.canonical_code subject_code,
+      s.aliases subject_aliases,c.name class_name,c.canonical_code class_code,
+      c.aliases class_aliases
     FROM exams e JOIN subjects s ON s.id=e.subject_id
     LEFT JOIN classes c ON c.id=e.class_id WHERE e.id=?`).get(examId);
   if (!exam) return null;
@@ -506,6 +629,12 @@ function readiness(db, examId) {
   const extraNow = expectedAdmissions
     ? labStudents.filter((s) => !expectedAdmissions.includes(String(s.admission_number))) : [];
   const mode = plan?.mode || importSummary.seating_mode || 'normal';
+  const canonicalConflicts = registry.findConflicts(db);
+  const registrySnapshot = registry.registrySnapshot(db);
+  const registryCounts = {
+    classes: registrySnapshot.classes.length,
+    subjects: registrySnapshot.subjects.length,
+  };
   const spare = Math.max(0, approved - seated);
   const onlineSpare = Math.max(0, online - seated);
   const checks = [
@@ -542,18 +671,100 @@ function readiness(db, examId) {
       detail: `${cameras} enabled`,
     },
     {
+      key: 'canonical_subject', label: 'Subject canonical code',
+      ok: !!exam.subject_code
+        && registry.resolveCanonical(db, 'subject', { code: exam.subject_code })?.id === exam.subject_id,
+      detail: exam.subject_code
+        ? `${exam.subject_name} · ${exam.subject_code}`
+        : `${exam.subject_name} has no canonical code`,
+    },
+    {
+      key: 'canonical_class', label: 'Class canonical code',
+      ok: !exam.class_id || (!!exam.class_code
+        && registry.resolveCanonical(db, 'class', { code: exam.class_code })?.id === exam.class_id),
+      detail: exam.class_id
+        ? (exam.class_code ? `${exam.class_name} · ${exam.class_code}` : `${exam.class_name} has no canonical code`)
+        : 'No class assigned to this exam',
+    },
+    {
+      key: 'canonical_registry', label: 'Canonical registry clean',
+      ok: canonicalConflicts.length === 0,
+      detail: canonicalConflicts.length
+        ? `${canonicalConflicts.length} conflict(s): ${canonicalConflicts.slice(0, 3)
+          .map((c) => `${c.kind} ${c.type}${c.value ? ` "${c.value}"` : ''}`).join('; ')}`
+        : `${registryCounts.classes} class(es) · ${registryCounts.subjects} subject(s), no code/alias conflicts`,
+    },
+    {
       key: 'flow', label: 'Exam state',
       ok: ['seating_published', 'kiosk_lobby', 'live', 'ended'].includes(exam.flow_state),
       detail: exam.flow_state,
     },
   ];
+  const ready = checks.filter((c) => c.key !== 'cameras').every((c) => c.ok);
+  const blockers = checks.filter((c) => c.key !== 'cameras' && !c.ok)
+    .map((c) => ({ key: c.key, label: c.label, detail: c.detail }));
+  const canonical = {
+    subject: {
+      id: exam.subject_id, name: exam.subject_name,
+      canonical_code: exam.subject_code, code: exam.subject_code,
+      aliases: registry.parseAliases(exam.subject_aliases),
+    },
+    class: exam.class_id ? {
+      id: exam.class_id, name: exam.class_name,
+      canonical_code: exam.class_code, code: exam.class_code,
+      aliases: registry.parseAliases(exam.class_aliases),
+    } : null,
+    registry: registryCounts,
+    conflicts: canonicalConflicts,
+  };
+  // One-glance pre-exam preview: everything the teacher confirms before
+  // Start Kiosk, in one summary object (plus a plain-language line).
+  const preExamPreview = {
+    exam_id: exam.id,
+    title: exam.title,
+    subject: canonical.subject,
+    class: canonical.class,
+    subject_code: exam.subject_code,
+    class_code: exam.class_code,
+    flow_state: exam.flow_state,
+    scheduled_date: exam.scheduled_date,
+    scheduled_time: exam.scheduled_time,
+    duration_minutes: exam.duration_minutes,
+    questions: q,
+    questions_per_student: exam.num_questions,
+    expected_students: expected,
+    lab_students: labStudents.length,
+    missing_students: missingNow.length,
+    extra_students: extraNow.length,
+    seating_mode: mode,
+    seating_mode_label: seatingModeLabel(mode),
+    seated,
+    unseated: Math.max(0, expected - seated),
+    unmapped,
+    approved_systems: approved,
+    online_systems: online,
+    spare_systems: spare,
+    cameras,
+    package_status: pkg ? pkg.status : null,
+    ready,
+    blockers,
+    summary: `${exam.title} · ${exam.subject_name} (${exam.subject_code || 'no code'})`
+      + ` · ${exam.class_name || 'no class'}${exam.class_code ? ` (${exam.class_code})` : ''}`
+      + ` · ${q} question(s), ${expected} expected student(s), ${seated} seated`
+      + ` (${seatingModeLabel(mode)}), ${spare} spare system(s)`
+      + ` · ${ready ? 'READY' : `not ready: ${blockers.map((b) => b.label).join(', ')}`}`,
+  };
   return {
     exam: {
       id: exam.id, title: exam.title, subject_name: exam.subject_name,
-      class_name: exam.class_name, flow_state: exam.flow_state,
+      subject_code: exam.subject_code,
+      class_name: exam.class_name, class_code: exam.class_code,
+      flow_state: exam.flow_state,
     },
-    ready: checks.filter((c) => c.key !== 'cameras').every((c) => c.ok),
+    ready,
     checks,
+    canonical,
+    pre_exam_preview: preExamPreview,
     counts: {
       questions: q, students: labStudents.length, expected_students: expected,
       missing_students: missingNow.length, extra_students: extraNow.length,
@@ -574,7 +785,10 @@ function readiness(db, examId) {
 
 function buildResultsPackage(db, examId) {
   ensureTable(db);
-  const exam = db.prepare(`SELECT e.*,s.name subject_name,c.name class_name
+  registry.ensureCanonicalRegistry(db);
+  const exam = db.prepare(`SELECT e.*,s.name subject_name,s.canonical_code subject_code,
+      s.aliases subject_aliases,c.name class_name,c.canonical_code class_code,
+      c.aliases class_aliases
     FROM exams e JOIN subjects s ON s.id=e.subject_id
     LEFT JOIN classes c ON c.id=e.class_id WHERE e.id=?`).get(examId);
   if (!exam) throw Object.assign(new Error('Exam not found.'), { status: 404 });
@@ -592,13 +806,20 @@ function buildResultsPackage(db, examId) {
   const payload = {
     format: 'proctify-sync-v1', kind: 'results', package_id: crypto.randomUUID(),
     created_at: new Date().toISOString(), source: 'lab-server', online_student_mode: false,
+    registry: registry.registrySnapshot(db),
     exam: {
       external_ref: `exam-${exam.id}`, title: exam.title,
-      subject_name: exam.subject_name, class_name: exam.class_name,
+      subject_name: exam.subject_name, subject_code: exam.subject_code,
+      subject_canonical_code: exam.subject_code,
+      subject_aliases: registry.parseAliases(exam.subject_aliases),
+      class_name: exam.class_name, class_code: exam.class_code,
+      class_canonical_code: exam.class_code,
+      class_aliases: registry.parseAliases(exam.class_aliases),
       flow_state: exam.flow_state,
     },
     attempts, certificates,
     summary: {
+      subject_code: exam.subject_code, class_code: exam.class_code,
       attempts: attempts.length,
       submitted: attempts.filter((a) => ['submitted', 'auto_submitted'].includes(a.status)).length,
       certificates: certificates.length,

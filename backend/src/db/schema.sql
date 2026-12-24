@@ -38,15 +38,21 @@ CREATE TABLE IF NOT EXISTS academic_sessions (
 -- ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS classes (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
-  name            TEXT NOT NULL UNIQUE
+  name            TEXT NOT NULL UNIQUE,
+  canonical_code  TEXT,                        -- stable registry code, e.g. III-CSE-A
+  aliases         TEXT                         -- JSON array of alternate names/codes
 );
+-- NOTE: unique index on canonical_code is created in db.js after the
+-- column migration + backfill (existing DBs predate the column).
 
 -- ---------------------------------------------------------
 -- Subjects
 -- ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS subjects (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
-  name            TEXT NOT NULL UNIQUE
+  name            TEXT NOT NULL UNIQUE,
+  canonical_code  TEXT,                        -- stable registry code, e.g. DATA-STRUCTURES
+  aliases         TEXT                         -- JSON array, e.g. ["DSA"]
 );
 
 -- Faculty -> subject assignment (multi-faculty labs)

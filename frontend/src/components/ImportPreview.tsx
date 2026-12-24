@@ -42,6 +42,9 @@ interface PreviewRow {
   registration_number: string;
   // shared
   class_name: string;
+  class_code: string;
+  subject_code: string;
+  _canonical?: any;
   // questions
   subject: string;
   question_text: string;
@@ -111,6 +114,9 @@ function toPreviewRow(raw: any, fallbackRow: number): PreviewRow {
     name: str(raw?.name) || joinedName,
     registration_number: str(raw?.registration_number ?? raw?.admission_number ?? raw?.registration_no),
     class_name: str(raw?.class_name ?? raw?.class ?? raw?.section),
+    class_code: str(raw?.class_code ?? raw?._canonical?.class_code),
+    subject_code: str(raw?.subject_code ?? raw?._canonical?.subject_code),
+    _canonical: raw?._canonical,
     subject: str(raw?.subject ?? raw?.subject_name),
     question_text: str(raw?.question_text ?? raw?.question),
     option_a: options[0],
@@ -131,6 +137,8 @@ function blankRow(kind: ImportKind, rowNumber: number, className: string, subjec
     name: '',
     registration_number: '',
     class_name: className,
+    class_code: '',
+    subject_code: '',
     subject: kind === 'questions' ? subject : '',
     question_text: '',
     option_a: '',
@@ -244,6 +252,7 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
   const [pageSize, setPageSize] = useState(25);
   const [applyClass, setApplyClass] = useState('');
   const [applySubject, setApplySubject] = useState('');
+  const [registry, setRegistry] = useState<{classes:any[];subjects:any[]}>({classes:[],subjects:[]});
 
   const busy = previewing || saving;
   const validations = useMemo(() => (rows ? validateRows(kind, rows) : []), [kind, rows]);
@@ -326,6 +335,7 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
         headersFound: Array.isArray(data.headersFound) ? data.headersFound.map(str).filter(Boolean) : [],
         warnings: Array.isArray(data.warnings) ? data.warnings.map(str).filter(Boolean) : [],
       });
+      setRegistry(data.registry_options || data.canonical_registry || {classes:[],subjects:[]});
       setRows(extracted);
       setPage(1);
       // Pre-fill the apply-to-all helpers when the file has one obvious value.
@@ -388,6 +398,17 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
     if (idx >= 0) setPage(Math.floor(idx / pageSize) + 1);
   };
 
+  const canonicalSelect = (row: PreviewRow, type: 'class'|'subject') => {
+    const options = type === 'class' ? registry.classes : registry.subjects;
+    const mapping = row._canonical?.[type];
+    if (!options.length || mapping?.status === 'matched') return mapping?.canonical_code ? <div className="text-xs text-emerald-700 mt-1">✓ {mapping.canonical_code}</div> : null;
+    const value = type === 'class' ? row.class_code : row.subject_code;
+    return <select aria-label={`Map row ${row._row} ${type} to canonical registry`} className="input input-sm mt-1" value={value} onChange={(e)=>{const opt=options.find((o:any)=>(o.canonical_code||o.code)===e.target.value); setRows(prev=>(prev??[]).map(x=>x.uid===row.uid?{...x,[type==='class'?'class_code':'subject_code']:e.target.value,[type==='class'?'class_name':'subject']:opt?.name||x[type==='class'?'class_name':'subject'],_serverErrors:[]}:x));}}>
+      <option value="">Map to canonical {type}…</option>
+      {options.map((o:any)=><option key={o.canonical_code||o.code||o.id} value={o.canonical_code||o.code}>{o.name} · {o.canonical_code||o.code}</option>)}
+    </select>;
+  };
+
   const save = async () => {
     if (!rows || busy || summary.valid < 1) return;
     const validRows = rows.filter((_, i) => validations[i].valid);
@@ -397,12 +418,12 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
             _row: row._row,
             name: row.name.trim(),
             registration_number: row.registration_number.trim(),
-            class_name: row.class_name.trim(),
+            class_name: row.class_name.trim(), class_code: row.class_code.trim(), _canonical: row._canonical,
           }
         : {
             _row: row._row,
-            subject: row.subject.trim(),
-            class_name: row.class_name.trim(),
+            subject: row.subject.trim(), subject_code: row.subject_code.trim(),
+            class_name: row.class_name.trim(), class_code: row.class_code.trim(), _canonical: row._canonical,
             question_text: row.question_text.trim(),
             option_a: row.option_a.trim(),
             option_b: row.option_b.trim(),
@@ -721,12 +742,12 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
                           <>
                             <td className="!py-2 align-top">{textCell('name', 'name', { minWidth: 'min-w-44' })}</td>
                             <td className="!py-2 align-top">{textCell('registration_number', 'registration number', { mono: true, minWidth: 'min-w-36' })}</td>
-                            <td className="!py-2 align-top">{textCell('class_name', 'class / section', { list: classListId, minWidth: 'min-w-36' })}</td>
+                            <td className="!py-2 align-top">{textCell('class_name', 'class / section', { list: classListId, minWidth: 'min-w-36' })}{canonicalSelect(row,'class')}</td>
                           </>
                         ) : (
                           <>
-                            <td className="!py-2 align-top">{textCell('subject', 'subject', { list: subjectListId, minWidth: 'min-w-32' })}</td>
-                            <td className="!py-2 align-top">{textCell('class_name', 'class / section', { list: classListId, minWidth: 'min-w-28' })}</td>
+                            <td className="!py-2 align-top">{textCell('subject', 'subject', { list: subjectListId, minWidth: 'min-w-32' })}{canonicalSelect(row,'subject')}</td>
+                            <td className="!py-2 align-top">{textCell('class_name', 'class / section', { list: classListId, minWidth: 'min-w-28' })}{canonicalSelect(row,'class')}</td>
                             <td className="!py-2 align-top">{textCell('question_text', 'question', { area: true, minWidth: 'min-w-56' })}</td>
                             <td className="!py-2 align-top">{textCell('option_a', 'option A', { area: true, minWidth: 'min-w-32' })}</td>
                             <td className="!py-2 align-top">{textCell('option_b', 'option B', { area: true, minWidth: 'min-w-32' })}</td>

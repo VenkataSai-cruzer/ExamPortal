@@ -129,7 +129,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
         api.get('/questions?pageSize=1000'),
       ]);
       setSubjects(subjRes.data.subjects || []);
-      setSubject_name((prev) => prev || (subjRes.data.subjects || []).find((x: Subject) => String(x.id) === localStorage.getItem('proctify-last-subject'))?.name || '');
+      const lastSubject = (subjRes.data.subjects || []).find((x: Subject) => String(x.id) === localStorage.getItem('proctify-last-subject')); if (lastSubject) { setSubject_id(String(lastSubject.id)); setSubject_name(lastSubject.name); }
       setClasses(classRes.data.classes || []);
       setAllQuestions(qRes.data.questions || []);
       setQuestionTotal(qRes.data.total || (qRes.data.questions || []).length);
@@ -174,7 +174,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
   function validateStep(): string {
     if (step === 1) {
       if (!class_id) return 'Choose the class/section first (students are already set up per class).';
-      if (!subject_name.trim()) return 'Type the subject name.';
+      if (!subject_id) return 'Choose a canonical subject (add it once in Settings if missing).';
     }
     if (step === 1) {
       if (question_delivery === 'random' && questions_per_student < 1) return 'Questions per student must be at least 1.';
@@ -342,17 +342,18 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               <select className="input" value={class_id} onChange={(e) => { setClass_id(e.target.value); suggestTitle(subject_id, e.target.value); }}>
                 <option value="">Choose class</option>
                 {classes.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name} — {c.student_count ?? 0} students</option>
+                  <option key={c.id} value={c.id}>{c.name}{c.canonical_code || c.code ? ` · ${c.canonical_code || c.code}` : ''} — {c.student_count ?? 0} students</option>
                 ))}
               </select>
               <p className="text-xs text-gray-500 mt-1">Students list is already set up per class (one-time setup).</p>
             </div>
             <div>
-              <label className="label">Subject name</label>
-              <input className="input" list="proctify-subjects" value={subject_name} placeholder="Type subject, e.g. Data Structures"
-                onChange={(e) => { setSubject_name(e.target.value); const m = subjects.find((x) => x.name.toLowerCase() === e.target.value.trim().toLowerCase()); setSubject_id(m ? String(m.id) : ''); }} />
-              <datalist id="proctify-subjects">{subjects.map((x) => <option key={x.id} value={x.name} />)}</datalist>
-              <p className="text-xs text-gray-500 mt-1">{subject_name.trim() && !subjects.some((x) => x.name.toLowerCase() === subject_name.trim().toLowerCase()) ? 'New subject — created on save.' : 'Pick existing or type a new subject.'}</p>
+              <label className="label">Subject (canonical registry)</label>
+              <select className="input" value={subject_id} onChange={(e) => { const m = subjects.find((x) => String(x.id) === e.target.value); setSubject_id(e.target.value); setSubject_name(m?.name || ''); suggestTitle(e.target.value, class_id); }}>
+                <option value="">Choose subject</option>
+                {subjects.map((x) => <option key={x.id} value={x.id}>{x.name}{x.canonical_code || x.code ? ` · ${x.canonical_code || x.code}` : ''}</option>)}
+              </select>
+              <p className="text-xs text-gray-500 mt-1">Same canonical name/code in every lab and package — no spelling sync issues. Add a new subject once in Settings → Sections &amp; Subjects.</p>
             </div>
           </div>
           <div>

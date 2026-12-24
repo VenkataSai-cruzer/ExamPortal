@@ -87,7 +87,12 @@ $nodeMajor = [int]((& node -p 'process.versions.node.split(String.fromCharCode(4
 if ($nodeMajor -lt 22) { throw "Node $nodeMajor found; Proctify needs Node 22+. Upgrade, reopen PowerShell, re-run." }
 
 Push-Location (Join-Path $root 'services\backend')
-try { Invoke-Checked 'npm.cmd' @('ci') 'npm ci (backend)' } finally { Pop-Location }
+try {
+  # better-sqlite3 13.2.0 ships a Windows prebuild; --ignore-scripts stops
+  # npm's implicit node-gyp rebuild (which would demand Visual Studio).
+  Invoke-Checked 'npm.cmd' @('ci', '--ignore-scripts') 'npm ci (backend, prebuild)'
+  Invoke-Checked 'node' @('scripts/check-native.js') 'better-sqlite3 prebuild check'
+} finally { Pop-Location }
 
 Push-Location (Join-Path $root 'services\kiosk-agent')
 try { Invoke-Checked 'npm.cmd' @('ci') 'npm ci (kiosk agent)' } finally { Pop-Location }

@@ -15,7 +15,7 @@ const root = path.join(__dirname, '..');
 const checks = [
   ['apps/teacher/dist/index.html', 'cd apps/teacher && npm ci && npm run build'],
   ['apps/teacher/dist-student/index.html', 'cd apps/teacher && npm run build:student'],
-  ['services/backend/node_modules/better-sqlite3', 'cd services/backend && npm ci --omit=dev'],
+  ['services/backend/node_modules/better-sqlite3', 'cd services/backend && npm ci --omit=dev --ignore-scripts'],
   ['services/kiosk-agent/node_modules/socket.io-client', 'cd services/kiosk-agent && npm ci --omit=dev'],
   ['services/detector/proctify_detector.py', 'detector sources missing from repo'],
 ];

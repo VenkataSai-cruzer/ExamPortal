@@ -18,9 +18,11 @@
 # later so faculty never run scripts.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$detectorDir = Join-Path $root 'services\detector'
+$detectorDir = if ($env:CBT_DETECTOR_SOURCE) { $env:CBT_DETECTOR_SOURCE } else { Join-Path $root 'services\detector' }
 if (-not (Test-Path $detectorDir)) { $detectorDir = Join-Path $root 'detector' }
-$venvDir = Join-Path $detectorDir '.venv'
+$detectorHome = if ($env:CBT_DETECTOR_HOME) { $env:CBT_DETECTOR_HOME } else { $detectorDir }
+New-Item -ItemType Directory -Force -Path $detectorHome | Out-Null
+$venvDir = Join-Path $detectorHome '.venv'
 $venvPython = Join-Path $venvDir 'Scripts\python.exe'
 $detectorScript = Join-Path $detectorDir 'proctify_detector.py'
 $requirements = Join-Path $detectorDir 'requirements.txt'
@@ -79,6 +81,11 @@ foreach ($candidate in $candidates) {
   $py = Test-PythonCandidate -Exe $candidate.Exe -Prefix $candidate.Prefix
   if ($py) { break }
 }
+if (-not $py -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+  Write-Host 'Python not found. Installing Python 3.12 automatically (one time)...'
+  & winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
+  foreach ($candidate in $candidates) { $py = Test-PythonCandidate -Exe $candidate.Exe -Prefix $candidate.Prefix; if ($py) { break } }
+}
 if (-not $py) {
   Write-Host 'No usable Python 3.10-3.13 found (the Microsoft Store stub does not count).'
   Write-Host 'Fix, in order:'
@@ -99,7 +106,7 @@ if (Test-Path $venvPython) {
   if (-not $existing) {
     Write-Host 'Existing services\detector\.venv is broken; recreating it.'
     # Guarded: only ever delete the exact venv folder under detector\.
-    if ($venvDir -eq (Join-Path $detectorDir '.venv')) {
+    if ($venvDir -eq (Join-Path $detectorHome '.venv')) {
       Remove-Item -Recurse -Force $venvDir
     }
   }

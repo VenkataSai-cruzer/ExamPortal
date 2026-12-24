@@ -255,17 +255,26 @@ const PACKAGE_META = 'id,faculty_id,package_id,kind,exam_draft_id,title,class_co
   + 'subject_code,checksum,summary,status,seating_mode,published_at,pulled_at,'
   + 'pull_count,last_pulled_by_lab,created_at';
 
+function dedupePackages(rows) {
+  const seen = new Set(); const out = [];
+  for (const row of rows || []) {
+    const key = row.exam_draft_id || row.exam_id || `${row.title || ''}|${row.class_code || ''}|${row.subject_code || ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key); out.push(row);
+  }
+  return out;
+}
 async function listPackages(fetchImpl) {
   const c = config();
   if (mode(c) === 'pairing_token') {
-    return (await rpc('lab_list_packages', { p_token: c.pairingToken }, fetchImpl)) || [];
+    return dedupePackages(await rpc('lab_list_packages', { p_token: c.pairingToken }, fetchImpl));
   }
   const params = new URLSearchParams({
     select: PACKAGE_META, status: 'eq.published', kind: 'eq.exam',
     order: 'published_at.desc.nullslast,created_at.desc', limit: '50',
   });
   if (c.facultyId) params.set('faculty_id', `eq.${c.facultyId}`);
-  return (await request(`packages?${params}`, {}, fetchImpl)) || [];
+  return dedupePackages(await request(`packages?${params}`, {}, fetchImpl));
 }
 
 async function fetchPackageRow(packageId, fetchImpl) {
@@ -469,5 +478,5 @@ async function pushResults(db, examId, fetchImpl, options = {}) {
 module.exports = {
   config, status, listPackages, pullAndImport, pushResults,
   ensureTables, getLink, portalAttempts, resultsContentHash,
-  ensurePackageKey, clearPackageKeyCache,
+  ensurePackageKey, clearPackageKeyCache, dedupePackages,
 };

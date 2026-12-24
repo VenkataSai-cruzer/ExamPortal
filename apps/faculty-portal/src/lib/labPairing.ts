@@ -42,7 +42,7 @@ export function labEnvSnippet(opts: {
 }
 
 function client() {
-  if (!supabase) throw new Error('Sign in with Gmail first — lab pairing needs your account.');
+  if (!supabase) throw new Error('Sign in with Google first — lab pairing needs your account.');
   return supabase;
 }
 

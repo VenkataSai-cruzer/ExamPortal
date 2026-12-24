@@ -22,3 +22,11 @@ Scope: website, Faculty Portal, Teacher, Hybrid, Kiosk, import, CCTV, installers
 - Detector model/Python not yet bundled in installer; setup script still required until embeddable Python+model bundled in release CI.
 - No LICENSE yet: owner must choose before open-source; website correctly says not yet open source.
 - DB files in old git history (commit 1ad6615) need sensitivity assessment before public open-source; purge only with owner approval.
+
+## Final product pass
+- Separate Teacher/Student electron-updater channels; release publishes YAML/blockmaps/checksums; kiosk update fail-closed during/unknown exam state.
+- One-click CCTV detector setup, writable runtime, verified model bundled at packaging.
+- Duplicate published-package versions collapse to latest in lab dropdown.
+- Explicit empty/too-small question pools rejected.
+- Website route scroll/hero contrast/guide table cue/download labels/sticky bar and Faculty Portal Google wording polished.
+- Versions aligned at 1.0.0. Windows NSIS and live camera/update still require first release + Windows/lab proof.

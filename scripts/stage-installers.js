@@ -9,6 +9,7 @@
  *  - detector sources + setup script; model included if already downloaded
  * Fails loudly with the exact fix instead of producing a broken installer. */
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const root = path.join(__dirname, '..');
 const checks = [
@@ -30,8 +31,24 @@ fs.mkdirSync(binDir, { recursive: true });
 const exe = process.platform === 'win32' ? 'node.exe' : 'node';
 fs.copyFileSync(process.execPath, path.join(binDir, exe));
 const model = path.join(root, 'services', 'detector', 'models', 'yolox_tiny.onnx');
-console.log(`Staged bundled Node ${process.versions.node} -> build-resources/node-bin/${exe}`);
-console.log(fs.existsSync(model)
-  ? 'Detector model present: bundled into Teacher installer.'
-  : 'Detector model not downloaded: installer bundles setup script; CCTV page guides the one-time model+venv setup (or run scripts/setup-native-detection before packaging to bundle it).');
-console.log('Installer staging OK.');
+const MODEL_URL = 'https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx';
+const MODEL_SHA256 = '427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7';
+const MODEL_SIZE = 20219662;
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+(async () => {
+  let ok = fs.existsSync(model) && fs.statSync(model).size === MODEL_SIZE
+    && sha256(fs.readFileSync(model)) === MODEL_SHA256;
+  if (!ok) {
+    console.log('Downloading verified detector model for Teacher installer...');
+    const res = await fetch(MODEL_URL);
+    if (!res.ok) throw new Error(`model download failed: HTTP ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length !== MODEL_SIZE || sha256(buf) !== MODEL_SHA256) throw new Error('model checksum mismatch; refusing to bundle');
+    fs.mkdirSync(path.dirname(model), { recursive: true });
+    fs.writeFileSync(model + '.part', buf); fs.renameSync(model + '.part', model);
+    ok = true;
+  }
+  console.log(`Staged bundled Node ${process.versions.node} -> build-resources/node-bin/${exe}`);
+  console.log('Detector model verified and bundled into Teacher installer.');
+  console.log('Installer staging OK.');
+})().catch((e) => { console.error(e.message); process.exit(1); });

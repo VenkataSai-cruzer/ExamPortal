@@ -180,6 +180,7 @@ test('complete exam flow, one connected journey', async () => {
   const resultRow = (results.results || results.attempts || [])[0];
   assert.ok(resultRow, 'result row exists for teacher');
   assert.strictEqual(Number(resultRow.score), 4);
+  await axios.post(`${BASE}/api/exams/${examId}/end-exam`, {}, { headers: teacher });
   await axios.post(`${BASE}/api/exams/${examId}/publish-results`, {}, { headers: teacher });
   step('submitted, scored 4/4 server-side, results published by teacher');
 
@@ -190,9 +191,8 @@ test('complete exam flow, one connected journey', async () => {
   step('item analysis computed');
 
   // 12. Signed certificate + public verification
-  const certGen = await axios.post(`${BASE}/api/certificates/generate`,
-    { examId, issuerName: 'Principal' }, { headers: teacher });
-  assert.ok(JSON.stringify(certGen.data).length > 2);
+  const certList = await axios.get(`${BASE}/api/certificates`, { headers: teacher, params: { examId } });
+  assert.ok((certList.data.certificates || []).length >= 1, 'certificate auto-generated on End Exam');
   const certs = (await axios.get(`${BASE}/api/certificates`, { headers: teacher })).data.certificates;
   assert.strictEqual(certs.length, 1);
   const verify = (await axios.get(`${BASE}/api/verify/${certs[0].certificate_number}`)).data;

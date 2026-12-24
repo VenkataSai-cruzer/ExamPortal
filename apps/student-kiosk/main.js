@@ -22,6 +22,34 @@ const WINDOWED = process.env.CBT_KIOSK_WINDOWED === '1';
 // launches this same exe; single-instance routing opens the kiosk window.
 const AGENT_MODE = process.argv.includes('--agent');
 let agentProc = null;
+let autoUpdater = null;
+try { autoUpdater = require('electron-updater').autoUpdater; } catch (_) {}
+let updateDownloaded = false;
+async function examActive() {
+  if (!serverUrl || !deviceToken) return !!mainWindow;
+  try {
+    const r = await fetch(`${serverUrl}/api/kiosk/exam-active`, { headers: { Authorization: `Bearer ${deviceToken}` } });
+    if (!r.ok) return true; // fail closed: never update on unknown state
+    return !!(await r.json()).active;
+  } catch (_) { return true; }
+}
+function setupAutoUpdater() {
+  if (!autoUpdater || !app.isPackaged) return;
+  autoUpdater.channel = 'student';
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-downloaded', async () => {
+    updateDownloaded = true;
+    if (AGENT_MODE && !mainWindow && !(await examActive())) {
+      isQuitting = true; autoUpdater.quitAndInstall(true, true);
+    }
+  });
+  autoUpdater.on('error', (e) => console.error('[updater]', e.message));
+}
+async function checkReleaseUpdate() {
+  if (!autoUpdater || !app.isPackaged || mainWindow || await examActive()) return;
+  await autoUpdater.checkForUpdates().catch(() => {});
+}
 function startBundledAgent() {
   const { spawn } = require('child_process');
   const agentScript = app.isPackaged
@@ -171,11 +199,7 @@ async function checkForUpdates() {
   if (!serverUrl || !deviceToken) return;
   try {
     // Don't update during active exams
-    const ar = await fetch(`${serverUrl}/api/kiosk/exam-active`, { headers: { Authorization: `Bearer ${deviceToken}` } });
-    if (ar.ok) {
-      const ad = await ar.json();
-      if (ad && ad.active) return;
-    }
+    if (await examActive()) return;
     const res = await fetch(`${serverUrl}/api/kiosk/updates/latest?version=${encodeURIComponent(app.getVersion())}`, {
       headers: { Authorization: `Bearer ${deviceToken}` },
     });
@@ -195,7 +219,8 @@ async function checkForUpdates() {
     // verify checksum
     const hash = crypto.createHash('sha256').update(buf).digest('hex');
     if (hash !== data.checksum) throw new Error('checksum mismatch');
-    const tmpPath = path.join(app.getPath('temp'), data.filename);
+    const tmpPath = path.join(app.getPath('temp'), path.basename(data.filename));
+    if (!/\.(exe|AppImage|deb)$/i.test(tmpPath)) throw new Error('unsupported update file');
     fs.writeFileSync(tmpPath, buf);
     // spawn installer silently
     const { spawn } = require('child_process');
@@ -408,8 +433,8 @@ function createKioskWindow() {
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     heartbeatTimer = setInterval(deviceHeartbeat, 30000);
     if (updateTimer) clearInterval(updateTimer);
-    updateTimer = setInterval(checkForUpdates, 300000); // 5 min
-    setTimeout(checkForUpdates, 60000);
+    updateTimer = setInterval(() => { checkForUpdates(); checkReleaseUpdate(); }, 300000);
+    setTimeout(() => { checkForUpdates(); checkReleaseUpdate(); }, 60000);
   })();
 
   // Periodically ensure kiosk mode stays active (not in dev windowed).
@@ -486,7 +511,14 @@ app.whenReady().then(() => {
   // on-demand from the teacher. Installer also creates a scheduled task.
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--agent'] });
   serverUrl = loadConfig();
-  if (AGENT_MODE) { startBundledAgent(); return; }
+  setupAutoUpdater();
+  if (AGENT_MODE) {
+    startBundledAgent();
+    deviceToken = loadDeviceToken();
+    setTimeout(checkReleaseUpdate, 60000);
+    updateTimer = setInterval(checkReleaseUpdate, 4 * 60 * 60 * 1000);
+    return;
+  }
   if (!serverUrl) {
     createSetupWindow();
   } else {

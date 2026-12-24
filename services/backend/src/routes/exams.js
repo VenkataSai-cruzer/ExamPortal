@@ -274,6 +274,21 @@ router.post('/', (req, res) => {
     const qErr = validateQuestionPool(question_ids, resolvedSubjectId, class_id);
     if (qErr) return res.status(400).json({ error: qErr });
   }
+  if (Array.isArray(question_ids) && !question_ids.length) {
+    return res.status(400).json({ error: 'Select at least one question. An exam cannot have an empty question pool.' });
+  }
+  const uniquePool = Array.isArray(question_ids) ? [...new Set(question_ids.map(Number))] : null;
+  let availablePool = uniquePool ? uniquePool.length : null;
+  if (!uniquePool || !uniquePool.length) {
+    let q = 'SELECT COUNT(*) AS c FROM questions WHERE subject_id = ?';
+    const qp = [resolvedSubjectId];
+    if (adaptive) q += " AND COALESCE(question_type,'mcq') = 'mcq'";
+    if (class_id) { q += ' AND (class_id = ? OR class_id IS NULL)'; qp.push(class_id); }
+    availablePool = db.prepare(q).get(...qp).c;
+  }
+  if (uniquePool?.length && availablePool < Number(numQuestions)) {
+    return res.status(400).json({ error: `Not enough questions in the pool. Need ${numQuestions}, have ${availablePool || 0}. Add/import questions first or reduce questions per student.` });
+  }
 
   const insertExam = db.transaction(() => {
     const result = db
@@ -355,6 +370,7 @@ router.put('/:id', (req, res) => {
   }
 
   const merged = { ...existing, ...req.body };
+  if (Array.isArray(req.body.question_ids) && !req.body.question_ids.length) return res.status(400).json({ error: 'Select at least one question. An exam cannot have an empty question pool.' });
   const deliveryErr = validateDelivery({
     question_delivery: merged.question_delivery, adaptive: merged.adaptive,
     numQuestions: Number(merged.num_questions), questionIds: req.body.question_ids,
@@ -364,8 +380,8 @@ router.put('/:id', (req, res) => {
   if (!Array.isArray(req.body.question_ids)) {
     const pool = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(req.params.id).c;
     const n = Number(merged.num_questions);
-    if (pool > 0 && n > pool) return res.status(400).json({ error: `Questions per student (${n}) cannot exceed the selected pool (${pool}). Select more questions or reduce the count.` });
-    if (pool > 0 && (merged.question_delivery || 'same') === 'same' && n !== pool) {
+    if (n > pool) return res.status(400).json({ error: `Questions per student (${n}) cannot exceed the selected pool (${pool}). Select more questions or reduce the count.` });
+    if ((merged.question_delivery || 'same') === 'same' && pool > 0 && n !== pool) {
       return res.status(400).json({ error: `Same-for-all exams use the whole pool: set questions per student to ${pool} (the pool size), or edit the selected questions.` });
     }
   }
@@ -899,7 +915,7 @@ router.post('/:id/resume', (req, res) => {
 router.post('/:id/publish-results', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
-  if (exam.flow_state !== 'ended') return res.status(409).json({error:'End the exam before publishing results.'});
+  if (exam.flow_state !== 'ended') { const pending0 = db.prepare(`SELECT COUNT(*) AS c FROM exam_attempts WHERE exam_id = ? AND marking_status = 'pending'`).get(exam.id).c; return res.status(409).json({error: pending0 ? `${pending0} attempt(s) still need manual marking. Mark descriptive answers in Results first, then publish results.` : 'End the exam before publishing results.', pendingMarking: pending0}); }
   // Descriptive answers must be marked first: publishing now would show
   // provisional scores as if they were final.
   const submitted = db.prepare(

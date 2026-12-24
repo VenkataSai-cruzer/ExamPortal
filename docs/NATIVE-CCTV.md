@@ -149,3 +149,7 @@ an embeddable Python, the OpenCV/numpy wheels, and
 detector itself. Student kiosk PCs need none of this.
 Frigate/Docker remains an advanced option for sites that already
 run it.
+
+
+## One-click setup
+CCTV page → **Set up detection (one click)**. No terminal. Runtime venv/model live in writable app data; release installer bundles the verified model.

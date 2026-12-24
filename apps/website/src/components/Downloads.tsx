@@ -124,7 +124,7 @@ export default function Downloads() {
                 </div>
                 <a className="btn" href={a.browser_download_url}
                   aria-label={`Download ${label(a.name)} (${fmtSize(a.size)})`}>
-                  Download
+                  Download {label(a.name)}
                 </a>
               </li>
             ))}

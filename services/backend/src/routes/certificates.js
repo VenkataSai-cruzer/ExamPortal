@@ -194,7 +194,7 @@ router.post('/generate', async (req, res) => {
   const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!requireExamAccess(req, res, exam)) return;
-  if (exam.flow_state !== 'ended') return res.status(409).json({error:'End the exam before generating certificates.'});
+  if (exam.flow_state !== 'ended') { const pending0 = db.prepare(`SELECT COUNT(*) AS c FROM exam_attempts WHERE exam_id = ? AND status IN ('submitted','auto_submitted') AND marking_status = 'pending'`).get(examId).c; return res.status(409).json({error: pending0 ? 'Manual marking is pending — mark descriptive answers in Results before generating certificates.' : 'End the exam before generating certificates.', pendingMarking: pending0}); }
   if (exam.is_practice) return res.status(409).json({error:'Practice exams do not get certificates.'});
   if (!Array.isArray(studentIds) || studentIds.length === 0) {
     const counts = db.prepare(`SELECT

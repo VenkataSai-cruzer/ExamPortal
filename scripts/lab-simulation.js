@@ -105,16 +105,15 @@ async function main() {
     deviceIds.push({ deviceId, token: reg.device_token });
   }
   const devices = (await api('GET', '/api/admin/kiosks/devices', null, admin)).devices;
-  for (const d of deviceIds) {
+  for (const [i, d] of deviceIds.entries()) {
     const row = devices.find((x) => x.device_id === d.deviceId);
-    await api('PATCH', `/api/admin/kiosks/devices/${row.id}`, { approved: true, is_active: true }, admin);
+    await api('PATCH', `/api/admin/kiosks/devices/${row.id}`, { approved: true, is_active: true, system_number: `PC-${String(i + 1).padStart(3, '0')}`, lab_row: Math.floor(i / 10) + 1, lab_seat: (i % 10) + 1 }, admin);
     await api('POST', '/api/kiosk/heartbeat', {}, d.token);
   }
   console.log(`Kiosks: ${N} PCs registered + approved`);
 
   const plan = await api('POST', '/api/admin/seating/plans', {
-    exam_id: exam.id, mode: 'random',
-    student_ids: students.map((s) => s.id), device_ids: deviceIds.map((d) => d.deviceId),
+    exam_id: exam.id, mode: 'toast',
   }, admin);
   await api('POST', `/api/admin/seating/plans/${plan.planId}/lock`, {}, admin);
   const kioskStart = await api('POST', '/api/admin/kiosks/start', { examId: exam.id, planId: plan.planId }, admin);
@@ -179,10 +178,11 @@ async function main() {
   const rows = results.results || results.attempts || [];
   check('every student has a result', rows.length === N, `${rows.length}/${N}`);
   check('every score is perfect (all answered A)', rows.every((r) => Number(r.score) === QUESTIONS));
+  await api('POST', `/api/exams/${exam.id}/end-exam`, {}, admin);
   await api('POST', `/api/exams/${exam.id}/publish-results`, {}, admin);
 
-  const certs = await api('POST', '/api/certificates/generate', { examId: exam.id, issuerName: 'Principal' }, admin);
-  console.log(`Certificates: generation responded (${JSON.stringify(certs).slice(0, 80)}…)`);
+  const certs = await api('GET', `/api/certificates?examId=${exam.id}`, null, admin);
+  check('certificates auto-generated on End Exam', (certs.certificates || []).length === N, `${(certs.certificates || []).length}/${N}`);
   const chain = await api('GET', '/api/admin/activity-log/verify', null, admin);
   check('audit hash chain valid after simulation', chain.valid === true, `${chain.checked} entries`);
 

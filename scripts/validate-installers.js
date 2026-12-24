@@ -32,6 +32,13 @@ check('Teacher legacy data migration', read('apps/teacher-installer/main.js').in
 check('Linux targets both', teacher.build.linux.target.includes('AppImage') && student.build.linux.target.includes('AppImage'));
 const wf = read('.github/workflows/release.yml');
 check('Release workflow tag + windows + linux + checksums', wf.includes("tags: ['v*']") && wf.includes('windows-latest') && wf.includes('ubuntu-latest') && wf.includes('SHA256SUMS'));
+check('Teacher auto-update channel', teacher.build.publish[0].channel === 'teacher' && teacher.dependencies['electron-updater']);
+check('Student auto-update channel', student.build.publish[0].channel === 'student' && student.dependencies?.['electron-updater']);
+check('Updater code idle-safe', read('apps/student-kiosk/main.js').includes("autoUpdater.channel = 'student'") && read('apps/student-kiosk/main.js').includes('examActive'));
+check('Release publishes update metadata', wf.includes('*.yml') && wf.includes('*.blockmap'));
+check('Detector model staged verified', read('scripts/stage-installers.js').includes('MODEL_SHA256'));
+check('One-click detector setup', read('services/backend/src/routes/cctv.js').includes('/native/setup') && read('apps/teacher/src/pages/admin/CCTV.tsx').includes('Set up detection (one click)'));
+check('Versions aligned 1.0.0', [teacher, student, json('package.json'), json('apps/website/package.json'), json('apps/faculty-portal/package.json')].every((x) => x.version === '1.0.0'));
 check('Website labels Teacher/Kiosk', read('apps/website/src/components/Downloads.tsx').includes('Proctify Teacher'));
 if (failures) { console.error(`${failures} installer check(s) failed`); process.exit(1); }
 console.log('All installer checks passed.');

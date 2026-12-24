@@ -18,12 +18,13 @@ const DETECTOR_SCRIPT = process.env.CBT_DETECTOR_SCRIPT
   || path.join(REPO_ROOT, 'detector', 'proctify_detector.py');
 const MODEL_PATH = process.env.PROCTIFY_DETECTOR_MODEL
   || path.join(REPO_ROOT, 'detector', 'models', 'yolox_tiny.onnx');
+const DETECTOR_HOME = process.env.CBT_DETECTOR_HOME
+  || (process.env.CBT_DATA_DIR ? path.join(process.env.CBT_DATA_DIR, 'detector-runtime')
+    : path.join(REPO_ROOT, 'detector'));
 const VENV_PYTHON = process.platform === 'win32'
-  ? path.join(REPO_ROOT, 'detector', '.venv', 'Scripts', 'python.exe')
-  : path.join(REPO_ROOT, 'detector', '.venv', 'bin', 'python');
-const SETUP_HINT = process.platform === 'win32'
-  ? 'powershell -ExecutionPolicy Bypass -File .\\scripts\\setup-native-detection.ps1'
-  : './scripts/setup-native-detection.sh';
+  ? path.join(DETECTOR_HOME, '.venv', 'Scripts', 'python.exe')
+  : path.join(DETECTOR_HOME, '.venv', 'bin', 'python');
+const SETUP_HINT = 'press Set up detection on the CCTV page (setup-native-detection)';
 
 let child = null;
 let dyingChild = null;
@@ -276,6 +277,52 @@ function health() {
   };
 }
 
+
+// One-click setup: CCTV button spawns bundled setup script; faculty
+// never opens PowerShell. Runtime venv/model live in writable data dir.
+let setupChild = null;
+let setupState = { running: false, ok: null, startedAt: null, finishedAt: null, error: null, logs: [] };
+function setupScript() {
+  if (process.env.CBT_DETECTOR_SETUP_SCRIPT) return process.env.CBT_DETECTOR_SETUP_SCRIPT;
+  const name = process.platform === 'win32' ? 'setup-native-detection.ps1' : 'setup-native-detection.sh';
+  const candidates = [
+    path.join(REPO_ROOT, 'scripts', name),
+    path.join(REPO_ROOT, '..', 'scripts', name),
+    path.join(__dirname, '..', '..', '..', '..', 'scripts', name),
+  ];
+  return candidates.find((x) => fs.existsSync(x)) || candidates[0];
+}
+function startSetup() {
+  if (setupChild) return { ok: true, alreadyRunning: true, setup: setupState };
+  if (child) return { ok: false, error: 'Stop detection before running setup.' };
+  const script = setupScript();
+  if (!fs.existsSync(script)) return { ok: false, error: `Setup script missing: ${script}` };
+  fs.mkdirSync(DETECTOR_HOME, { recursive: true });
+  const env = { ...process.env, CBT_DETECTOR_HOME: DETECTOR_HOME,
+    CBT_DETECTOR_SOURCE: path.dirname(DETECTOR_SCRIPT),
+    PROCTIFY_DETECTOR_MODEL: MODEL_PATH };
+  const [cmd, args] = process.platform === 'win32'
+    ? ['powershell.exe', ['-NoProfile','-ExecutionPolicy','Bypass','-File',script]]
+    : ['bash', [script]];
+  setupState = { running: true, ok: null, startedAt: new Date().toISOString(), finishedAt: null, error: null, logs: [] };
+  try { setupChild = spawn(cmd, args, { env, windowsHide: true }); }
+  catch (e) { setupState = { ...setupState, running:false, ok:false, error:e.message }; return { ok:false, error:e.message }; }
+  const collect = (chunk) => {
+    for (const line of String(chunk).split(/\r?\n/)) if (line.trim()) setupState.logs.push(redactLogLine(line.trim()));
+    setupState.logs = setupState.logs.slice(-100);
+  };
+  setupChild.stdout.on('data', collect); setupChild.stderr.on('data', collect);
+  setupChild.on('error', (e) => { setupState.error = e.message; });
+  setupChild.on('close', async (code) => {
+    setupChild = null;
+    setupState = { ...setupState, running:false, ok:code===0, finishedAt:new Date().toISOString(),
+      error: code===0 ? null : (setupState.error || setupState.logs.slice(-3).join(' ') || `Setup failed (exit ${code}).`) };
+    checkCache = { at:0, value:null };
+    await checkEnvironment(true).catch(()=>{});
+  });
+  return { ok:true, setup:setupState };
+}
+
 function status() {
   return {
     running: !!child,
@@ -289,6 +336,7 @@ function status() {
     modelExists: fs.existsSync(MODEL_PATH),
     health: health(),
     logs: logLines.slice(-30),
+    setup: { ...setupState, logs: setupState.logs.slice(-30) },
   };
 }
 
@@ -452,7 +500,7 @@ function stop() {
 }
 
 module.exports = {
-  start, stop, status, checkEnvironment, checkEnvironmentCached,
+  start, stop, status, startSetup, checkEnvironment, checkEnvironmentCached,
   secret: () => secret,
   MODEL_PATH, DETECTOR_SCRIPT, VENV_PYTHON,
   _test: { pythonCandidates, probeProblem, redactLogLine, pushLog },

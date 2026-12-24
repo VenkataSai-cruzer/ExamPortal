@@ -37,8 +37,10 @@ another lab's PC names, device IDs, rows, or seats.
      server;
    - tallies the package class against this lab's class setup and reports
      matched students, package students missing in the lab (added from the
-     package), and extra students already in the lab class (reported for
-     review, never deleted or silently seated);
+     package), and extra students already in the lab class (warning only —
+     never deleted or seated for this exam, and they do not block READY /
+     Start Kiosk when every package student is present and seated; a
+     package student missing from the lab class does block);
    - auto-generates and locks seating from this lab's approved systems:
      Normal in physical order, Toast as a random allocation stable for
      re-import into the same lab;

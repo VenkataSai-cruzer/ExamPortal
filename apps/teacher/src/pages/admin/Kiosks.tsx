@@ -258,7 +258,7 @@ export default function Kiosks() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Laboratory</h1>
-          <p className="page-subtitle">One-time setup: install Student Kiosk on every lab PC, approve each PC here, set its permanent system number (PC-001) and physical row/seat. Normal seating follows this layout.</p>
+          <p className="page-subtitle">One-time setup: install Student Kiosk on every lab PC, approve each PC here, set its permanent system number (PC-001) and physical row/seat. Normal seating follows this layout. <a className="text-indigo-600 hover:underline" href="/admin/seating">Seating</a> · <a className="text-indigo-600 hover:underline" href="/admin/cctv">CCTV</a> · <a className="text-indigo-600 hover:underline" href="/admin/lab-companion">Lab Companion</a></p>
         </div>
         <div className="flex gap-2">
           {tab === 'releases' && <button className="btn-primary" onClick={() => setReleaseModal(true)}>Upload Release</button>}

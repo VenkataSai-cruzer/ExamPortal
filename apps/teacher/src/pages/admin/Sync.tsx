@@ -248,7 +248,6 @@ export default function Sync() {
           <>
             <p className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
               <span className="badge-success"><span className="status-dot-green" aria-hidden="true" />Lab paired</span>
-              <span aria-label="Pairing code hidden">Pairing code: •••••••• (hidden for safety — it is never shown here)</span>
             </p>
             {supaPkgs.length > 0 ? (
               <div>
@@ -267,13 +266,6 @@ export default function Sync() {
             <div className="flex flex-wrap gap-2">
               <button className="btn-primary" disabled={busy || !supaPkgs.length} onClick={pull}>Receive exam &amp; do seating</button>
               <button className="btn-secondary" disabled={busy} onClick={() => run(loadSupabase)}>Refresh</button>
-              <label className="btn-secondary cursor-pointer">Import exam file instead
-                <input type="file" accept=".json,application/json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
-              </label>
-            </div>
-            <div className="space-y-2 border-t border-gray-100 pt-3 text-sm text-gray-600">
-              <p><strong>Re-pair this lab:</strong> Faculty Portal → Labs → Create pairing code, then enter the new 6-digit code. This replaces the current pairing.</p>
-              {pairForm('Re-pair / replace pairing')}
             </div>
           </>
         )}
@@ -297,10 +289,9 @@ export default function Sync() {
           <>
             <p className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
               <span className="badge-warning"><span className="status-dot-amber" aria-hidden="true" />Lab not paired yet</span>
-              <span aria-label="No pairing code saved">Pairing code: •••••••• (none saved on this PC)</span>
             </p>
             <div className="space-y-2 text-sm text-gray-600">
-              <p><strong>One-time setup:</strong> Faculty Portal → Labs → Create pairing code, then enter the 6-digit code here. No env paste, no restart.</p>
+              <p><strong>One-time setup:</strong> Faculty Portal → Labs → Create pairing code, then enter the 6-digit code here. One time only.</p>
               {pairForm('Pair this lab')}
             </div>
             <div className="flex flex-wrap gap-2">
@@ -420,8 +411,20 @@ export default function Sync() {
       </section>
 
       <details className="card p-5">
-        <summary className="cursor-pointer text-sm font-semibold text-gray-700">Advanced — other exams, export a file, all checks</summary>
+        <summary className="cursor-pointer text-sm font-semibold text-gray-700">Advanced — re-pair, exam file, other exams, all checks</summary>
         <div className="mt-4 space-y-4">
+          {pairing === 'paired' && (
+            <div className="space-y-2 text-sm text-gray-600">
+              <p><strong>Re-pair this lab:</strong> Faculty Portal → Labs → Create pairing code, then enter the new 6-digit code. This replaces the current pairing.</p>
+              {pairForm('Re-pair / replace pairing')}
+            </div>
+          )}
+          <div>
+            <label className="btn-secondary cursor-pointer">Import exam file instead
+              <input type="file" accept=".json,application/json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
+            </label>
+            <p className="mt-1 text-sm text-gray-500">Only if the lab has no internet: faculty downloads the exam file and you import it here.</p>
+          </div>
           <div>
             <label className="label" htmlFor="sync-exam">Exam</label>
             <select id="sync-exam" className="input" value={examId} onChange={(e) => { setReady(null); loadReadiness(e.target.value).catch(() => {}); }}>

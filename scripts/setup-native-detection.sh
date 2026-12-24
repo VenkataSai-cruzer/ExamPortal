@@ -23,7 +23,7 @@ usable_python() {
 }
 
 PY=""
-for candidate in "${CBT_PYTHON:-}" python3.12 python3.11 python3.13 python3.10 python3 python; do
+for candidate in "$VENV_PY" "${CBT_PYTHON:-}" python3.12 python3.11 python3.13 python3.10 python3 python; do
   [ -n "$candidate" ] || continue
   if command -v "$candidate" >/dev/null 2>&1 && usable_python "$candidate"; then
     PY="$candidate"
@@ -63,5 +63,5 @@ echo
 echo "Native detection ready. Next, in order:"
 echo "  1. Start Proctify and open the CCTV page."
 echo "  2. Save Camera 1 (phone IP Webcam: http://<phone-ip>:8080/video)."
-echo "  3. Press \"Start detection (no Docker)\" and watch the panel: it must"
+echo "  3. Press \"Start detection\" and watch the panel: it must"
 echo "     show frames flowing, fps and persons - not just \"running\"."

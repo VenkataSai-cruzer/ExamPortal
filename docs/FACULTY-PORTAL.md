@@ -8,7 +8,7 @@ the lab kiosk**, then pushes the signed results package back to Supabase
 after End Exam. **There is no online student mode** — students never log in
 to the portal or Supabase; they write only on lab kiosk PCs. Internet is
 needed only for the pull before the slot and the push after it; file
-export/import (Hybrid Sync) remains an offline fallback with the same
+export/import (Receive Exam → Advanced) remains an offline fallback with the same
 `proctify-sync-v1` package format.
 
 ```
@@ -194,7 +194,7 @@ Faculty (anywhere, before the slot):
 
 Lab (before the slot, internet on):
 
-5. Teacher app → Hybrid Sync → pull latest Faculty Portal package
+5. Teacher app → Receive Exam → Receive exam & do seating
    (`POST /api/sync/supabase/pull`, optionally `{ "package_id": "…" }` for
    a specific one; `GET /api/sync/supabase/packages` lists published
    packages). The lab verifies signature/checksum, tallies the class

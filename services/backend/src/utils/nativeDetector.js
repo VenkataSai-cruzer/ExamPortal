@@ -24,7 +24,7 @@ const DETECTOR_HOME = process.env.CBT_DETECTOR_HOME
 const VENV_PYTHON = process.platform === 'win32'
   ? path.join(DETECTOR_HOME, '.venv', 'Scripts', 'python.exe')
   : path.join(DETECTOR_HOME, '.venv', 'bin', 'python');
-const SETUP_HINT = 'press Set up detection on the CCTV page (setup-native-detection)';
+const SETUP_HINT = 'press Start detection on the CCTV page — setup is automatic';
 
 let child = null;
 let dyingChild = null;
@@ -255,10 +255,8 @@ async function probeEnvironment() {
       command: null, python: null, opencv: null, numpy: null,
       model: MODEL_PATH, model_exists: fs.existsSync(MODEL_PATH),
       ready: false,
-      error: 'Python 3.10-3.13 not found. Install Python 3.12 from '
-        + 'python.org (tick "Add python.exe to PATH"; if `python` opens '
-        + 'the Microsoft Store, turn off the python.exe/python3.exe app '
-        + `execution aliases), then run once: ${SETUP_HINT}`
+      error: 'Python 3.10-3.13 not found yet. '
+        + `Press Start detection — setup installs it automatically (${SETUP_HINT}).`
         + (problems.length ? ` (tried: ${problems.slice(0, 4).join('; ')})` : ''),
     };
   } else if (!value.ready && !value.error) {
@@ -352,15 +350,22 @@ function setupScript() {
   ];
   return candidates.find((x) => fs.existsSync(x)) || candidates[0];
 }
-function startSetup() {
+// Root cause of "Python found but setup says no Python": the backend
+// probe and the setup script searched differently (backend also tries
+// the detector venv and its inherited PATH), so they disagreed. Fix:
+// probe here first and hand setup the EXACT interpreter found.
+async function startSetup() {
   if (setupChild) return { ok: true, alreadyRunning: true, setup: setupState };
   if (child) return { ok: false, error: 'Stop detection before running setup.' };
   const script = setupScript();
   if (!fs.existsSync(script)) return { ok: false, error: `Setup script missing: ${script}` };
   fs.mkdirSync(DETECTOR_HOME, { recursive: true });
+  const probed = await checkEnvironment(true).catch(() => null);
+  const discovered = (probed && probed.executable) || '';
   const env = { ...process.env, CBT_DETECTOR_HOME: DETECTOR_HOME,
     CBT_DETECTOR_SOURCE: path.dirname(DETECTOR_SCRIPT),
-    PROCTIFY_DETECTOR_MODEL: MODEL_PATH };
+    PROCTIFY_DETECTOR_MODEL: MODEL_PATH,
+    ...(discovered ? { CBT_PYTHON: discovered } : {}) };
   const [cmd, args] = process.platform === 'win32'
     ? ['powershell.exe', ['-NoProfile','-ExecutionPolicy','Bypass','-File',script]]
     : ['bash', [script]];

@@ -1,0 +1,95 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..', '..', '..');
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+
+test('teacher sidebar is one simple flow, advanced features kept via links/palette', () => {
+  const layout = read('apps/teacher/src/components/AdminLayout.tsx');
+  for (const label of ['Home', 'Receive Exam', 'Exams', 'Live Monitor', 'Results',
+    'Students', 'Questions', 'Laboratory', 'Settings']) {
+    assert.match(layout, new RegExp(`label: '${label}'`), label);
+  }
+  for (const clutter of ['Lab Companion', 'Seating Plans', 'Hybrid Sync', 'Certificates']) {
+    assert.doesNotMatch(layout, new RegExp(`label: '${clutter}'`), clutter);
+  }
+  // Features kept: routes + context links + command palette.
+  const app = read('apps/teacher/src/App.tsx');
+  for (const route of ['certificates', 'seating', 'cctv', 'lab-companion', 'reports', 'retention', 'system-updates']) {
+    assert.match(app, new RegExp(`path="${route}"`), route);
+  }
+  assert.match(read('apps/teacher/src/pages/admin/Results.tsx'), /\/admin\/certificates/);
+  assert.match(read('apps/teacher/src/pages/admin/Kiosks.tsx'), /\/admin\/cctv/);
+  assert.match(read('apps/teacher/src/components/CommandPalette.tsx'), /Receive Exam/);
+});
+
+test('receive exam page: re-pair and exam file are Advanced, not daily steps', () => {
+  const sync = read('apps/teacher/src/pages/admin/Sync.tsx');
+  assert.match(sync, /1\. Receive exam/);
+  assert.match(sync, /2\. Check preview/);
+  assert.match(sync, /3\. Conduct exam/);
+  const advanced = sync.slice(sync.indexOf('Advanced — re-pair'));
+  assert.match(advanced, /Re-pair \/ replace pairing/);
+  assert.match(advanced, /Import exam file instead/);
+  assert.doesNotMatch(sync, /Pairing code: •/);
+  assert.doesNotMatch(sync, /No env paste/);
+});
+
+test('cctv one button: Start sets up automatically then starts', () => {
+  const cctv = read('apps/teacher/src/pages/admin/CCTV.tsx');
+  assert.match(cctv, /startAfterSetup/);
+  assert.match(cctv, /'Start detection'/);
+  assert.doesNotMatch(cctv, /Set up detection \(one click\)/);
+  assert.doesNotMatch(cctv, /Start detection \(no Docker\)/);
+  assert.match(cctv, /Advanced — test alerts/);
+  assert.match(cctv, /Advanced: Frigate \/ Docker/);
+});
+
+test('exports root cause: index never cached, hashed assets immutable, health shows build', () => {
+  const server = read('services/backend/src/server.js');
+  assert.match(server, /endsWith\('index\.html'\)\) \{[^}]*no-store, must-revalidate/);
+  assert.match(server, /max-age=31536000, immutable/);
+  assert.match(server, /frontendBuild: frontendBuildId\(\)/);
+  assert.match(server, /setHeaders: staticCacheHeaders/);
+});
+
+test('cctv root cause: backend hands setup the exact python it found; venv first', () => {
+  const detector = read('services/backend/src/utils/nativeDetector.js');
+  assert.match(detector, /async function startSetup\(\)/);
+  assert.match(detector, /probed\.executable/);
+  assert.match(detector, /CBT_PYTHON: discovered/);
+  const ps1 = read('scripts/setup-native-detection.ps1');
+  assert.ok(ps1.indexOf('Test-PythonCandidate -Exe $venvPython') < ps1.indexOf('$py = Find-Python'),
+    'venv tried before system search');
+  assert.match(ps1, /winget install --id Python\.Python\.3\.12 -e --scope user/);
+  const sh = read('scripts/setup-native-detection.sh');
+  assert.match(sh, /for candidate in "\$VENV_PY"/);
+  const route = read('services/backend/src/routes/cctv.js');
+  assert.match(route, /await nativeDetector\.startSetup\(\)/);
+});
+
+test('faculty publish is one click; technical file flow is Advanced', () => {
+  const portal = read('apps/faculty-portal/src/App.tsx');
+  assert.match(portal, /publishToLab/);
+  assert.match(portal, /'Publish to lab'|Publish to lab/);
+  assert.match(portal, /Advanced — exam file/);
+  assert.doesNotMatch(portal, /HMAC-SHA256 signed, answer key/);
+  assert.doesNotMatch(portal, /token_prefix/);
+  assert.match(portal, /\['publish', 'Publish'\]/);
+});
+
+test('website setup/guide are three simple steps, no manual faculty process', () => {
+  const setup = read('apps/website/src/pages/Setup.tsx');
+  assert.match(setup, /1\. Install \(one time\)/);
+  assert.match(setup, /2\. Pair the lab \(one time\)/);
+  assert.match(setup, /3\. Every exam \(simple flow\)/);
+  assert.doesNotMatch(setup, /PowerShell|final-batch|\.env|Docker/);
+  const guide = read('apps/website/src/pages/Guide.tsx');
+  assert.match(guide, /1\. Prepare anywhere/);
+  assert.match(guide, /2\. Run offline in the lab/);
+  assert.match(guide, /3\. Results back automatically/);
+  assert.doesNotMatch(guide, /Stage [4-7]/);
+  const flow = read('docs/SIMPLE-FLOW.md');
+  assert.match(flow, /Faculty never edit env/);
+});

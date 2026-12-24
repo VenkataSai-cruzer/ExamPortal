@@ -58,7 +58,7 @@ test('migration: hashed one-time 10-minute code, rate limited', () => {
 test('portal shows code, teacher enters code, no env paste UI', () => {
   const portal = read('apps/faculty-portal/src/App.tsx');
   const teacher = read('apps/teacher/src/pages/admin/Sync.tsx');
-  assert.match(portal, /Enter this code in Teacher Hybrid/);
+  assert.match(portal, /Enter this code in Teacher → Receive Exam/);
   assert.doesNotMatch(portal, /Copy setup block/);
   assert.match(teacher, /6-digit pairing code/);
   assert.match(teacher, /Pair this lab/);

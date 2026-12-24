@@ -12,7 +12,7 @@ Python or Docker by hand.
   "ExamPortal Server" install is copied over automatically.
 - Starts at login (tray icon), dashboard opens from tray/shortcut.
 - CCTV detection: verified model is downloaded and bundled at packaging
-  time. CCTV page has one-click Set up detection: it creates the
+  time. CCTV page Start detection sets up automatically on first start: it creates the
   detector environment in writable app data (installing Python 3.12 via
   winget on Windows if missing), installs OpenCV and verifies the model.
   No terminal/Docker/manual Python steps; exams never depend on it.

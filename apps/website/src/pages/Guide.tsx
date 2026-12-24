@@ -7,59 +7,26 @@ import { SUPPORT_EMAIL } from '../lib/site';
 // a package, the lab pulls it (internet only for sync), automatic seating,
 // readiness, fully offline exam, results sync back. No online student mode.
 const STAGES: Array<[string, string, string[]]> = [
-  ['Stage 1 — Prepare anywhere (Faculty Portal)',
-    'Faculty work in the Faculty Portal from any browser — staff room, home, or between classes. Nothing to install, and no need to sit in the lab to build an exam.',
+  ['1. Prepare anywhere (Faculty Portal)',
+    'Faculty work from any browser — staff room or home. Nothing to install, no need to sit in the lab.',
     [
-      'Sign in with your own faculty account; you see only your subjects, classes, questions and results.',
-      'Maintain classes/sections and student lists once, then reuse them every exam.',
-      'Build question banks per subject, import questions from files, and preview exactly what students will see.',
-      'Create the exam as a draft: subject, sections, duration, question mix and difficulty behaviour. Drafts can be edited freely until you publish.',
+      'Add classes, subjects, students and questions once (type, or import CSV/Excel/PDF and review before saving).',
+      'Create the exam: class, subject, duration, questions per student, seating Normal (roll-number order) or Toast (random, with faculty seating PDF).',
+      'Publish to lab — one click. One-time only: pair the lab with a 6-digit code from Labs.',
     ]],
-  ['Stage 2 — Publish the exam package',
-    'Publishing freezes the exam into one versioned package: exam settings, selected questions, the student list and the seating rules. What you publish is exactly what the lab will run — no last-minute drift between systems.',
+  ['2. Run offline in the lab',
+    'The teacher PC receives the exam (brief internet sync, or an exam file if the lab is offline). Everything after that is on the lab network — student PCs never touch the internet.',
     [
-      'Review the summary before publishing: students, questions, duration and seating mode.',
-      'Need a change after publishing? Edit and publish a new package version; the lab always pulls the latest published version.',
-      'Unpublished drafts never reach the lab, and students never see questions before the exam.',
+      'Receive Exam → seating is done automatically on this lab\'s PCs → check the preview: students, questions, systems ready.',
+      'Start Kiosk: each assigned PC shows the student identity in the lobby. Start Exam: locked full-screen, answers autosave, a crashed PC rejoins with answers and time intact.',
+      'Monitor live — progress, flags, CCTV alerts — warn, add time with a reason, or move a student to a spare PC. Flags are evidence for faculty judgement, never automatic punishment.',
     ]],
-  ['Stage 3 — The lab pulls the package (internet only for sync)',
-    'On the lab teacher PC, pull the published package. This is one of only two moments that need internet, and only the teacher PC needs it — student PCs never touch the internet.',
+  ['3. Results back automatically',
+    'End Exam closes every kiosk. Results are computed on the teacher PC and sent back to the Faculty Portal.',
     [
-      'Pull ahead of time: the day before is ideal, so exam morning has no dependency on connectivity.',
-      'The package is verified as complete on arrival; an incomplete pull is flagged, never silently used.',
-      'No internet in the lab at all? Prepare and publish where you have connectivity, then pull during any brief connection window — the exam itself needs none.',
-    ]],
-  ['Stage 4 — Automatic seating: Normal or Toast',
-    'Seating is generated from the class list and your one-time lab layout. Faculty choose the mode per exam; Proctify assigns every student to a specific PC.',
-    [
-      'Normal — roll-number order across PCs in physical order. Predictable, easy to verify at the door, ideal for regular class tests.',
-      'Toast — shuffled assignment that separates neighbours, with a faculty seating PDF showing exactly who sits where. Ideal when copying is a concern.',
-      'Publish seating to lock the plan. Kiosks do not open yet — students simply find their assigned PC.',
-      'Spare PCs stay in reserve; if a system fails, a student can be moved without rebuilding the plan.',
-    ]],
-  ['Stage 5 — Readiness check',
-    'Before any kiosk opens, Proctify runs a readiness check so problems surface while they are still easy to fix.',
-    [
-      'Package: complete, current version, question count matches the exam.',
-      'People: every student in the list has an assigned seat; no duplicates, no one missing.',
-      'Machines: assigned PCs are online, approved and running the kiosk; spares are available.',
-      'Anything failing is listed in plain language with what to do — fix it, re-check, then proceed.',
-    ]],
-  ['Stage 6 — Kiosk lobby, then the offline exam',
-    'Start Kiosk opens the lobby on assigned PCs: each screen shows the assigned student identity and waits. When the room is settled, Start Exam begins — fully offline, on the lab network.',
-    [
-      'Students confirm their identity on their assigned PC and write in a locked full-screen kiosk: no tabs, no other apps, no copy-paste.',
-      'Questions are served one at a time from the teacher PC; the answer key never reaches a student device, and scoring happens on the teacher PC.',
-      'Answers autosave continuously. A crashed or restarted PC rejoins with answers and remaining time intact.',
-      'Faculty monitor live — progress, time left, integrity flags — and can warn, grant extra time with a reason, or force-submit.',
-      'End Exam closes every kiosk. Students remain seated until faculty release the room.',
-    ]],
-  ['Stage 7 — Results back to the Faculty Portal',
-    'When the exam ends, results are already computed on the teacher PC. The results package then syncs back to the Faculty Portal — the second and final internet moment.',
-    [
-      'Faculty review results, item analysis and flags in the portal from anywhere, and publish results when ready.',
-      'Results PDF/Excel and QR-verifiable certificates can be generated locally in the lab immediately, even before sync.',
-      'If the lab is offline after the exam, nothing is lost: the results package waits on the teacher PC and syncs when connectivity returns.',
+      'Results PDF/Excel and QR-verifiable certificates are ready in the lab immediately, even before sync.',
+      'Send results to faculty — one click. If the lab is offline afterwards, nothing is lost; results wait safely and sync when connectivity returns.',
+      'There is no online student mode — by design. The answer key never reaches a student device.',
     ]],
 ];
 
@@ -70,10 +37,9 @@ export default function Guide() {
         <p className="eyebrow">Hybrid guide</p>
         <h1>How Proctify works, end to end</h1>
         <p className="muted lead">
-          Faculty prepare anywhere. The lab pulls one published package. Seating
-          and readiness are automatic. The exam runs offline in locked kiosks,
-          and results come back to the Faculty Portal. There is no online
-          student mode — by design.
+          Prepare anywhere. Publish to lab. Receive, Start Kiosk, Start Exam,
+          End, Send results. The exam runs offline in locked kiosks —
+          there is no online student mode, by design.
         </p>
         <div className="hero-actions">
           <FacultyLoginButton />

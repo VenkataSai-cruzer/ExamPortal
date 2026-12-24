@@ -140,7 +140,8 @@ app.get('/api/health', (req, res) => {
   } catch (e) {
     dbOk = false;
   }
-  res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, uptimeSeconds: Math.floor(process.uptime()) });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, frontendBuild: frontendBuildId(), uptimeSeconds: Math.floor(process.uptime()) });
 });
 
 // -------------------- Sample import templates (downloadable from the UI) --------------------
@@ -150,13 +151,33 @@ if (fs.existsSync(samplesDir)) {
 }
 
 // -------------------- Serve built frontend (production / Electron mode) --------------------
+// Root cause of "export still broken after update": index.html was
+// cacheable, so browsers kept loading the OLD hashed JS bundle (with
+// the old export code) after a rebuild. Fix: index.html is never
+// cached, hashed assets are immutable, and /api/health reports the
+// exact frontend build being served so stale UI is visible at once.
 const frontendDist = path.join(__dirname, '..', '..', '..', 'apps', 'teacher', 'dist');
+function frontendBuildId() {
+  try {
+    const html = fs.readFileSync(path.join(frontendDist, 'index.html'), 'utf8');
+    const m = html.match(/assets\/(index-[A-Za-z0-9_-]+\.js)/);
+    return m ? m[1] : null;
+  } catch (e) { return null; }
+}
+function staticCacheHeaders(res, filePath) {
+  if (filePath.endsWith('index.html')) {
+    res.setHeader('Cache-Control', 'no-store, must-revalidate');
+  } else if (/assets[/\\][^/\\]+-[A-Za-z0-9_-]{6,}\.(js|css)$/.test(filePath)) {
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  }
+}
 if (fs.existsSync(frontendDist)) {
-  app.use(express.static(frontendDist));
+  app.use(express.static(frontendDist, { setHeaders: staticCacheHeaders }));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
     if (req.path.startsWith('/student-app')) return next();
     if (req.path.startsWith('/samples')) return next();
+    res.setHeader('Cache-Control', 'no-store, must-revalidate');
     res.sendFile(path.join(frontendDist, 'index.html'));
   });
 }
@@ -164,8 +185,9 @@ if (fs.existsSync(frontendDist)) {
 // Student-only kiosk frontend build (isolated from admin UI).
 const studentDist = path.join(__dirname, '..', '..', '..', 'apps', 'teacher', 'dist-student');
 if (fs.existsSync(studentDist)) {
-  app.use('/student-app', express.static(studentDist));
+  app.use('/student-app', express.static(studentDist, { setHeaders: staticCacheHeaders }));
   app.get('/student-app/*', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, must-revalidate');
     res.sendFile(path.join(studentDist, 'index.html'));
   });
 }

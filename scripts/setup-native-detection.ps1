@@ -183,10 +183,20 @@ function Find-Python {
   return $null
 }
 
-$py = Find-Python
+# Existing detector venv first: it is the interpreter the backend
+# probes first, so setup must never claim "no Python" while a usable
+# venv exists (it can be repaired in place below).
+$py = $null
+if (Test-Path $venvPython) { $py = Test-PythonCandidate -Exe $venvPython -Prefix @() }
+if (-not $py) { $py = Find-Python }
 if (-not $py -and (Get-Command winget -ErrorAction SilentlyContinue)) {
   Write-Host 'Python not found. Installing Python 3.12 automatically (one time)...'
-  & winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
+  # Per-user scope first: no admin prompt, installs where the search
+  # above looks. Fall back to default scope if that is refused.
+  & winget install --id Python.Python.3.12 -e --scope user --silent --accept-package-agreements --accept-source-agreements
+  if ($LASTEXITCODE -ne 0) {
+    & winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
+  }
   # winget may report "already installed" and change nothing, or may
   # have installed into %LOCALAPPDATA%\Programs\Python\Python312
   # without touching this shell's PATH. Either way, search again from
@@ -245,6 +255,6 @@ Write-Host ''
 Write-Host 'Native detection ready. Next, in order:'
 Write-Host '  1. Start Proctify and open the CCTV page.'
 Write-Host '  2. Save Camera 1 (phone IP Webcam: http://<phone-ip>:8080/video).'
-Write-Host '  3. Press "Start detection (no Docker)" and watch the panel: it must'
+Write-Host '  3. Press "Start detection" and watch the panel: it must'
 Write-Host '     show frames flowing, fps and persons - not just "running".'
 Write-Host '  4. If Windows Firewall asks about python.exe, allow it on Private networks.'

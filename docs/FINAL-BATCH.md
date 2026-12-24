@@ -33,16 +33,16 @@ powershell -ExecutionPolicy Bypass -File .\scripts\final-batch.ps1
 ## After the script (browser only, once)
 
 1. Faculty Portal → **Labs** → revoke the old pairing, create a new one.
-2. Enter the 6-digit code in Teacher Hybrid,
-   restart the backend window. **No package key to copy** — pairing
-   shares it automatically.
+2. Enter the 6-digit code in Teacher → Receive Exam.
+   **No package key to copy** — pairing shares it automatically.
 3. Faculty Portal → Publish exam (lab auto-selected) → Teacher app
-   **Hybrid → Receive exam & do seating** → Preview READY →
+   **Receive Exam → Receive exam & do seating** → Preview READY →
    Start Kiosk → identity present → Start Exam → answer/submit →
    End Exam → Results PDF/Excel + certificate → Push results →
    Faculty Portal shows results.
 4. CCTV page → save Camera 1 (phone IP Webcam:
-   `http://<phone-ip>:8080/video`) → **Start detection** → panel must
+   `http://<phone-ip>:8080/video`) → **Start detection** (first start
+   sets up automatically) → panel must
    show frames/fps/persons; walk past / hold a phone → alert appears.
 
 ## Options

@@ -209,7 +209,7 @@ export default function Results() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Results</h1>
-          <p className="page-subtitle">View and export student exam results.</p>
+          <p className="page-subtitle">View and export student exam results. <a className="text-indigo-600 hover:underline" href="/admin/certificates">Certificates</a> · <a className="text-indigo-600 hover:underline" href="/admin/reports">Reports</a></p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select className="input w-56" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>

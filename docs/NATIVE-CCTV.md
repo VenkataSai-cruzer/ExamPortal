@@ -15,7 +15,7 @@ Camera 1/2 (RTSP lab camera or phone MJPEG)
 ```
 
 The Proctify backend spawns/stops the detector from the CCTV page
-(**Start detection (no Docker)** / **Stop detection**, speed 2/5/10
+(**Start detection** / **Stop detection**, speed 2/5/10
 fps). Camera config, including passwords, is passed over the child's
 stdin — never written to a file or shown in process arguments, and
 credentials are stripped from detector log lines before the UI sees
@@ -63,7 +63,7 @@ Do these in order. Steps 1–2 are one-time; steps 3–7 are every test.
    `http://192.168.1.50:8080` also works — `/video` is added),
    press **Test connection** (live preview must appear), then
    **Save Camera 1**.
-5. Press **Start detection (no Docker)**. If Windows Firewall asks
+5. Press **Start detection** (first start sets up automatically). If Windows Firewall asks
    about `python.exe`, allow it on **Private** networks.
 6. **Verify frames, not just "running":** within ~10 seconds the
    panel must show **ON — frames flowing** with fps (~5), persons
@@ -152,4 +152,4 @@ run it.
 
 
 ## One-click setup
-CCTV page → **Set up detection (one click)**. No terminal. Runtime venv/model live in writable app data; release installer bundles the verified model.
+CCTV page → **Start detection**. Setup is automatic; no terminal. Runtime venv/model live in writable app data; release installer bundles the verified model.

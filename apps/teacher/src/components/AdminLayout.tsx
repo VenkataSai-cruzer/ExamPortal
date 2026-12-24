@@ -4,20 +4,20 @@ import { useAdminAuth } from '../context/AdminAuthContext';
 import api from '../api/client';
 import CommandPalette from './CommandPalette';
 
+// One simple daily flow. Certificates (from Results/Exams), Seating
+// (from Exams), CCTV + Lab Companion (from Laboratory/Live), Reports,
+// Retention and Updates stay available via context links and Ctrl+K —
+// they are not daily sidebar clutter.
 const navItems = [
-  { to: '/admin/dashboard', label: 'Dashboard',      icon: 'grid',           group: 'main' },
-  { to: '/admin/students',  label: 'Students',       icon: 'users',          group: 'main' },
-  { to: '/admin/questions', label: 'Questions',      icon: 'file-text',      group: 'main' },
+  { to: '/admin/dashboard', label: 'Home',           icon: 'grid',           group: 'main' },
+  { to: '/admin/sync',      label: 'Receive Exam',   icon: 'refresh-cw',     group: 'main' },
   { to: '/admin/exams',     label: 'Exams',          icon: 'calendar',       group: 'main' },
   { to: '/admin/live',      label: 'Live Monitor',   icon: 'activity',       group: 'main' },
   { to: '/admin/results',   label: 'Results',        icon: 'check-circle',   group: 'main' },
-  { to: '/admin/certificates', label: 'Certificates',icon: 'award',          group: 'main' },
-  { to: '/admin/lab-companion', label: 'Lab Companion',  icon: 'smartphone',     group: 'system' },
-  { to: '/admin/kiosks',    label: 'Laboratory',         icon: 'monitor',        group: 'system' },
-  { to: '/admin/seating',   label: 'Seating Plans',        icon: 'layout',         group: 'system' },
-  { to: '/admin/cctv',      label: 'CCTV',                 icon: 'camera',         group: 'system' },
-  { to: '/admin/sync', label: 'Hybrid Sync', icon: 'refresh-cw', group: 'system' },
-  { to: '/admin/settings',  label: 'Settings',       icon: 'settings',       group: 'system' },
+  { to: '/admin/students',  label: 'Students',       icon: 'users',          group: 'prepare' },
+  { to: '/admin/questions', label: 'Questions',      icon: 'file-text',      group: 'prepare' },
+  { to: '/admin/kiosks',    label: 'Laboratory',     icon: 'monitor',        group: 'prepare' },
+  { to: '/admin/settings',  label: 'Settings',       icon: 'settings',       group: 'prepare' },
 ];
 
 const Icon = ({ name, size = 16 }: { name: string; size?: number }) => {
@@ -204,7 +204,7 @@ export default function AdminLayout() {
           <div className="my-2 mx-1 border-t border-gray-100" />
 
           <div className={`px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400 select-none ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-            System
+            Prepare & lab
           </div>
 
           {systemNav.map((item) => (

@@ -157,6 +157,17 @@ router.get('/', (req, res) => {
         (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id) as attempt_count,
         (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id
           AND a.status IN ('submitted','auto_submitted')) as submitted_attempt_count,
+        (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id
+          AND a.status IN ('submitted','auto_submitted') AND a.passed = 1
+          AND COALESCE(a.marking_status, '') <> 'pending') as certificate_eligible_count,
+        (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id
+          AND a.status IN ('submitted','auto_submitted') AND a.passed = 1
+          AND COALESCE(a.marking_status, '') <> 'pending'
+          AND NOT EXISTS (SELECT 1 FROM certificates cert
+            WHERE cert.attempt_id = a.id AND cert.status = 'issued')) as certificate_missing_count,
+        (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id
+          AND a.status IN ('submitted','auto_submitted')
+          AND a.marking_status = 'pending') as certificate_pending_marking_count,
         EXISTS(SELECT 1 FROM seating_plans sp WHERE sp.exam_id = e.id AND sp.status = 'locked') as seating_locked,
         (SELECT COUNT(*) FROM seating_assignments sa JOIN seating_plans sp2 ON sp2.id = sa.plan_id
           WHERE sp2.exam_id = e.id AND sp2.status = 'locked') as seated_count

@@ -50,17 +50,17 @@ export default function Certificates() {
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [reissueTarget, setReissueTarget] = useState<CertRow | null>(null);
 
-  useEffect(() => {
-    api.get('/exams').then((res) => {
+  const loadExams = (keepSelection = false) => api.get('/exams').then((res) => {
       const list: Exam[] = sortExamsByRecency(res.data.exams || []);
       setExams(list);
-      // Valid deep-link wins; otherwise most recently conducted ended
-      // exam (same default as Results) — not API list order.
-      if (!list.some((e) => String(e.id) === examId)) setExamId(defaultCertificatesExamId(list));
+      // Valid deep-link wins; otherwise latest ended exam with
+      // certificate-eligible submissions — not API list order.
+      if (!keepSelection && !list.some((e) => String(e.id) === examId)) setExamId(defaultCertificatesExamId(list));
       if (list.length === 0) setLoading(false);
     }).catch((err) => { setLoadError(apiErrorMessage(err)); setLoading(false); })
       .finally(() => setExamsLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
+  useEffect(() => { loadExams(); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadCerts = () => {
@@ -93,7 +93,7 @@ export default function Certificates() {
       const s = res.data.skipped?.length || 0;
       const f = res.data.failed?.length || 0;
       showToast(`Generated ${g}, skipped ${s}, failed ${f}.`, f > 0 ? 'error' : 'success');
-      loadCerts();
+      loadCerts(); loadExams(true);
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
     } finally {
@@ -165,6 +165,20 @@ export default function Certificates() {
     (!statusFilter || c.status === statusFilter) &&
     (!search.trim() || `${c.certificate_number} ${c.surname} ${c.first_name} ${c.admission_number}`.toLowerCase().includes(search.trim().toLowerCase())));
 
+  const selectedExam = exams.find((e) => String(e.id) === examId);
+  const eligible = selectedExam?.certificate_eligible_count ?? 0;
+  const missing = selectedExam?.certificate_missing_count ?? 0;
+  const pendingMarking = selectedExam?.certificate_pending_marking_count ?? 0;
+  const generateReason = !selectedExam ? 'Select an exam first.'
+    : selectedExam.flow_state !== 'ended' ? 'End the exam first — certificates generate for passed students when it ends.'
+    : selectedExam.is_practice ? 'Practice exams do not get certificates.'
+    : (selectedExam.submitted_attempt_count ?? 0) === 0 ? 'No submitted attempts yet — no student is eligible for a certificate.'
+    : eligible === 0 ? (pendingMarking > 0
+      ? 'Manual marking is pending — mark descriptive answers in Results first.'
+      : 'No passed students yet — no student is eligible for a certificate.')
+    : !regenerate && missing === 0 ? 'All eligible students already have certificates. Tick “Regenerate existing” only if they must be reissued.'
+    : '';
+
   return (
     <div className="page-section">
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
@@ -185,13 +199,16 @@ export default function Certificates() {
           <input type="checkbox" checked={regenerate} onChange={(e) => setRegenerate(e.target.checked)} className="rounded border-gray-300" />
           Regenerate existing
         </label>
-        <button className="btn-primary btn-sm" onClick={() => (regenerate ? setRegenerateOpen(true) : handleGenerate())} disabled={generating || !examId || loading || examsLoading || exams.find((e) => String(e.id) === examId)?.flow_state !== 'ended'} title={exams.find((e) => String(e.id) === examId)?.flow_state !== 'ended' ? 'End the exam first — certificates generate for passed students when it ends' : undefined}>
+        <button className="btn-primary btn-sm" onClick={() => (regenerate ? setRegenerateOpen(true) : handleGenerate())} disabled={generating || !examId || loading || examsLoading || !!generateReason} title={generateReason || undefined} aria-describedby={generateReason ? 'cert-generate-reason' : undefined}>
           {generating ? 'Generating…' : regenerate ? 'Regenerate Certificates' : 'Generate Missing'}
         </button>
         <button className="btn-secondary btn-sm" onClick={downloadAll} disabled={!examId || loading || examsLoading || busyAction === 'download-all' || certs.filter((c) => c.status === 'issued').length === 0} title={certs.filter((c) => c.status === 'issued').length === 0 ? 'No issued certificates to download yet' : undefined}>
           {busyAction === 'download-all' ? 'Preparing ZIP…' : 'Download All (ZIP)'}
         </button>
-        <span className="text-xs text-gray-400">{loading || examsLoading ? 'Loading…' : `${certs.filter((c) => c.status === 'issued').length} issued · ${certs.filter((c) => c.status !== 'issued').length} revoked`}</span>
+        <span className="text-xs text-gray-400">{loading || examsLoading ? 'Loading…' : `${certs.filter((c) => c.status === 'issued').length} issued · ${certs.filter((c) => c.status !== 'issued').length} revoked · ${eligible} eligible`}</span>
+        {generateReason && !loading && !examsLoading && (
+          <p id="cert-generate-reason" className="w-full text-sm text-amber-700">{generateReason}</p>
+        )}
       </div>
 
       {loadError && (

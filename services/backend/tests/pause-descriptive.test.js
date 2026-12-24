@@ -214,9 +214,9 @@ test('marking pending blocks publish/certificates; marking finalises score', asy
   assert.strictEqual(publish.status, 409);
   assert.strictEqual(publish.data.pendingMarking, 1);
 
-  const certsBefore = await axios.post(`${BASE}/api/certificates/generate`, { examId }, { headers: admin });
-  assert.strictEqual(certsBefore.data.generated.length, 0);
-  assert.strictEqual(certsBefore.data.pendingMarking, 1);
+  const certsBefore = await axios.post(`${BASE}/api/certificates/generate`, { examId }, { headers: admin, validateStatus: () => true });
+  assert.strictEqual(certsBefore.status, 409);
+  assert.match(certsBefore.data.error, /Manual marking is pending/);
 
   // Validation: over-max marks and MCQ marking are rejected.
   const overMax = await axios.post(`${BASE}/api/results/attempt/${attemptId}/mark`,

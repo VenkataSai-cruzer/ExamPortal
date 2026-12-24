@@ -195,6 +195,25 @@ router.post('/generate', async (req, res) => {
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!requireExamAccess(req, res, exam)) return;
   if (exam.flow_state !== 'ended') return res.status(409).json({error:'End the exam before generating certificates.'});
+  if (exam.is_practice) return res.status(409).json({error:'Practice exams do not get certificates.'});
+  if (!Array.isArray(studentIds) || studentIds.length === 0) {
+    const counts = db.prepare(`SELECT
+      SUM(CASE WHEN status IN ('submitted','auto_submitted') THEN 1 ELSE 0 END) AS submitted,
+      SUM(CASE WHEN status IN ('submitted','auto_submitted') AND marking_status = 'pending' THEN 1 ELSE 0 END) AS pending,
+      SUM(CASE WHEN status IN ('submitted','auto_submitted') AND passed = 1
+        AND COALESCE(marking_status, '') <> 'pending' THEN 1 ELSE 0 END) AS eligible,
+      SUM(CASE WHEN status IN ('submitted','auto_submitted') AND passed = 1
+        AND COALESCE(marking_status, '') <> 'pending'
+        AND NOT EXISTS (SELECT 1 FROM certificates cert
+          WHERE cert.attempt_id = exam_attempts.id AND cert.status = 'issued')
+        THEN 1 ELSE 0 END) AS missing
+      FROM exam_attempts WHERE exam_id = ?`).get(examId);
+    if (!counts.submitted) return res.status(409).json({error:'No submitted attempts yet — no student is eligible for a certificate.'});
+    if (!counts.eligible) return res.status(409).json({error: counts.pending
+      ? 'Manual marking is pending — mark descriptive answers in Results before generating certificates.'
+      : 'No passed students yet — no student is eligible for a certificate.'});
+    if (!regenerate && !counts.missing) return res.status(409).json({error:'All eligible students already have certificates. Tick “Regenerate existing” only if they must be reissued.'});
+  }
   const { generated, skipped, failed, pendingMarking } = await generateCertificatesForExam(examId, req.admin.id, {
     studentIds, regenerate, issuerName, issuerDesignation,
   });

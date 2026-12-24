@@ -37,8 +37,8 @@ Set-Location $root
 
 function Step([string]$Text) { Write-Host "`n=== $Text ===" -ForegroundColor Cyan }
 function Invoke-Checked {
-  param([string]$Exe, [string[]]$Arguments, [string]$What)
-  & $Exe @Arguments
+  param([string]$Cmd, [string[]]$CmdArgs, [string]$What)
+  & $Cmd @CmdArgs
   if ($LASTEXITCODE -ne 0) {
     throw "FAILED: $What (exit code $LASTEXITCODE). Fix the error above, then re-run this script."
   }
@@ -82,21 +82,21 @@ if ($SkipSupabase) {
 # --- 3. Install + build ------------------------------------------------
 Step '3/7 Install dependencies and build Teacher'
 Require-Command 'node' 'Install Node 22 from https://nodejs.org, reopen PowerShell, re-run.'
-Require-Command 'npm'  'Install Node 22 from https://nodejs.org, reopen PowerShell, re-run.'
+Require-Command 'npm.cmd'  'Install Node 22 from https://nodejs.org, reopen PowerShell, re-run.'
 $nodeMajor = [int]((& node -p 'process.versions.node.split(String.fromCharCode(46))[0]'))
 if ($nodeMajor -lt 22) { throw "Node $nodeMajor found; Proctify needs Node 22+. Upgrade, reopen PowerShell, re-run." }
 
 Push-Location (Join-Path $root 'services\backend')
-try { Invoke-Checked 'npm' @('ci') 'npm ci (backend)' } finally { Pop-Location }
+try { Invoke-Checked 'npm.cmd' @('ci') 'npm ci (backend)' } finally { Pop-Location }
 
 Push-Location (Join-Path $root 'services\kiosk-agent')
-try { Invoke-Checked 'npm' @('ci') 'npm ci (kiosk agent)' } finally { Pop-Location }
+try { Invoke-Checked 'npm.cmd' @('ci') 'npm ci (kiosk agent)' } finally { Pop-Location }
 
 Push-Location (Join-Path $root 'apps\teacher')
 try {
-  Invoke-Checked 'npm' @('ci') 'npm ci (teacher)'
-  Invoke-Checked 'npm' @('run', 'build') 'teacher admin build'
-  Invoke-Checked 'npm' @('run', 'build:student') 'teacher student build'
+  Invoke-Checked 'npm.cmd' @('ci') 'npm ci (teacher)'
+  Invoke-Checked 'npm.cmd' @('run', 'build') 'teacher admin build'
+  Invoke-Checked 'npm.cmd' @('run', 'build:student') 'teacher student build'
 } finally { Pop-Location }
 Write-Host 'Builds OK.'
 

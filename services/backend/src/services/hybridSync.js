@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const registry = require('./canonicalRegistry');
-const { physicalOrder, seatingDevices } = require('../utils/labDevices');
+const { physicalOrder, seatingDevices, isDeviceOnline, deviceLabel } = require('../utils/labDevices');
 
 const DATA_DIR = process.env.CBT_DATA_DIR || path.join(__dirname, '..', '..', 'data');
 
@@ -95,11 +95,12 @@ function signPackage(payload) {
   const checksum = sha(payload);
   const s = signing();
   const signature = crypto.sign(null, Buffer.from(canonical({ ...payload, checksum })), s.priv).toString('base64url');
-  return { ...payload, checksum, signature, signing_key_id: s.keyId, signing_public_key: s.pub };
+  const hmac_signature = process.env.CBT_SYNC_PACKAGE_KEY ? crypto.createHmac('sha256', packageKey()).update(canonical({ ...payload, checksum })).digest('base64url') : undefined;
+  return { ...payload, checksum, signature, signing_key_id: s.keyId, signing_public_key: s.pub, ...(hmac_signature?{hmac_signature}:{}) };
 }
 function verifyPackage(pkg) {
   if (!pkg || pkg.format !== 'proctify-sync-v1') throw new Error('Not a Proctify sync package.');
-  const { checksum, signature, signing_public_key, signing_key_id, signature_alg, ...rest } = pkg;
+  const { checksum, signature, signing_public_key, signing_key_id, signature_alg, hmac_signature, ...rest } = pkg;
   if (sha(rest) !== checksum) throw new Error('Package checksum mismatch — file was changed or corrupted.');
   const trusted = process.env.CBT_SYNC_TRUSTED_PUBLIC_KEY;
   if (trusted && trusted.trim() !== String(signing_public_key || '').trim()) {
@@ -380,8 +381,7 @@ function importExamPackage(db, pkg) {
       const studentClassId = classIdForStudent(s);
       let row = db.prepare('SELECT id FROM students WHERE admission_number=?').get(s.admission_number);
       if (row) {
-        db.prepare('UPDATE students SET surname=?,first_name=?,other_name=?,class_id=?,active=? WHERE id=?')
-          .run(s.surname, s.first_name, s.other_name || null, studentClassId, s.active ?? 1, row.id);
+        db.prepare('UPDATE students SET surname=?,first_name=?,other_name=? WHERE id=?').run(s.surname, s.first_name, s.other_name || null, row.id);
       } else {
         row = {
           id: db.prepare(`INSERT INTO students
@@ -432,6 +432,7 @@ function importExamPackage(db, pkg) {
     }
 
     db.prepare('DELETE FROM exam_questions WHERE exam_id=?').run(exam.id);
+    try{db.prepare('DELETE FROM exam_snapshots WHERE exam_id=?').run(exam.id);}catch{}
     const qids = new Map();
     const questionRegistryCache = new Map();
     const registryIdFor = (kind, name, code, aliases, fallbackId, fallbackCode) => {
@@ -466,8 +467,8 @@ function importExamPackage(db, pkg) {
               k.model_answer || null, q.difficulty || 'medium', q.image_path || null).lastInsertRowid,
         };
       } else {
-        db.prepare('UPDATE questions SET class_id=?,correct_option=?,model_answer=? WHERE id=?')
-          .run(qClassId, k.correct_option || 'A', k.model_answer || null, row.id);
+        db.prepare('UPDATE questions SET class_id=?,option_a=?,option_b=?,option_c=?,option_d=?,correct_option=?,question_type=?,model_answer=?,difficulty=?,image_path=? WHERE id=?')
+          .run(qClassId,q.option_a,q.option_b,q.option_c,q.option_d,k.correct_option||'A',q.question_type||'mcq',k.model_answer||null,q.difficulty||'medium',q.image_path||null,row.id);
       }
       qids.set(q.external_id, row.id);
       db.prepare('INSERT OR IGNORE INTO exam_questions(exam_id,question_id,marks) VALUES(?,?,?)')
@@ -666,12 +667,34 @@ function readiness(db, examId) {
     exam.flow_state = 'seating_published';
   }
   const seatedDevices = plan ? db.prepare(`SELECT kd.system_number,kd.hostname,
+      kd.lab_row,kd.lab_seat,kd.approved,kd.is_active,
       kd.last_heartbeat>=datetime('now','-90 seconds') AS online
     FROM seating_assignments sa JOIN kiosk_devices kd ON kd.device_id=sa.device_id
     WHERE sa.plan_id=? ORDER BY sa.seat_position`).all(plan.id) : [];
   const offlineSeated = seatedDevices.filter((d) => !d.online);
   const partition = seatingDevices(db);
   const offlineAssigned = partition.offlineAssigned;
+  // A PC is ready to use only when approved, online AND assigned a
+  // permanent system number, lab row and seat. An online PC missing
+  // any of those is not an available system: it is excluded from the
+  // ready/spare counts below and named in the lab_assignment check,
+  // instead of silently inflating "online" and "spare".
+  const missingAssignment = (d) => !String(d.system_number || '').trim() || !d.lab_row || !d.lab_seat;
+  const allActive = db.prepare('SELECT * FROM kiosk_devices WHERE is_active=1').all();
+  const readySystems = allActive.filter((d) => d.approved && isDeviceOnline(d) && !missingAssignment(d)).length;
+  const onlineUnassignedDevices = allActive.filter((d) => isDeviceOnline(d) && missingAssignment(d));
+  const onlineUnassigned = onlineUnassignedDevices.length;
+  const seatedUnassigned = seatedDevices.filter(missingAssignment);
+  const seatedReady = seatedDevices.filter((d) => d.approved && d.is_active && d.online && !missingAssignment(d)).length;
+  const nameList = (list) => {
+    const names = list.map(deviceLabel);
+    return names.length > 5 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.join(', ');
+  };
+  // Online-but-unassigned PCs block readiness when seating is short
+  // (they could seat the remaining students once assigned); when every
+  // student is already seated they are a clear warning, not a block.
+  const assignmentBlocks = onlineUnassigned > 0 && expected > 0 && seated < expected;
+  const assignmentWarns = !assignmentBlocks && (onlineUnassigned > 0 || seatedUnassigned.length > 0);
   const canonicalConflicts = registry.findConflicts(db);
   const registrySnapshot = registry.registrySnapshot(db);
   const registryCounts = {
@@ -679,22 +702,27 @@ function readiness(db, examId) {
     subjects: registrySnapshot.subjects.length,
   };
   const spare = Math.max(0, approved - seated);
-  const onlineSpare = Math.max(0, online - seated);
+  // Spare = ready systems beyond the seated ones; unassigned online
+  // PCs never count as spares.
+  const onlineSpare = Math.max(0, readySystems - seatedReady);
   const checks = [
     {
-      key: 'package', label: 'Exam package synced', ok: !!pkg,
-      detail: pkg ? `${pkg.direction} · ${pkg.status}` : 'No sync package recorded',
+      key: 'package', label: 'Exam received', ok: !!pkg,
+      detail: !pkg ? 'No exam received from the Faculty Portal yet'
+        : pkg.status === 'imported_seating_incomplete' ? 'Exam received, but seating is not complete yet'
+        : pkg.direction === 'import' ? 'Exam received from the Faculty Portal'
+        : 'Exam file created on this lab PC',
     },
     {
-      key: 'questions', label: 'Questions ready', ok: q > 0 && q >= Math.min(exam.num_questions, q),
-      detail: `${q} in pool · ${exam.num_questions} per student`,
+      key: 'questions', label: 'Questions ready', ok: q >= exam.num_questions,
+      detail: `${q} question(s) available · ${exam.num_questions} per student`,
     },
     {
       key: 'students', label: 'Students ready', ok: expected > 0 && missingNow.length === 0,
-      detail: `${expected} expected in ${exam.class_name || 'class'} · ${labStudents.length} active in this lab`,
+      detail: `${expected} student(s) expected in ${exam.class_name || 'this class'} · ${labStudents.length} in this lab`,
     },
     {
-      key: 'class_tally', label: 'Class tally',
+      key: 'class_tally', label: 'Student list match',
       // Extra students already in the lab class are a warning only: they
       // are not seated for this exam, so they must not block Start Kiosk
       // when every package student is present and seated. Missing package
@@ -704,60 +732,82 @@ function readiness(db, examId) {
         ? 'fail' : extraNow.length > 0 ? 'warn' : 'pass',
       warning: extraNow.length > 0,
       detail: expectedAdmissions
-        ? `${expected - missingNow.length}/${expected} package students in lab class · ${extraNow.length} extra in lab`
+        ? `${expected - missingNow.length} of ${expected} exam students are in this lab class`
+          + (extraNow.length > 0 ? ` · ${extraNow.length} extra student(s) in the lab class` : '')
           + (missingNow.length > 0
             ? ` · missing: ${missingNow.join(', ')}`
             : extraNow.length > 0
               ? ' · warning only — extra students are not seated for this exam'
               : '')
-        : 'No imported package roster to tally against this lab class',
+        : 'Receive the exam first so the student list can be checked',
     },
     {
       key: 'seating', label: 'Seating complete',
       ok: expected > 0 && seated >= expected && unmapped === 0,
-      detail: `${seatingModeLabel(mode)} · ${seated}/${expected} seated in this lab · ${unmapped} unmapped · ${spare} spare system(s)`,
+      detail: `${seatingModeLabel(mode)} · ${seated} of ${expected} students seated in this lab`
+        + (unmapped > 0 ? ` · ${unmapped} seated student(s) have no usable PC` : '')
+        + ` · ${onlineSpare} spare system(s) ready`,
     },
     {
-      key: 'pcs', label: 'Lab PCs online',
+      key: 'pcs', label: 'Lab PCs ready',
       ok: seated > 0 && seated >= expected && offlineSeated.length === 0,
       detail: offlineSeated.length
-        ? `Blocker: assigned system(s) offline: ${offlineSeated.map((d) => d.system_number || d.hostname).join(', ')} — start the kiosk agent on those PCs, then Refresh readiness`
+        ? `Seated system(s) are offline: ${offlineSeated.map((d) => d.system_number || d.hostname).join(', ')} — switch those PCs on and start the kiosk agent, then Refresh`
         : seated < expected && offlineAssigned.length
-          ? `Blocker: assigned system(s) offline: ${offlineAssigned.map((d) => d.system_number).join(', ')} — seating uses online systems only; start the kiosk agent on those PCs, then re-import/regenerate seating`
-          : `${online} online · ${approved} approved · ${onlineSpare} online spare`,
+          ? `Assigned system(s) are offline: ${offlineAssigned.map((d) => d.system_number).join(', ')} — seating uses ready online systems only; switch those PCs on and start the kiosk agent, then receive the exam again or redo seating`
+          : `${readySystems} system(s) ready to use · ${onlineSpare} spare`
+            + (onlineUnassigned > 0 ? ` · ${onlineUnassigned} online PC(s) not assigned, not counted` : ''),
     },
     {
-      key: 'cameras', label: 'Cameras configured', ok: cameras > 0,
-      detail: `${cameras} enabled`,
+      key: 'lab_assignment', label: 'Lab PCs assigned',
+      ok: !assignmentBlocks,
+      status: assignmentBlocks ? 'fail' : assignmentWarns ? 'warn' : 'pass',
+      warning: assignmentWarns,
+      detail: onlineUnassigned > 0
+        ? `${onlineUnassigned} PC(s) are online but are missing a system number, row or seat (${nameList(onlineUnassignedDevices)}), so they cannot be used for seating or as spares. `
+          + 'Open Laboratory, choose Assign system for each PC, then '
+          + (assignmentBlocks ? 'receive the exam again so seating can use them.' : 'they will be ready for the next exam.')
+        : seatedUnassigned.length > 0
+          ? `Seated PC(s) are missing a system number, row or seat (${nameList(seatedUnassigned)}). Open Laboratory and choose Assign system for each PC.`
+          : 'Every online lab PC has a system number, row and seat.',
     },
     {
-      key: 'canonical_subject', label: 'Subject canonical code',
+      key: 'cameras', label: 'Cameras', ok: cameras > 0,
+      detail: cameras > 0 ? `${cameras} camera(s) switched on` : 'No camera switched on (exam can still run)',
+    },
+    {
+      key: 'canonical_subject', label: 'Subject',
       ok: !!exam.subject_code
         && registry.resolveCanonical(db, 'subject', { code: exam.subject_code })?.id === exam.subject_id,
       detail: exam.subject_code
-        ? `${exam.subject_name} · ${exam.subject_code}`
-        : `${exam.subject_name} has no canonical code`,
+        ? `${exam.subject_name} (${exam.subject_code})`
+        : `${exam.subject_name} has no subject code yet`,
     },
     {
-      key: 'canonical_class', label: 'Class canonical code',
+      key: 'canonical_class', label: 'Class',
       ok: !exam.class_id || (!!exam.class_code
         && registry.resolveCanonical(db, 'class', { code: exam.class_code })?.id === exam.class_id),
       detail: exam.class_id
-        ? (exam.class_code ? `${exam.class_name} · ${exam.class_code}` : `${exam.class_name} has no canonical code`)
+        ? (exam.class_code ? `${exam.class_name} (${exam.class_code})` : `${exam.class_name} has no class code yet`)
         : 'No class assigned to this exam',
     },
     {
-      key: 'canonical_registry', label: 'Canonical registry clean',
+      key: 'canonical_registry', label: 'Class and subject list',
       ok: canonicalConflicts.length === 0,
       detail: canonicalConflicts.length
-        ? `${canonicalConflicts.length} conflict(s): ${canonicalConflicts.slice(0, 3)
-          .map((c) => `${c.kind} ${c.type}${c.value ? ` "${c.value}"` : ''}`).join('; ')}`
-        : `${registryCounts.classes} class(es) · ${registryCounts.subjects} subject(s), no code/alias conflicts`,
+        ? `${canonicalConflicts.length} duplicate class/subject name(s) need fixing before the exam can start.`
+        : `${registryCounts.classes} class(es) and ${registryCounts.subjects} subject(s), no duplicates`,
     },
     {
-      key: 'flow', label: 'Exam state',
+      key: 'flow', label: 'Exam step',
       ok: ['seating_published', 'kiosk_lobby', 'live', 'ended'].includes(exam.flow_state),
-      detail: exam.flow_state,
+      detail: ({
+        draft: 'Not started — seating is not ready yet',
+        seating_published: 'Seating ready — next, start the kiosk',
+        kiosk_lobby: 'Students are in the lobby — next, start the exam',
+        live: 'Exam is running',
+        ended: 'Exam ended — next, send the results',
+      })[exam.flow_state] || 'Not started yet',
     },
   ];
   const ready = checks.filter((c) => c.key !== 'cameras').every((c) => c.ok);
@@ -805,7 +855,12 @@ function readiness(db, examId) {
     unmapped,
     approved_systems: approved,
     online_systems: online,
+    // Ready = approved + online + system number/row/seat assigned.
+    // Online-but-unassigned PCs are reported separately, never as ready.
+    ready_systems: readySystems,
+    online_unassigned_systems: onlineUnassigned,
     spare_systems: spare,
+    ready_spare_systems: onlineSpare,
     cameras,
     package_status: pkg ? pkg.status : null,
     ready,
@@ -814,7 +869,8 @@ function readiness(db, examId) {
     summary: `${exam.title} · ${exam.subject_name} (${exam.subject_code || 'no code'})`
       + ` · ${exam.class_name || 'no class'}${exam.class_code ? ` (${exam.class_code})` : ''}`
       + ` · ${q} question(s), ${expected} expected student(s), ${seated} seated`
-      + ` (${seatingModeLabel(mode)}), ${spare} spare system(s)`
+      + ` (${seatingModeLabel(mode)}), ${onlineSpare} spare system(s) ready`
+      + (onlineUnassigned > 0 ? `, ${onlineUnassigned} online PC(s) not assigned` : '')
       + ` · ${ready
         ? warnings.length ? `READY with warning: ${warnings.map((w) => w.label).join(', ')}` : 'READY'
         : `not ready: ${blockers.map((b) => b.label).join(', ')}`}`,
@@ -836,6 +892,7 @@ function readiness(db, examId) {
       questions: q, students: labStudents.length, expected_students: expected,
       missing_students: missingNow.length, extra_students: extraNow.length,
       seated, unmapped, online, approved, spare, online_spare: onlineSpare, cameras,
+      ready_systems: readySystems, online_unassigned: onlineUnassigned,
     },
     seating_mode: mode,
     seating_mode_label: seatingModeLabel(mode),

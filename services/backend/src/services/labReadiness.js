@@ -132,7 +132,11 @@ function pcHealth(db, { examId = null, now = Date.now() } = {}) {
     ).get(d.device_id) : null;
     const s = scoreDevice(d, { now, latestCommand: latest });
     const isAssigned = assigned.has(d.device_id);
-    const spareCandidate = !!(d.approved && d.is_active && s.online && !isAssigned);
+    // A spare must be usable as-is: approved, online AND assigned a
+    // system number, row and seat. An online-but-unassigned PC is
+    // never a spare.
+    const hasAssignment = !!(String(d.system_number || '').trim() && d.lab_row && d.lab_seat);
+    const spareCandidate = !!(d.approved && d.is_active && s.online && hasAssignment && !isAssigned);
     return {
       id: d.id,
       device_id: d.device_id,
@@ -154,6 +158,8 @@ function pcHealth(db, { examId = null, now = Date.now() } = {}) {
       reasons: s.reasons,
       latest_command_status: latest ? latest.status : null,
       assigned: isAssigned,
+      has_system_assignment: hasAssignment,
+      ready_to_use: !!(d.approved && d.is_active && s.online && hasAssignment),
       is_spare_candidate: spareCandidate,
       spare_rank: null,
     };
@@ -183,6 +189,11 @@ function pcHealth(db, { examId = null, now = Date.now() } = {}) {
     seated,
     spare_online: spareOnline,
     spare_recommended: recommended,
+    // Ready = approved + online + system number/row/seat assigned.
+    ready_online: pcs.filter((p) => p.approved && p.is_active && p.online
+      && p.system_number && p.lab_row && p.lab_seat).length,
+    online_unassigned: pcs.filter((p) => p.is_active && p.online
+      && !(p.system_number && p.lab_row && p.lab_seat)).length,
   };
   const needed = spareOnline < recommended;
   return {
@@ -366,35 +377,48 @@ function setupCheck(db, {
       'Connect the teacher PC to the lab LAN (cable/Wi-Fi), then run the check again.');
   }
 
-  // PCs: approved + online, against the exam class size when known.
+  // PCs: approved + assigned (system number/row/seat) + online,
+  // against the exam class size when known. An online PC with no
+  // assignment is not an available system and must not make these
+  // checks pass.
   const health = pcHealth(db, { examId, now });
   const { summary } = health;
-  if (!summary.approved) {
+  const assignedApproved = health.pcs.filter((p) => p.approved && p.is_active && p.has_system_assignment).length;
+  const onlineUnassignedPcs = health.pcs.filter((p) => p.is_active && p.online && !p.has_system_assignment);
+  const unassignedNote = onlineUnassignedPcs.length
+    ? ` ${onlineUnassignedPcs.length} PC(s) are online but are missing a system number, row or seat`
+      + ` (${onlineUnassignedPcs.map((p) => p.system_number || p.hostname || p.device_label || 'lab PC').join(', ')}), so they are not counted.`
+    : '';
+  const assignAction = 'Open Laboratory and choose Assign system for each such PC (system number, row and seat).';
+  if (!assignedApproved) {
     add('pcs_approved', 'Approved lab PCs', 'fail',
-      'No approved active PCs. Kiosk mode cannot open anywhere.',
-      'Register and approve PCs in Laboratory (one-time setup).');
-  } else if (studentsNeeded !== null && summary.approved < studentsNeeded) {
+      `No approved PC has a system number, row and seat yet. Kiosk mode cannot open anywhere.${unassignedNote}`,
+      onlineUnassignedPcs.length ? assignAction : 'Register, approve and assign PCs in Laboratory (one-time setup).');
+  } else if (studentsNeeded !== null && assignedApproved < studentsNeeded) {
     add('pcs_approved', 'Approved lab PCs', 'fail',
-      `Only ${summary.approved} approved PC(s) for ${studentsNeeded} student(s) in this exam class.`,
-      'Approve more PCs in Laboratory, or split the class into batches.');
+      `Only ${assignedApproved} approved, assigned PC(s) for ${studentsNeeded} student(s) in this exam class.${unassignedNote}`,
+      onlineUnassignedPcs.length ? assignAction : 'Approve and assign more PCs in Laboratory, or split the class into batches.');
   } else {
-    add('pcs_approved', 'Approved lab PCs', 'pass',
-      `${summary.approved} approved PC(s)${studentsNeeded !== null ? ` for ${studentsNeeded} student(s)` : ''}.`);
+    add('pcs_approved', 'Approved lab PCs', onlineUnassignedPcs.length ? 'warn' : 'pass',
+      `${assignedApproved} approved, assigned PC(s)${studentsNeeded !== null ? ` for ${studentsNeeded} student(s)` : ''}.${unassignedNote}`,
+      onlineUnassignedPcs.length ? assignAction : undefined);
   }
 
   const onlineNeeded = studentsNeeded !== null
-    ? Math.min(studentsNeeded, summary.approved) : summary.approved;
-  if (!summary.approved_online) {
-    add('pcs_online', 'PCs online (heartbeat)', 'fail',
-      'No approved PC is online. The kiosk agent is not running/reachable on any approved PC.',
-      'Switch on the lab PCs and check the Student Kiosk agent is running; use Wake-on-LAN where a MAC is saved.');
-  } else if (onlineNeeded && summary.approved_online < onlineNeeded) {
-    add('pcs_online', 'PCs online (heartbeat)', 'warn',
-      `${summary.approved_online} of ${summary.approved} approved PC(s) online; ${onlineNeeded} needed for this exam. Offline assigned PCs are flagged in Live Monitor and can be moved to a spare.`,
-      'Switch on/wake the offline PCs, or move those students to spare PCs.');
+    ? Math.min(studentsNeeded, assignedApproved) : assignedApproved;
+  if (!summary.ready_online) {
+    add('pcs_online', 'PCs online and ready', 'fail',
+      `No approved, assigned PC is online.${unassignedNote}`,
+      onlineUnassignedPcs.length ? assignAction
+        : 'Switch on the lab PCs and check the Student Kiosk is running on them.');
+  } else if ((onlineNeeded && summary.ready_online < onlineNeeded) || onlineUnassignedPcs.length) {
+    add('pcs_online', 'PCs online and ready', 'warn',
+      `${summary.ready_online} system(s) ready to use; ${onlineNeeded} needed for this exam.${unassignedNote}`,
+      onlineUnassignedPcs.length ? assignAction
+        : 'Switch on the offline PCs, or move those students to spare PCs.');
   } else {
-    add('pcs_online', 'PCs online (heartbeat)', 'pass',
-      `${summary.approved_online} of ${summary.approved} approved PC(s) online.`);
+    add('pcs_online', 'PCs online and ready', 'pass',
+      `${summary.ready_online} system(s) ready to use.`);
   }
 
   if (!summary.approved) {

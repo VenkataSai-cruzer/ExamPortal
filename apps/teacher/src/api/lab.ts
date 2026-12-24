@@ -89,6 +89,14 @@ function normalisePc(raw: unknown, index: number): LabPc {
     str(r.system_number) || str(r.label) || str(r.device_label) || str(r.hostname) ||
     str(r.name) || str(r.device_id) || `PC ${index + 1}`;
   const reasons = asArray(r.flag_reasons).map((x) => String(x)).filter(Boolean);
+  // Online but missing system number/row/seat = not ready to use.
+  // Only judge when the payload actually carries assignment fields,
+  // so spare lists without layout data are not falsely flagged.
+  const unassigned =
+    typeof r.has_system_assignment === 'boolean' ? !r.has_system_assignment
+    : ('lab_row' in r || 'lab_seat' in r) ? !(str(r.system_number) && r.lab_row && r.lab_seat)
+    : r.system_number === null;
+  if (unassigned) reasons.unshift('Not assigned — set system number, row and seat in Laboratory');
   const online =
     typeof r.online === 'boolean' ? r.online
     : typeof r.is_online === 'boolean' ? r.is_online
@@ -98,7 +106,7 @@ function normalisePc(raw: unknown, index: number): LabPc {
     id: String(r.id ?? r.device_id ?? label),
     label,
     online,
-    flagged: Boolean(r.health_flagged ?? r.flagged) || reasons.length > 0,
+    flagged: Boolean(r.health_flagged ?? r.flagged) || unassigned || reasons.length > 0,
     detail:
       reasons.join(' · ') || str(r.detail) || str(r.health) ||
       (r.lab_row ? `Row ${r.lab_row}, Seat ${r.lab_seat ?? '-'}` : undefined),

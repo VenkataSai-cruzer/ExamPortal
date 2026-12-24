@@ -117,12 +117,15 @@ export default function Kiosks() {
     if (!editDevice || editSaving) return;
     const row = editForm.lab_row.trim();
     const seat = editForm.lab_seat.trim();
-    if ((row && (!/^\d+$/.test(row) || Number(row) < 1)) || (seat && (!/^\d+$/.test(seat) || Number(seat) < 1))) {
-      setEditError('Lab row and seat must be positive whole numbers (or left blank).');
+    // A PC is only ready to use with all three: system number, row and
+    // seat. Saving a partial assignment would leave it looking set up
+    // while seating/readiness still cannot use it, so require all three.
+    if (!editForm.system_number.trim() || !row || !seat) {
+      setEditError('Enter the system number, lab row and seat — all three are needed before this PC can be used for seating or an exam.');
       return;
     }
-    if ((row && !seat) || (!row && seat)) {
-      setEditError('Enter both lab row and seat, or leave both blank.');
+    if (!/^\d+$/.test(row) || Number(row) < 1 || !/^\d+$/.test(seat) || Number(seat) < 1) {
+      setEditError('Lab row and seat must be positive whole numbers, for example row 2, seat 5.');
       return;
     }
     setEditSaving(true);
@@ -134,7 +137,9 @@ export default function Kiosks() {
         lab_row: row ? Number(row) : null,
         lab_seat: seat ? Number(seat) : null,
       });
-      showToast('System details saved. Normal seating uses this physical order.');
+      showToast(editDevice.approved && editDevice.online
+        ? 'System assigned. This PC is now ready to use for seating and exams.'
+        : 'System assigned. Approve the PC and switch it on to make it ready to use.');
       setEditDevice(null);
       loadDevices();
     } catch (err) { setEditError(apiErrorMessage(err)); }
@@ -226,6 +231,17 @@ export default function Kiosks() {
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
   };
 
+  // Readiness rule, same everywhere: a PC can be used only when it is
+  // approved, switched on (online) AND assigned a permanent system
+  // number, lab row and seat. An online PC missing any of those is
+  // NOT ready and must not be counted as an available system.
+  const missingAssignment = (d: Device) => !d.system_number?.trim() || !d.lab_row || !d.lab_seat;
+  const isReadyPc = (d: Device) => !!d.approved && !!d.is_active && d.online && !missingAssignment(d);
+  const onlineUnassigned = devices.filter((d) => d.is_active && d.online && missingAssignment(d));
+  const readyCount = devices.filter(isReadyPc).length;
+  const waitingApproval = devices.filter((d) => d.is_active && !d.approved).length;
+  const pcName = (d: Device) => d.device_label || d.hostname || d.ip_address || 'Lab PC';
+
   const visibleDevices = devices.filter((d) =>
     !deviceSearch.trim() ||
     `${d.system_number || ''} ${d.hostname || ''} ${d.device_label || ''} ${d.ip_address || ''} ${d.device_id}`.toLowerCase().includes(deviceSearch.trim().toLowerCase()));
@@ -259,7 +275,28 @@ export default function Kiosks() {
         <div className="flex flex-wrap items-center gap-2">
           <input className="input max-w-xs" placeholder="Search system, hostname or IP…" aria-label="Search lab PCs" value={deviceSearch} onChange={(e) => setDeviceSearch(e.target.value)} />
           {deviceSearch && <button className="btn-ghost btn-sm" onClick={() => setDeviceSearch('')}>Clear</button>}
-          <span className="text-xs text-gray-400">{devices.filter((d) => d.approved && d.is_active).length} approved · {devices.filter((d) => d.online).length} online · {devices.filter((d) => !d.approved).length} awaiting approval</span>
+          <span className="text-xs text-gray-500">
+            {readyCount} ready to use
+            {onlineUnassigned.length > 0 && <span className="font-semibold text-amber-700"> · {onlineUnassigned.length} online but not assigned (not counted)</span>}
+            {waitingApproval > 0 && <> · {waitingApproval} waiting for approval</>}
+          </span>
+        </div>
+      )}
+
+      {tab === 'devices' && !loading && !loadError && onlineUnassigned.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-amber-900">
+              {onlineUnassigned.length} lab PC{onlineUnassigned.length === 1 ? ' is' : 's are'} online but not ready to use
+            </p>
+            <p className="mt-0.5 text-sm text-amber-800">
+              {onlineUnassigned.map(pcName).join(', ')} — missing a system number, row or seat, so {onlineUnassigned.length === 1 ? 'it is' : 'they are'} not counted for seating or exams.
+              Assign each PC its permanent system number (for example PC-001), lab row and seat.
+            </p>
+          </div>
+          <button className="btn-primary shrink-0" onClick={() => openEditDevice(onlineUnassigned[0])}>
+            Assign system{onlineUnassigned.length > 1 ? ' — first PC' : ''}
+          </button>
         </div>
       )}
 
@@ -294,24 +331,30 @@ export default function Kiosks() {
                         </span>
                         {!d.is_active ? (
                           <span className="badge-warning">Inactive</span>
-                        ) : d.approved ? (
-                          <span className="badge-success"><span className="status-dot-green" aria-hidden="true" />Approved</span>
+                        ) : missingAssignment(d) ? (
+                          <span className="badge-warning"><span className="status-dot-amber" aria-hidden="true" />Not ready — assign system</span>
+                        ) : !d.approved ? (
+                          <span className="badge-warning"><span className="status-dot-amber" aria-hidden="true" />Waiting for approval</span>
+                        ) : d.online ? (
+                          <span className="badge-success"><span className="status-dot-green" aria-hidden="true" />Ready to use</span>
                         ) : (
-                          <span className="badge-warning"><span className="status-dot-amber" aria-hidden="true" />Pending</span>
+                          <span className="badge-neutral">Approved — switch PC on</span>
                         )}
                         {d.health_flagged && <span className="badge-warning" title={(d.flag_reasons || []).join('; ')}>Needs attention</span>}
                         {(d.flag_reasons || []).map((reason) => <div key={reason} className="text-xs text-amber-700">{reason}</div>)}
                       </td>
-                      <td className="font-semibold">{d.system_number || <span className="text-amber-600">Not assigned</span>}</td>
-                      <td>{d.lab_row ? `Row ${d.lab_row}, Seat ${d.lab_seat || '-'}` : '-'}</td>
+                      <td className="font-semibold">{d.system_number || <span className="font-medium text-amber-700">Not assigned</span>}</td>
+                      <td>{d.lab_row && d.lab_seat ? `Row ${d.lab_row}, Seat ${d.lab_seat}` : <span className="font-medium text-amber-700">Not assigned</span>}</td>
                       <td>{d.device_label || d.hostname || '—'}</td>
                       <td className="font-mono text-xs">{d.ip_address || '—'}</td>
                       <td>{d.app_version || '—'}</td>
                       <td className="text-xs">{d.last_heartbeat || 'never'}</td>
                       <td className="text-right">
                         <div className="flex justify-end gap-2">
-                          {!d.approved && <button className="btn-secondary btn-sm" disabled={busyId === `device-${d.id}`} onClick={() => approveDevice(d)}>Approve</button>}
-                          <button className="btn-ghost btn-sm" onClick={() => openEditDevice(d)}>Edit system</button>
+                          {!d.approved && !!d.is_active && <button className="btn-secondary btn-sm" disabled={busyId === `device-${d.id}`} onClick={() => approveDevice(d)}>Approve</button>}
+                          {!!d.is_active && missingAssignment(d)
+                            ? <button className="btn-primary btn-sm" onClick={() => openEditDevice(d)}>Assign system</button>
+                            : <button className="btn-ghost btn-sm" onClick={() => openEditDevice(d)}>Edit system</button>}
                           <button className="btn-ghost btn-sm" disabled={busyId === `device-${d.id}`} onClick={() => d.is_active
                             ? setConfirmAction({ title: 'Deactivate this PC?', message: `${d.system_number || d.hostname || d.device_id} will not be used for seating or exams until reactivated.`, label: 'Deactivate', run: () => toggleActive(d) })
                             : toggleActive(d)}>{d.is_active ? 'Deactivate' : 'Activate'}</button>
@@ -445,10 +488,15 @@ export default function Kiosks() {
           </div>
         </form>
       </Modal>
-      <Modal open={!!editDevice} onClose={() => setEditDevice(null)} title={editDevice ? `Edit system — ${editDevice.hostname || editDevice.device_id}` : ''}>
+      <Modal open={!!editDevice} onClose={() => setEditDevice(null)} title={editDevice ? `${missingAssignment(editDevice) ? 'Assign system' : 'Edit system'} — ${pcName(editDevice)}` : ''}>
         <form onSubmit={saveEditDevice} className="space-y-3">
+          {editDevice && missingAssignment(editDevice) && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              This PC is not counted for seating or exams until all three below are saved.
+            </p>
+          )}
           <div>
-            <label className="label">Permanent system number</label>
+            <label className="label label-required">Permanent system number</label>
             <input className="input" placeholder="e.g. PC-001" value={editForm.system_number} onChange={(e) => setEditForm({ ...editForm, system_number: e.target.value })} />
             <p className="text-xs text-gray-400 mt-1">Shown to students and used in seating. Keep it unique per PC.</p>
           </div>
@@ -458,11 +506,11 @@ export default function Kiosks() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="label">Physical lab row</label>
+              <label className="label label-required">Physical lab row</label>
               <input className="input" type="number" min={1} placeholder="e.g. 2" value={editForm.lab_row} onChange={(e) => setEditForm({ ...editForm, lab_row: e.target.value })} />
             </div>
             <div>
-              <label className="label">Seat in row</label>
+              <label className="label label-required">Seat in row</label>
               <input className="input" type="number" min={1} placeholder="e.g. 5" value={editForm.lab_seat} onChange={(e) => setEditForm({ ...editForm, lab_seat: e.target.value })} />
             </div>
           </div>
@@ -470,7 +518,7 @@ export default function Kiosks() {
           {editError && <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{editError}</div>}
           <div className="flex justify-end gap-3">
             <button type="button" className="btn-ghost" onClick={() => setEditDevice(null)} disabled={editSaving}>Cancel</button>
-            <button className="btn-primary" disabled={editSaving}>{editSaving ? 'Saving…' : 'Save system'}</button>
+            <button className="btn-primary" disabled={editSaving}>{editSaving ? 'Saving…' : editDevice && missingAssignment(editDevice) ? 'Assign system' : 'Save system'}</button>
           </div>
         </form>
       </Modal>

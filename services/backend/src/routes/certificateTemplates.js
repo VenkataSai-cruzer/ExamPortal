@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const db = require('../db/db');
-const { requireAdmin } = require('../middleware/auth');
+const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { validateTemplatePlaceholders, ALLOWED_PLACEHOLDERS } = require('../utils/certificatePdf');
 
@@ -40,7 +40,7 @@ router.get('/:id', (req, res) => {
 });
 
 // Create
-router.post('/', (req, res) => {
+router.post('/', requireFacultyScope, (req, res) => {
   const { name, description, exam_type, title_text, body_template, footer_text, font_family, accent_color, background_image, signature_image, seal_image, logo_override } = req.body || {};
   if (!name) return res.status(400).json({ error: 'name is required.' });
 
@@ -68,7 +68,7 @@ router.post('/', (req, res) => {
 });
 
 // Update
-router.put('/:id', (req, res) => {
+router.put('/:id', requireFacultyScope, (req, res) => {
   const t = db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(req.params.id);
   if (!t) return res.status(404).json({ error: 'Template not found.' });
   const fields = ['name', 'description', 'exam_type', 'title_text', 'body_template', 'footer_text', 'font_family', 'accent_color', 'background_image', 'signature_image', 'seal_image', 'logo_override', 'is_active'];
@@ -93,7 +93,7 @@ router.put('/:id', (req, res) => {
 });
 
 // Activate (deactivate others of same exam_type)
-router.post('/:id/activate', (req, res) => {
+router.post('/:id/activate', requireFacultyScope, (req, res) => {
   const t = db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(req.params.id);
   if (!t) return res.status(404).json({ error: 'Template not found.' });
   db.prepare('UPDATE certificate_templates SET is_active = 0 WHERE exam_type IS ?').run(t.exam_type);
@@ -103,7 +103,7 @@ router.post('/:id/activate', (req, res) => {
 });
 
 // Delete
-router.delete('/:id', (req, res) => {
+router.delete('/:id', requireFacultyScope, (req, res) => {
   const t = db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(req.params.id);
   if (!t) return res.status(404).json({ error: 'Template not found.' });
   // don't delete if used
@@ -115,7 +115,7 @@ router.delete('/:id', (req, res) => {
 });
 
 // Upload asset
-router.post('/assets', upload.single('file'), (req, res) => {
+router.post('/assets', requireFacultyScope, upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
   const err = validateAsset(req.file);
   if (err) {
@@ -128,7 +128,7 @@ router.post('/assets', upload.single('file'), (req, res) => {
 });
 
 // Preview: render a sample PDF with the template
-router.post('/:id/preview', async (req, res) => {
+router.post('/:id/preview', requireFacultyScope, async (req, res) => {
   const t = db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(req.params.id);
   if (!t) return res.status(404).json({ error: 'Template not found.' });
   const { buildCertificatePdf } = require('../utils/certificatePdf');

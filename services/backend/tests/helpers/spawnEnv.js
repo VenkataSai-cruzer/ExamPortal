@@ -11,5 +11,7 @@ module.exports = function testSpawnEnv(overrides = {}) {
   delete env.CBT_TLS_CERT_FILE;
   delete env.CBT_TLS_KEY_FILE;
   env.CBT_TLS = '0';
+  env.JWT_SECRET = env.JWT_SECRET && env.JWT_SECRET.length>=32 ? env.JWT_SECRET : 'test-only-jwt-secret-at-least-32-chars-long';
+  env.CBT_ADMIN_PASSWORD = env.CBT_ADMIN_PASSWORD || 'test-admin-password';
   return { ...env, ...overrides };
 };

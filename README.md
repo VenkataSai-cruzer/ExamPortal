@@ -1,6 +1,6 @@
 # CBT Examination System
 
-A complete **offline, LAN-based Computer-Based Testing system** for schools. Built with Node.js/Express, SQLite, React/TypeScript, and Electron. Everything runs on a local computer or local network — no internet or cloud services required. (One optional feature, AI question generation via OpenAI, is online and only activates if an API key is configured.)
+A complete **offline, LAN-based Computer-Based Testing system** for colleges. Built with Node.js/Express, SQLite, React/TypeScript, and Electron. Everything runs on a local computer or local network — no internet or cloud services required. (One optional feature, AI question generation via OpenAI, is online and only activates if an API key is configured.)
 
 ---
 
@@ -93,8 +93,8 @@ You need [Node.js](https://nodejs.org) 22+ installed on the server computer (see
 
 ```bash
 # 1. Configure the backend (required secrets)
-cp services/backend/.env.example services/backend/.env
-#    then edit services/backend/.env: set JWT_SECRET and CBT_ADMIN_PASSWORD
+cp services/services/backend/.env.example services/services/backend/.env
+#    then edit services/services/backend/.env: set JWT_SECRET and CBT_ADMIN_PASSWORD
 
 # 2. Install dependencies for every part of the project
 npm run install:all
@@ -102,14 +102,14 @@ npm run install:all
 # 3. Start the backend (Terminal 1)
 npm run dev:backend
 # → Server running at http://localhost:3000
-#   First run auto-creates the database and the admin account from backend/.env.
+#   First run auto-creates the database and the admin account from services/backend/.env.
 
 # 4. Start the frontend dev server (Terminal 2)
 npm run dev:frontend
 # → Open http://localhost:5173 in your browser
 ```
 
-**Administrator login:** The first run requires a secure `CBT_ADMIN_PASSWORD` (at least 8 characters) configured in `backend/.env`. There are no default credentials; keep this password secure and change it from **Settings → Profile & Security** after your first login.
+**Administrator login:** The first run requires a secure `CBT_ADMIN_PASSWORD` (at least 8 characters) configured in `services/backend/.env`. There are no default credentials; keep this password secure and change it from **Settings → Profile & Security** after your first login.
 
 ---
 
@@ -255,7 +255,7 @@ tokens are visible to anyone who can sniff the lab network. Enable TLS:
 
 ```bash
 node scripts/generate-lan-cert.js   # creates backend/certs/cert.pem + key.pem
-# add the printed CBT_TLS_CERT_FILE / CBT_TLS_KEY_FILE lines to backend/.env
+# add the printed CBT_TLS_CERT_FILE / CBT_TLS_KEY_FILE lines to services/backend/.env
 npm run start                       # now https://<server-ip>:3000
 ```
 

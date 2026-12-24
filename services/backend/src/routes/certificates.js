@@ -193,6 +193,7 @@ router.post('/generate', async (req, res) => {
   const exam = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!requireExamAccess(req, res, exam)) return;
+  if (exam.flow_state !== 'ended') return res.status(409).json({error:'End the exam before generating certificates.'});
   const { generated, skipped, failed, pendingMarking } = await generateCertificatesForExam(examId, req.admin.id, {
     studentIds, regenerate, issuerName, issuerDesignation,
   });
@@ -221,7 +222,7 @@ router.post('/:id/reissue', async (req, res) => {
     issuerDesignation: req.body.issuerDesignation || old.issuer_designation,
   });
 
-  if (!result.ok) return res.status(400).json({ error: result.reason });
+  if (!result.ok) { db.prepare("UPDATE certificates SET status='issued', revoked_at=NULL, revoke_reason=NULL WHERE id=?").run(old.id); return res.status(400).json({ error: result.reason }); }
   // Store PDF
   try {
     const certRow = db.prepare('SELECT * FROM certificates WHERE id = ?').get(result.certId);

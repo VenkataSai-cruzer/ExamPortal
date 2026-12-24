@@ -3,7 +3,7 @@
 #
 #   ./scripts/setup-native-detection.sh
 #
-# Finds Python 3.10-3.13 (prefer 3.12), creates detector/.venv and
+# Finds Python 3.10-3.13 (prefer 3.12), creates services/detector/.venv and
 # installs OpenCV + numpy INTO IT (system pip on Mint/Ubuntu is
 # externally-managed and refuses plain `pip install`), downloads the
 # YOLOX-Tiny model (~20 MB, Apache-2.0, resumed + SHA256-verified),
@@ -12,7 +12,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
-VENV="$ROOT/detector/.venv"
+DET="$ROOT/services/detector"; [ -d "$DET" ] || DET="$ROOT/detector"
+VENV="$DET/.venv"
 VENV_PY="$VENV/bin/python"
 
 usable_python() {
@@ -35,11 +36,11 @@ fi
 echo "Using Python: $("$PY" -c 'import sys; print(sys.executable, sys.version.split()[0])')"
 
 if [ -x "$VENV_PY" ] && ! usable_python "$VENV_PY"; then
-  echo "Existing detector/.venv is broken; recreating it."
+  echo "Existing services/detector/.venv is broken; recreating it."
   rm -rf "$VENV"
 fi
 if [ ! -x "$VENV_PY" ]; then
-  echo "Creating detector/.venv ..."
+  echo "Creating services/detector/.venv ..."
   if ! "$PY" -m venv "$VENV"; then
     echo "Could not create the venv. On Mint/Ubuntu install it once:" >&2
     echo "  sudo apt install python3-venv" >&2
@@ -48,14 +49,14 @@ if [ ! -x "$VENV_PY" ]; then
   fi
 fi
 
-echo "Installing OpenCV + numpy into detector/.venv (one-time, ~110 MB download) ..."
+echo "Installing OpenCV + numpy into services/detector/.venv (one-time, ~110 MB download) ..."
 "$VENV_PY" -m ensurepip --upgrade >/dev/null 2>&1 || true
-"$VENV_PY" -m pip install --disable-pip-version-check -r detector/requirements.txt
+"$VENV_PY" -m pip install --disable-pip-version-check -r "$DET/requirements.txt"
 
 echo "Downloading/verifying the detection model (~20 MB, resumes if interrupted) ..."
-"$VENV_PY" detector/proctify_detector.py --download-model
+"$VENV_PY" "$DET/proctify_detector.py" --download-model
 echo "Verifying the detector environment and that the model loads ..."
-"$VENV_PY" detector/proctify_detector.py --check --load-model
+"$VENV_PY" "$DET/proctify_detector.py" --check --load-model
 
 echo
 echo "Native detection ready. Next, in order:"

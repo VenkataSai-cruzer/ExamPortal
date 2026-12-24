@@ -78,7 +78,7 @@ router.get('/admin/totp/status', requireAdmin, (req, res) => {
 
 router.post('/admin/totp/setup', requireAdmin, (req, res) => {
   const secret = generateTotpSecret();
-  db.prepare('UPDATE admin SET totp_secret_enc = ?, totp_enabled = 0 WHERE id = ?')
+  db.prepare('UPDATE admin SET totp_secret_enc = ? WHERE id = ?')
     .run(encrypt(secret), req.admin.id);
   res.json({
     secret,

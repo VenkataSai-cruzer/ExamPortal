@@ -3,8 +3,46 @@ import api, { apiErrorMessage } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 
 type Exam = { id: number; title: string; flow_state: string };
-type Ready = { ready: boolean; checks: any[]; counts: any; exam: any; pre_exam_preview?: any; seating_mode_label?: string };
-type SupaPkg = { package_id: string; title?: string; class_code?: string; subject_code?: string; seating_mode?: string; status?: string };
+type Check = { key: string; label: string; detail?: string; ok?: boolean; warning?: boolean; status?: string };
+type Ready = {
+  ready: boolean;
+  checks: Check[];
+  counts: any;
+  exam: any;
+  blockers?: Check[];
+  warnings?: Check[];
+  pre_exam_preview?: any;
+  seating_mode_label?: string;
+};
+type SupaPkg = { package_id: string; title?: string; class_code?: string; subject_code?: string };
+
+// Plain words for exam steps — never show the raw stored value.
+const FLOW_LABEL: Record<string, string> = {
+  draft: 'Not started yet',
+  seating_published: 'Seating ready',
+  kiosk_lobby: 'Students in lobby',
+  live: 'Exam running',
+  ended: 'Exam ended',
+};
+const flowLabel = (state?: string) => FLOW_LABEL[state || ''] || 'Not started yet';
+
+// Last line of defence for anything shown to faculty: strip setup
+// variable names, file paths and anything that looks like a secret
+// token, so a pairing code can never appear in a message by accident.
+function safeMessage(raw: unknown, fallback = 'Something went wrong. Please try again.') {
+  let s = String(raw || fallback);
+  if (/JSON|Unexpected token|not valid/i.test(s)) {
+    return 'That file could not be read. Choose the exam file sent by faculty and try again.';
+  }
+  s = s
+    .replace(/[A-Za-z0-9][A-Za-z0-9_-]{23,}/g, '••••••••')
+    .replace(/CBT_[A-Z_]+/g, 'the lab setup')
+    .replace(/services\/backend\/\.env/g, 'the teacher PC setup')
+    .replace(/Supabase/gi, 'Faculty Portal')
+    .replace(/_/g, ' ');
+  return s;
+}
+const plainDetail = (s?: string) => safeMessage(s || '', '');
 
 export default function Sync() {
   const { showToast } = useToast();
@@ -12,7 +50,10 @@ export default function Sync() {
   const [examId, setExamId] = useState('');
   const [ready, setReady] = useState<Ready | null>(null);
   const [busy, setBusy] = useState(false);
-  const [supa, setSupa] = useState<any>(null);
+  // Pairing: keep ONLY whether this lab is paired. The pairing code
+  // itself stays on the teacher PC, is never sent to this page, and
+  // is never shown, revealed or copied here — only a masked mark.
+  const [pairing, setPairing] = useState<'checking' | 'paired' | 'unpaired' | 'error'>('checking');
   const [supaPkgs, setSupaPkgs] = useState<SupaPkg[]>([]);
   const [supaPkgId, setSupaPkgId] = useState('');
   const [seatingMode, setSeatingMode] = useState<'normal' | 'toast'>('normal');
@@ -30,13 +71,18 @@ export default function Sync() {
   const loadSupabase = async () => {
     try {
       const st = await api.get('/sync/supabase/status');
-      setSupa(st.data);
-      if (st.data.configured) {
+      const configured = st.data?.configured === true;
+      setPairing(configured ? 'paired' : 'unpaired');
+      if (configured) {
         const r = await api.get('/sync/supabase/packages');
         setSupaPkgs(r.data.packages || []);
         if (r.data.packages?.[0]) setSupaPkgId(r.data.packages[0].package_id);
       }
-    } catch { /* setup hint shown when not configured */ }
+    } catch {
+      // A failed check is not proof the lab is unpaired — say so
+      // instead of showing one-time setup instructions again.
+      setPairing((p) => (p === 'paired' ? p : 'error'));
+    }
   };
 
   useEffect(() => {
@@ -47,31 +93,31 @@ export default function Sync() {
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
-    try { await fn(); } catch (e) { showToast(apiErrorMessage(e), 'error'); } finally { setBusy(false); }
+    try { await fn(); } catch (e) { showToast(safeMessage(apiErrorMessage(e)), 'error'); } finally { setBusy(false); }
   };
 
   const pull = () => run(async () => {
     const r = await api.post('/sync/supabase/pull', supaPkgId ? { package_id: supaPkgId } : {});
-    showToast('Exam received and seating done. Check preview below.');
+    showToast('Exam received and seating done. Check the preview in Step 2.');
     setReady(r.data.readiness); setExamId(String(r.data.exam_id)); await loadExams();
   });
   const importFile = (file: File) => run(async () => {
     const pkg = JSON.parse(await file.text());
     const r = await api.post('/sync/import', { package: pkg });
-    showToast('Exam imported and seating done. Check preview below.');
+    showToast('Exam imported and seating done. Check the preview in Step 2.');
     setReady(r.data.readiness); setExamId(String(r.data.exam_id)); await loadExams();
   });
   const act = (path: string, msg: string) => run(async () => {
     const id = ready?.exam?.id || examId;
     const r = await api.post(`/exams/${id}/${path}`);
-    showToast(r.data.message || msg);
+    showToast(safeMessage(r.data.message, msg));
     await loadReadiness(id); await loadExams();
   });
   const pushResults = () => run(async () => {
     const id = ready?.exam?.id || examId;
-    if (supa?.configured) {
+    if (pairing === 'paired') {
       const r = await api.post(`/sync/supabase/push-results/${id}`, {});
-      showToast(r.data.message || 'Results sent to Faculty Portal.');
+      showToast(safeMessage(r.data.message, 'Results sent to faculty.'));
     } else {
       const r = await api.get(`/sync/exam/${id}/results-package`);
       const a = document.createElement('a');
@@ -89,103 +135,245 @@ export default function Sync() {
 
   const state = ready?.exam?.flow_state || 'draft';
   const preview = ready?.pre_exam_preview;
-  const blockers = preview?.blockers || [];
-  const step = state === 'ended' ? 5 : state === 'live' ? 4 : state === 'kiosk_lobby' ? 3 : ready?.ready ? 2 : 1;
+  const blockers: Check[] = ready?.blockers || preview?.blockers || [];
+  const warnings: Check[] = ready?.warnings || preview?.warnings || [];
+  const examReceived = !!ready?.checks?.find((c) => c.key === 'package')?.ok;
+  // Three steps, numbered the same in the progress line and the cards
+  // below. Step 3 contains its own sub-steps (start kiosk → start
+  // exam → end exam → send results), shown inside that card.
+  const step = ['seating_published', 'kiosk_lobby', 'live', 'ended'].includes(state)
+    ? 3 : examReceived ? 2 : 1;
+  const steps = ['Receive exam', 'Check preview', 'Conduct exam'];
+  const conductSubStep = state === 'ended' ? 3 : state === 'live' ? 2 : state === 'kiosk_lobby' ? 1 : 0;
+  const readySystems = ready?.counts?.ready_systems;
+  const onlineUnassigned = ready?.counts?.online_unassigned ?? preview?.online_unassigned_systems ?? 0;
 
   return (
-    <div className="page">
-      <div className="page-header"><div>
-        <h1>Exam from Faculty Portal</h1>
-        <p className="page-subtitle">Receive exam → check → start kiosk → start exam → end → send results. Students write only in this lab.</p>
-      </div></div>
-
-      <div className="card">
-        <p><strong>{['1 Receive exam', '2 Check preview', '3 Start kiosk', '4 Start exam', '5 End & send results']
-          .map((s, i) => i + 1 === step ? `[${s}]` : s).join('  →  ')}</strong></p>
+    <div className="page-section">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Exam from Faculty Portal</h1>
+          <p className="page-subtitle">Receive the exam, check it, then conduct it in this lab. Students write only on lab PCs.</p>
+        </div>
       </div>
 
-      <div className="card">
-        <h2>1. Receive exam</h2>
-        {supa?.configured ? (
+      <ol className="flex flex-wrap items-center gap-2" aria-label="Progress">
+        {steps.map((label, i) => {
+          const n = i + 1;
+          const done = n < step || (state === 'ended' && n === 3);
+          const current = n === step && !done;
+          return (
+            <li key={label} className="flex items-center gap-2">
+              <span
+                aria-current={current ? 'step' : undefined}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium ${
+                  current ? 'bg-indigo-700 text-white'
+                  : done ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100'
+                  : 'bg-gray-100 text-gray-500'}`}
+              >
+                {done ? '✓' : n}. {label}{current ? ' — now' : ''}
+              </span>
+              {n < steps.length && <span aria-hidden="true" className="text-gray-300">→</span>}
+            </li>
+          );
+        })}
+      </ol>
+
+      <section className="card space-y-4 p-5" aria-labelledby="sync-step-1">
+        <h2 id="sync-step-1" className="section-title">1. Receive exam</h2>
+
+        {pairing === 'checking' && <p className="text-sm text-gray-500">Checking whether this lab is paired with the Faculty Portal…</p>}
+
+        {pairing === 'paired' && (
           <>
+            <p className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+              <span className="badge-success"><span className="status-dot-green" aria-hidden="true" />Lab paired</span>
+              <span aria-label="Pairing code hidden">Pairing code: •••••••• (hidden for safety — it is never shown here)</span>
+            </p>
             {supaPkgs.length > 0 ? (
-              <label>Published exam
-                <select value={supaPkgId} onChange={(e) => setSupaPkgId(e.target.value)}>
-                  {supaPkgs.map((pk) => <option key={pk.package_id} value={pk.package_id}>
-                    {pk.title || 'Exam'} · {pk.class_code || ''} · {pk.subject_code || ''}
-                  </option>)}
+              <div>
+                <label className="label" htmlFor="sync-published-exam">Published exam</label>
+                <select id="sync-published-exam" className="input" value={supaPkgId} onChange={(e) => setSupaPkgId(e.target.value)}>
+                  {supaPkgs.map((pk) => (
+                    <option key={pk.package_id} value={pk.package_id}>
+                      {pk.title || 'Exam'}{pk.class_code ? ` · ${pk.class_code}` : ''}{pk.subject_code ? ` · ${pk.subject_code}` : ''}
+                    </option>
+                  ))}
                 </select>
-              </label>
-            ) : <p>No published exam yet. Faculty publish in Faculty Portal, then Refresh.</p>}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-600">No published exam yet. Ask faculty to publish the exam in the Faculty Portal, then choose Refresh.</p>
+            )}
+            <div className="flex flex-wrap gap-2">
               <button className="btn-primary" disabled={busy || !supaPkgs.length} onClick={pull}>Receive exam &amp; do seating</button>
-              <button className="btn-secondary" disabled={busy} onClick={loadSupabase}>Refresh</button>
-              <label className="btn-secondary" style={{ cursor: 'pointer' }}>Import file instead
+              <button className="btn-secondary" disabled={busy} onClick={() => run(loadSupabase)}>Refresh</button>
+              <label className="btn-secondary cursor-pointer">Import exam file instead
                 <input type="file" accept=".json,application/json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
               </label>
             </div>
           </>
-        ) : (
+        )}
+
+        {pairing === 'error' && (
           <>
-            <p>One-time setup: Faculty Portal → <strong>Labs</strong> → Create pairing code → paste setup block into <code>services/backend/.env</code> → restart.</p>
-            <label className="btn-primary" style={{ cursor: 'pointer', display: 'inline-block' }}>Import exam file
-              <input type="file" accept=".json,application/json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
-            </label>
+            <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              Could not check lab pairing. Check this PC&apos;s internet connection, then choose Refresh.
+              You can also import the exam file sent by faculty.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <label className="btn-primary cursor-pointer">Import exam file
+                <input type="file" accept=".json,application/json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
+              </label>
+              <button className="btn-secondary" disabled={busy} onClick={() => run(loadSupabase)}>Refresh</button>
+            </div>
           </>
         )}
-      </div>
 
-      {preview && (
-        <div className="card">
-          <h2>2. Check preview</h2>
-          <p style={{ fontSize: 18 }}><strong>{ready.exam.title}</strong> · {ready.exam.class_name} · {ready.exam.subject_name}</p>
-          <p>{preview.expected_students} student(s) · {preview.seated} seated ({ready.seating_mode_label}) · {preview.questions} question(s) · {ready.counts.online} system(s) online</p>
-          {ready.ready
-            ? <p><strong>✓ READY{preview.warnings?.length ? ' (warning: extra students in lab class, not seated)' : ''}</strong></p>
-            : <p role="alert"><strong>Not ready:</strong> {blockers.map((b: any) => `${b.label} — ${b.detail}`).join(' · ')}</p>}
-          <button className="btn-secondary" disabled={busy} onClick={() => run(async () => loadReadiness(ready.exam.id))}>Refresh</button>
-        </div>
+        {pairing === 'unpaired' && (
+          <>
+            <p className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+              <span className="badge-warning"><span className="status-dot-amber" aria-hidden="true" />Lab not paired yet</span>
+              <span aria-label="No pairing code saved">Pairing code: •••••••• (none saved on this PC)</span>
+            </p>
+            <div className="space-y-1 text-sm text-gray-600">
+              <p><strong>One-time setup:</strong></p>
+              <p>1. In the Faculty Portal → <strong>Labs</strong>, choose <strong>Create pairing code</strong>.</p>
+              <p>2. Give the setup block to the lab admin to add on this teacher PC. Treat the pairing code like a password — do not post it, message it, or show it on screen.</p>
+              <p>3. Restart Proctify on this PC, then choose Refresh below. No SQL and no Supabase dashboard needed.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <label className="btn-primary cursor-pointer">Import exam file
+                <input type="file" accept=".json,application/json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
+              </label>
+              <button className="btn-secondary" disabled={busy} onClick={() => run(loadSupabase)}>Refresh</button>
+            </div>
+          </>
+        )}
+      </section>
+
+      {preview && ready && (
+        <section className="card space-y-4 p-5" aria-labelledby="sync-step-2">
+          <h2 id="sync-step-2" className="section-title">2. Check preview</h2>
+          <div>
+            <p className="text-lg font-semibold text-gray-900">{ready.exam.title}</p>
+            <p className="text-sm text-gray-500">{ready.exam.class_name} · {ready.exam.subject_name} · Status: {flowLabel(state)}</p>
+          </div>
+          <p className="text-sm text-gray-700">
+            {preview.expected_students} student(s) · {preview.seated} seated ({ready.seating_mode_label}) ·{' '}
+            {preview.questions} question(s) ·{' '}
+            {readySystems !== undefined && readySystems !== null
+              ? `${readySystems} system(s) ready to use`
+              : `${ready.counts?.online ?? 0} system(s) online`}
+          </p>
+
+          {onlineUnassigned > 0 && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
+              <p className="text-sm text-amber-800">
+                <strong>{onlineUnassigned} PC(s) are online but not assigned</strong> — missing a system number, row or seat,
+                so they are not counted for seating or as spares.
+              </p>
+              <a className="btn-secondary btn-sm shrink-0" href="#/admin/kiosks">Open Laboratory to assign</a>
+            </div>
+          )}
+
+          {ready.ready ? (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
+              <p className="text-sm font-semibold text-emerald-800">✓ Ready — go to Step 3 and start the kiosk.</p>
+              {warnings.length > 0 && (
+                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-amber-800">
+                  {warnings.map((w) => <li key={w.key}><strong>{w.label}:</strong> {plainDetail(w.detail)}</li>)}
+                </ul>
+              )}
+            </div>
+          ) : (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2">
+              <p className="text-sm font-semibold text-red-800">Not ready yet — fix these first:</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-red-800">
+                {(blockers.length ? blockers : [{ key: 'unknown', label: 'Check the list below', detail: '' }]).map((b) => (
+                  <li key={b.key}><strong>{b.label}</strong>{b.detail ? <> — {plainDetail(b.detail)}</> : null}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div>
+            <button className="btn-secondary" disabled={busy} onClick={() => run(async () => loadReadiness(ready.exam.id))}>Refresh preview</button>
+          </div>
+        </section>
       )}
 
-      <div className="card">
-        <h2>3. Conduct exam</h2>
-        {state === 'seating_published' && (
-          <button className="btn-primary" disabled={busy || !ready?.ready} onClick={() => act('start-kiosk', 'Kiosks opened.')}>
-            Start Kiosk — students sit &amp; verify
-          </button>)}
-        {state === 'kiosk_lobby' && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button className="btn-primary" disabled={busy} onClick={() => act('start-exam', 'Exam started.')}>Start Exam</button>
-            <button className="btn-secondary" disabled={busy} onClick={() => act('stop-kiosk', 'Kiosks stopped.')}>Stop Kiosk</button>
-          </div>)}
-        {state === 'live' && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button className="btn-primary" disabled={busy} onClick={() => act('end-exam', 'Exam ended.')}>End Exam</button>
-            <a className="btn-secondary" href="#/admin/live">Live Monitor — pause, warn, reassign</a>
-          </div>)}
-        {state === 'ended' && (
-          <button className="btn-primary" disabled={busy} onClick={pushResults}>Send results to faculty</button>)}
-        {state === 'draft' && <p>Receive an exam above first. Seating is done automatically.</p>}
-      </div>
+      <section className="card space-y-4 p-5" aria-labelledby="sync-step-3">
+        <h2 id="sync-step-3" className="section-title">3. Conduct exam</h2>
+        <ol className="flex flex-wrap items-center gap-2 text-sm" aria-label="Conduct exam sub-steps">
+          {['Start kiosk', 'Start exam', 'End exam', 'Send results'].map((label, i) => (
+            <li key={label} className="flex items-center gap-2">
+              <span className={i === conductSubStep && state !== 'draft'
+                ? 'font-semibold text-indigo-700'
+                : i < conductSubStep || state === 'ended' && i < 3 ? 'text-emerald-700' : 'text-gray-400'}>
+                {i < conductSubStep ? '✓ ' : ''}{label}
+              </span>
+              {i < 3 && <span aria-hidden="true" className="text-gray-300">→</span>}
+            </li>
+          ))}
+        </ol>
+        <p className="text-sm text-gray-600">Status: <strong>{flowLabel(state)}</strong></p>
 
-      <details className="card">
-        <summary><strong>Advanced</strong> — export, other exams, technical checks</summary>
-        <div style={{ marginTop: 12 }}>
-          <label>Exam
-            <select value={examId} onChange={(e) => loadReadiness(e.target.value).catch(() => {})}>
-              {exams.map((e) => <option key={e.id} value={e.id}>{e.title} · {e.flow_state}</option>)}
+        {state === 'seating_published' && (
+          <div className="space-y-2">
+            <button className="btn-primary" disabled={busy || !ready?.ready} onClick={() => act('start-kiosk', 'Kiosk opened. Students can sit and verify.')}>
+              Start kiosk — students sit &amp; verify
+            </button>
+            {!ready?.ready && <p className="text-sm text-amber-700">Finish the fixes in Step 2 first — the kiosk can start only when the preview is ready.</p>}
+          </div>
+        )}
+        {state === 'kiosk_lobby' && (
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-primary" disabled={busy} onClick={() => act('start-exam', 'Exam started.')}>Start exam</button>
+            <button className="btn-secondary" disabled={busy} onClick={() => act('stop-kiosk', 'Kiosk stopped.')}>Stop kiosk</button>
+          </div>
+        )}
+        {state === 'live' && (
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-primary" disabled={busy} onClick={() => act('end-exam', 'Exam ended.')}>End exam</button>
+            <a className="btn-secondary" href="#/admin/live">Live Monitor — pause, warn, reassign</a>
+          </div>
+        )}
+        {state === 'ended' && (
+          <button className="btn-primary" disabled={busy} onClick={pushResults}>
+            {pairing === 'paired' ? 'Send results to faculty' : 'Download results file for faculty'}
+          </button>
+        )}
+        {state === 'draft' && (
+          <p className="text-sm text-gray-600">Receive an exam in Step 1 first. Seating is done automatically when the exam is received.</p>
+        )}
+      </section>
+
+      <details className="card p-5">
+        <summary className="cursor-pointer text-sm font-semibold text-gray-700">Advanced — other exams, export a file, all checks</summary>
+        <div className="mt-4 space-y-4">
+          <div>
+            <label className="label" htmlFor="sync-exam">Exam</label>
+            <select id="sync-exam" className="input" value={examId} onChange={(e) => loadReadiness(e.target.value).catch(() => {})}>
+              {exams.map((e) => <option key={e.id} value={e.id}>{e.title} · {flowLabel(e.flow_state)}</option>)}
             </select>
-          </label>
-          <label style={{ display: 'block', marginTop: 12 }}>Seating when exporting
-            <select value={seatingMode} onChange={(e) => setSeatingMode(e.target.value as any)}>
+          </div>
+          <div>
+            <label className="label" htmlFor="sync-seating-mode">Seating when exporting a file</label>
+            <select id="sync-seating-mode" className="input" value={seatingMode} onChange={(e) => setSeatingMode(e.target.value as 'normal' | 'toast')}>
               <option value="normal">Normal — roll-number order</option>
               <option value="toast">Toast — random</option>
             </select>
-          </label>
-          <button className="btn-secondary" disabled={busy || !examId} onClick={exportPackage} style={{ marginTop: 12 }}>Export exam file</button>
-          {ready && <ul style={{ lineHeight: 1.7 }}>
-            {ready.checks.map((c: any) => <li key={c.key}>{c.warning ? '⚠' : c.ok ? '✓' : '✗'} <strong>{c.label}</strong> — {c.detail}</li>)}
-          </ul>}
+          </div>
+          <button className="btn-secondary" disabled={busy || !examId} onClick={exportPackage}>Export exam file</button>
+          {ready && (
+            <ul className="space-y-1.5 text-sm text-gray-700">
+              {ready.checks.map((c) => (
+                <li key={c.key} className="flex gap-2">
+                  <span aria-hidden="true">{c.warning || c.status === 'warn' ? '⚠' : c.ok ? '✓' : '✗'}</span>
+                  <span><strong>{c.label}</strong>{c.detail ? <> — {plainDetail(c.detail)}</> : null}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </details>
     </div>

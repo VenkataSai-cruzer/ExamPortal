@@ -4,6 +4,7 @@ const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { sanitizeText } = require('../utils/sanitize');
+const { requireSubjectAccess } = require('../utils/facultyScope');
 const { generateClozeQuestions } = require('../utils/clozeGenerator');
 
 const router = express.Router();
@@ -40,6 +41,7 @@ router.post('/cloze', (req, res) => {
   const { text, subject_id, class_id, count = 5, difficulty = 'medium' } = req.body;
   if (!text || !text.trim()) return res.status(400).json({ error: 'Text passage is required.' });
   if (!subject_id) return res.status(400).json({ error: 'subject_id is required.' });
+  if (!requireSubjectAccess(req, res, subject_id)) return;
 
   const requested = parseCount(count); if (requested === null) return countError(res);
   try {
@@ -64,6 +66,7 @@ router.post('/openai', async (req, res) => {
   const { text, subject_id, class_id, count = 5, difficulty = 'medium' } = req.body;
   if (!text || !text.trim()) return res.status(400).json({ error: 'Text or topic is required.' });
   if (!subject_id) return res.status(400).json({ error: 'subject_id is required.' });
+  if (!requireSubjectAccess(req, res, subject_id)) return;
 
   const requested = parseCount(count); if (requested === null) return countError(res);
   try {
@@ -173,6 +176,7 @@ router.post('/save', (req, res) => {
     return res.status(400).json({ error: 'questions array is required.' });
   }
   if (!subject_id) return res.status(400).json({ error: 'subject_id is required.' });
+  if (!requireSubjectAccess(req, res, subject_id)) return;
 
   const insertStmt = db.prepare(
     `INSERT INTO questions (subject_id, class_id, question_text, option_a, option_b, option_c, option_d, correct_option, difficulty)

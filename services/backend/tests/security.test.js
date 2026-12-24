@@ -103,7 +103,7 @@ test('personal browser login without assignment token can view but cannot enter 
 test('wrong student assignment token rejected', async () => {
   // register+approve a device and start kiosk to get a token for student 1
   const deviceId = 'dev-wrongstudent-' + Date.now();
-  const reg = await axios.post(`${BASE}/api/kiosk/register`, { device_id: deviceId, hostname: 'lab' });
+  const reg = await axios.post(`${BASE}/api/kiosk/register`, { device_id: deviceId, hostname: 'lab-'+deviceId });
   const deviceToken = reg.data.device_token;
   await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${deviceToken}` } });
   const devs = (await axios.get(`${BASE}/api/admin/kiosks/devices`, { headers: adminHeaders })).data.devices;
@@ -127,7 +127,7 @@ test('wrong student assignment token rejected', async () => {
 
 test('authorized lab device completes an entire exam', async () => {
   const deviceId = 'dev-auth-' + Date.now();
-  const reg = await axios.post(`${BASE}/api/kiosk/register`, { device_id: deviceId, hostname: 'lab' });
+  const reg = await axios.post(`${BASE}/api/kiosk/register`, { device_id: deviceId, hostname: 'lab-'+deviceId });
   const deviceToken = reg.data.device_token;
   await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${deviceToken}` } });
   const devs = (await axios.get(`${BASE}/api/admin/kiosks/devices`, { headers: adminHeaders })).data.devices;

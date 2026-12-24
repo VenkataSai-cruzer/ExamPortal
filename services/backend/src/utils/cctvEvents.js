@@ -202,7 +202,9 @@ function ingestCctvEvent({
     const type = ALERT_TYPES[alert] || ALERT_TYPES.object;
     const counts = alert === 'person_count_mismatch'
       ? ` (saw ${cleanPersonCount}, expected ${expected})` : '';
-    const feedDetail = `${cleanCamera || 'camera'}: ${message}${counts}` +
+    // Mock alerts are mirrored too (to prove the pipeline) but must
+    // never read as a real detection in the live feed.
+    const feedDetail = `${source === 'mock' ? 'TEST (mock) — ' : ''}${cleanCamera || 'camera'}: ${message}${counts}` +
       (Number.isFinite(cleanScore) ? ` (${Math.round(cleanScore * 100)}% confidence)` : '');
     const inserted = db.prepare(
       'INSERT INTO exam_events (exam_id, type, detail) VALUES (?, ?, ?)'

@@ -916,8 +916,7 @@ def main(argv=None):
                 remote = poster.fetch_config()
                 if remote:
                     for worker in workers:
-                        if remote.get("expected_people") is not None:
-                            worker.expected_people = remote["expected_people"]
+                        worker.expected_people = remote.get("expected_people")
                         if remote.get("fps"):
                             worker.fps = max(1, min(15, int(remote["fps"])))
             if not any(w.is_alive() for w in workers):

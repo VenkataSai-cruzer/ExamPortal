@@ -5,7 +5,7 @@ Thanks for helping make ExamPortal better for colleges everywhere.
 ## Setup
 
 - Node.js 22+ (see `.nvmrc`)
-- `cp backend/.env.example backend/.env` and set `JWT_SECRET` +
+- `cp services/backend/.env.example services/backend/.env` and set `JWT_SECRET` +
   `CBT_ADMIN_PASSWORD`
 - `npm run install:all`
 
@@ -30,6 +30,6 @@ CI runs the same checks on every push and pull request.
 - **Offline by default.** New features must work on a LAN with no internet.
   Anything that calls an external service must be opt-in and clearly labelled.
 - **No secrets in git.** `.env`, databases, keys and backups are gitignored;
-  keep it that way. Use `backend/.env.example` for new configuration.
+  keep it that way. Use `services/backend/.env.example` for new configuration.
 - Keep pull requests focused, describe the change and how you tested it,
   and add tests for behaviour changes.

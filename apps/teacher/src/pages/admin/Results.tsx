@@ -23,10 +23,30 @@ interface ItemRow {
   opt_a: number; opt_b: number; opt_c: number; opt_d: number;
 }
 
+type ExamRow = Exam & { created_at?: string; updated_at?: string };
+
+// Most recent first. The API list is ordered by scheduled date, which
+// can put a future draft ahead of the exam that just finished.
+function byRecency(a: ExamRow, b: ExamRow) {
+  const stamp = (e: ExamRow) =>
+    Date.parse((e.updated_at || e.created_at || '').replace(' ', 'T')) || 0;
+  return stamp(b) - stamp(a) || b.id - a.id;
+}
+function defaultExamId(list: ExamRow[]) {
+  const sorted = [...list].sort(byRecency);
+  // Results belong to a finished exam: prefer the most recently ended
+  // one, and only fall back to the newest exam overall if none ended.
+  return String((sorted.find((e) => e.flow_state === 'ended') || sorted[0])?.id ?? '');
+}
+const stageLabel = (e: ExamRow) => ({
+  draft: 'Draft', seating_published: 'Seating published', kiosk_lobby: 'Kiosk lobby',
+  live: 'Live', ended: 'Ended',
+} as Record<string, string>)[e.flow_state || 'draft'] || 'Draft';
+
 export default function Results() {
   const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [exams, setExams] = useState<Exam[]>([]);
+  const [exams, setExams] = useState<ExamRow[]>([]);
   const [resultSearch, setResultSearch] = useState('');
   const [examId, setExamId] = useState(searchParams.get('examId') || '');
   const [results, setResults] = useState<ResultRow[]>([]);
@@ -54,8 +74,11 @@ export default function Results() {
 
   useEffect(() => {
     api.get('/exams').then((res) => {
-      setExams(res.data.exams);
-      if (!examId && res.data.exams.length > 0) setExamId(String(res.data.exams[0].id));
+      const list: ExamRow[] = [...(res.data.exams || [])].sort(byRecency);
+      setExams(list);
+      // Keep a valid deep-link (?examId=); otherwise open the most
+      // recent ended exam instead of whatever the API listed first.
+      if (!list.some((e) => String(e.id) === examId)) setExamId(defaultExamId(list));
     }).catch((err) => setLoadError(apiErrorMessage(err)))
       .finally(() => setExamsLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,7 +213,7 @@ export default function Results() {
         <div className="flex flex-wrap items-center gap-2">
           <select className="input w-56" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>
             {exams.length === 0 && <option value="">{examsLoading ? 'Loading exams…' : 'No exams yet'}</option>}
-            {exams.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
+            {exams.map((e) => <option key={e.id} value={e.id}>{e.title} — {stageLabel(e)}</option>)}
           </select>
           <button className="btn-secondary btn-sm" onClick={() => exportFile('excel')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export Excel</button>
           <button className="btn-secondary btn-sm" onClick={() => exportFile('pdf')} disabled={!examId || loading || results.length === 0} title={results.length === 0 ? 'No results to export yet' : undefined}>Export PDF</button>
@@ -201,7 +224,7 @@ export default function Results() {
       {stats && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
-            { label: 'Attempts', value: stats.totalAttempts },
+            { label: 'Submitted attempts', value: stats.totalAttempts },
             { label: 'Average', value: `${stats.average}%` },
             { label: 'Highest', value: `${stats.highest}%` },
             { label: 'Pass / Fail', value: `${stats.passCount} / ${stats.failCount}` },

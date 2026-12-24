@@ -59,7 +59,9 @@ export default function AdminLayout() {
   const mainRef = useRef<HTMLElement>(null);
   const [primaryIP, setPrimaryIP] = useState<string>('');
   const [port, setPort] = useState<number>(3000);
-  const [connectedCount, setConnectedCount] = useState(0);
+  // null until the first status reply — showing 0 before that reads as
+  // "nobody online" even while students are connected.
+  const [connectedCount, setConnectedCount] = useState<number | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -283,10 +285,13 @@ export default function AdminLayout() {
               <span className="font-mono text-gray-600">{primaryIP}:{port}</span>
             </div>
 
-            {/* Connected */}
-            <div className="flex items-center gap-1.5 text-xs font-medium text-gray-600">
+            {/* Connected: unique students, not sockets or lab PCs */}
+            <div
+              className="flex items-center gap-1.5 text-xs font-medium text-gray-600"
+              title="Students currently connected (each student counted once)"
+            >
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-              {connectedCount}<span className="hidden sm:inline">online</span>
+              {connectedCount ?? '—'}<span className="hidden sm:inline">students online</span>
             </div>
 
             {/* Avatar */}

@@ -43,7 +43,7 @@ export default function ExamTaking() {
   const [pauseReason, setPauseReason] = useState<string | null>(null);
   const [markingPending, setMarkingPending] = useState(false);
   const pausedRef = useRef(false);
-  const textSaveTimer = useRef<number | null>(null);
+  const textSaveTimers = useRef<Record<number, number>>({});
   const wasOfflineRef = useRef(false);
   const announcedThresholdsRef = useRef<Set<number>>(new Set());
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -75,7 +75,7 @@ export default function ExamTaking() {
       if (!session || pausedRef.current) return;
       setSaveStatus('saving');
       try {
-        await api.post(`/exam-session/attempt/${session.attemptId}/answer`, {
+        const saveRes = await api.post(`/exam-session/attempt/${session.attemptId}/answer`, {
           questionId,
           selectedOption: selected,
           ...(text !== undefined ? { textAnswer: text } : {}),
@@ -83,6 +83,7 @@ export default function ExamTaking() {
           isSkipped: selected === null && !(text && text.trim()),
           clientUpdatedAt,
         });
+        if (saveRes.data && saveRes.data.saved === false) throw new Error('stale');
         setIsOnline(true);
         const pending = readPending();
         if (pending[questionId] && pending[questionId].clientUpdatedAt === clientUpdatedAt) {
@@ -460,9 +461,11 @@ export default function ExamTaking() {
   const changeText = (questionId: number, text: string) => {
     if (pausedRef.current) return;
     setAnswers((prev) => ({ ...prev, [questionId]: { ...prev[questionId], selected: null, text } }));
-    if (textSaveTimer.current) window.clearTimeout(textSaveTimer.current);
     const flagged = answers[questionId]?.flagged || false;
-    textSaveTimer.current = window.setTimeout(() => queueSave(questionId, null, flagged, text), 800);
+    // Write pending immediately so crash/switch cannot lose text.
+    const pending = readPending(); pending[questionId] = { selected:null, flagged, text, clientUpdatedAt: Date.now() }; writePending(pending);
+    if (textSaveTimers.current[questionId]) window.clearTimeout(textSaveTimers.current[questionId]);
+    textSaveTimers.current[questionId] = window.setTimeout(() => queueSave(questionId, null, flagged, text), 800);
   };
 
   const toggleFlag = (questionId: number) => {
@@ -513,9 +516,15 @@ export default function ExamTaking() {
 
   const handleSubmit = async (auto = false) => {
     if (!session || submittedRef.current || pausedRef.current) return;
-    submittedRef.current = true;
     setSubmitting(true);
     try {
+      // Flush every pending answer before submit; never discard unsaved work.
+      Object.values(textSaveTimers.current).forEach((t)=>window.clearTimeout(t));
+      for (const [qid,p] of Object.entries(readPending())) {
+        await attemptSave(Number(qid), (p as any).selected, (p as any).flagged, (p as any).clientUpdatedAt || Date.now(), (p as any).text);
+      }
+      if (Object.keys(readPending()).length && !auto) { showToast('Some answers could not be saved yet. Check connection and submit again.','error'); setSubmitting(false); return; }
+      submittedRef.current = true;
       const res = await api.post(`/exam-session/attempt/${session.attemptId}/submit`, { auto });
       try { localStorage.removeItem(`cbt_pending_answers_${session.attemptId}`); } catch {}
       if (res.data.resultAvailable === false) {

@@ -9,21 +9,34 @@ router.use(requireAdmin);
 
 // Dashboard summary stats
 router.get('/summary', (req, res) => {
-  const totalStudents = db.prepare('SELECT COUNT(*) as c FROM students').get().c;
+  // Match seating / class counts, which only ever include active
+  // students. Inactive records are reported separately so the
+  // Dashboard, Students page and seating totals reconcile.
+  const totalStudents = db.prepare('SELECT COUNT(*) as c FROM students WHERE active = 1').get().c;
+  const inactiveStudents = db.prepare('SELECT COUNT(*) as c FROM students WHERE active != 1').get().c;
   const f = subjectFilter(req.admin, 'subject_id');
   const fe = subjectFilter(req.admin, 'e.subject_id');
   const totalQuestions = db.prepare(`SELECT COUNT(*) as c FROM questions WHERE 1=1${f.clause}`).get(...f.params).c;
   const totalExams = db.prepare(`SELECT COUNT(*) as c FROM exams WHERE 1=1${f.clause}`).get(...f.params).c;
-  const publishedExams = db.prepare(`SELECT COUNT(*) as c FROM exams WHERE is_published = 1${f.clause}`).get(...f.params).c;
+  // "Beyond draft" in flow terms: seating published, kiosk lobby, live
+  // or ended. is_published alone also stays 1 after End Exam, so the
+  // old "Published exams" label never matched the Exams page stages.
+  const publishedExams = db.prepare(
+    `SELECT COUNT(*) as c FROM exams WHERE (is_published = 1 OR flow_state != 'draft')${f.clause}`
+  ).get(...f.params).c;
+  const draftExams = totalExams - publishedExams;
   const totalAttempts = db.prepare(`SELECT COUNT(*) as c FROM exam_attempts a JOIN exams e ON e.id=a.exam_id WHERE a.status IN ('submitted','auto_submitted')${fe.clause}`).get(...fe.params).c;
   const inProgress = db.prepare(`SELECT COUNT(*) as c FROM exam_attempts a JOIN exams e ON e.id=a.exam_id WHERE a.status = 'in_progress'${fe.clause}`).get(...fe.params).c;
   const avgScore = db.prepare(`SELECT AVG(a.percentage) as avg FROM exam_attempts a JOIN exams e ON e.id=a.exam_id WHERE a.status IN ('submitted','auto_submitted')${fe.clause}`).get(...fe.params).avg;
 
   res.json({
     totalStudents,
+    inactiveStudents,
+    registeredStudents: totalStudents + inactiveStudents,
     totalQuestions,
     totalExams,
     publishedExams,
+    draftExams,
     totalAttempts,
     inProgress,
     averageScore: avgScore ? Math.round(avgScore * 100) / 100 : 0,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
+import { SkeletonRows } from '../../components/ui';
 
 // Simplified CCTV: two lab cameras (or one phone at home), zone presets,
 // teacher-review alerts. Detection itself runs in Frigate (deployment/cctv);
@@ -92,6 +93,7 @@ export default function CCTV() {
   const [loadError, setLoadError] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [expectedInput, setExpectedInput] = useState('');
+  const [showUrl, setShowUrl] = useState<Record<number, boolean>>({});
   const [expectedError, setExpectedError] = useState('');
 
   const load = useCallback(async () => {
@@ -127,6 +129,7 @@ export default function CCTV() {
   }, []);
 
   useEffect(() => {
+    document.title = 'CCTV · Proctify';
     load();
     const t = setInterval(load, 5000);
     return () => clearInterval(t);
@@ -251,6 +254,35 @@ export default function CCTV() {
   };
 
 
+  const envReady = !!native?.environment?.ready;
+  const hasSavedCamera = !!(slots[1] || slots[2]);
+  const startBlocker = !native?.environment
+    ? 'Could not check Python/detector on this PC. Refresh the page; if it persists, run the one-time setup below, then press Start.'
+    : !envReady
+    ? (native?.environment?.error || 'Python/detector is not set up on this PC yet — run the one-time setup below, then press Start.')
+    : !hasSavedCamera
+      ? 'Save Camera 1 (or Camera 2) below first, then press Start detection.'
+      : '';
+
+  if (!loaded) {
+    return (
+      <div className="page-section">
+        <div className="page-header">
+          <h1 className="page-title">CCTV</h1>
+          <p className="page-subtitle">Loading camera and detection setup…</p>
+        </div>
+        {loadError ? (
+          <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
+            <span>Could not load CCTV setup: {loadError}</span>
+            <button className="btn-secondary btn-sm" onClick={load}>Try again</button>
+          </div>
+        ) : (
+          <SkeletonRows rows={4} />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="page-section">
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
@@ -261,7 +293,7 @@ export default function CCTV() {
             Alerts are evidence for teacher review only — never automatic punishment.
           </p>
         </div>
-        <span className={frigateConfigured ? 'badge-success' : 'badge-neutral'}>
+        <span className={`${frigateConfigured ? 'badge-success' : 'badge-neutral'} max-w-full break-words text-left`}>
           {!loaded ? 'Checking detection…' : frigateConfigured ? (native?.running ? 'Detection ON — native, frames flowing' : 'Detection ON — Frigate connected') : native?.running ? 'Detector running — no frames yet' : 'Detection OFF'}
         </span>
       </div>
@@ -275,7 +307,7 @@ export default function CCTV() {
 
       <div className="card p-3">
         <div className="font-semibold text-gray-900 mb-2">Setup checklist</div>
-        {checklist.length === 0 && <p className="text-sm text-gray-400">{loadError ? 'Checklist unavailable until the server responds.' : 'Loading checklist…'}</p>}
+        {checklist.length === 0 && <p className="text-sm text-gray-400">Checklist unavailable.</p>}
         <ul className="grid sm:grid-cols-2 gap-1 text-sm">
           {checklist.map((item) => (
             <li key={item.key} className={item.done ? 'text-emerald-700' : 'text-gray-500'}>
@@ -347,17 +379,23 @@ export default function CCTV() {
                 {busy === 'native-stop' ? 'Stopping…' : 'Stop detection'}
               </button>
             ) : (
-              <button className="btn-primary" disabled={busy === 'native-start'}
+              <button className="btn-primary" disabled={busy === 'native-start' || !!startBlocker}
+                title={startBlocker || undefined}
                 onClick={() => nativeAction('start')}>
                 {busy === 'native-start' ? 'Starting…' : 'Start detection (no Docker)'}
               </button>
             )}
           </div>
         </div>
+        {!native?.running && startBlocker && (
+          <p className="mt-2 font-medium" role="status">
+            Start detection is disabled: {startBlocker}
+          </p>
+        )}
         {native?.health && native.health.cameras.length > 0 && (
           <ul className="mt-2 grid sm:grid-cols-2 gap-1 text-xs">
             {native.health.cameras.map((cam) => (
-              <li key={cam.slot} className="bg-white/60 rounded-lg px-2 py-1">
+              <li key={cam.slot} className="bg-white/60 rounded-lg px-2 py-1 break-words">
                 <b>{cam.name || `Camera ${cam.slot}`}</b>: {cam.state}
                 {cam.framesFlowing
                   ? ` · ${cam.fps_actual} fps · ${cam.person_count} person(s) now`
@@ -389,7 +427,7 @@ export default function CCTV() {
             <summary className="cursor-pointer text-xs font-medium">
               Detector log (last {Math.min(native.logs.length, 30)} lines)
             </summary>
-            <pre className="mt-1 bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto text-xs whitespace-pre-wrap">
+            <pre className="mt-1 bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto text-xs whitespace-pre-wrap break-all">
               {native.logs.join('\n')}
             </pre>
           </details>
@@ -434,7 +472,7 @@ export default function CCTV() {
       <div className="grid lg:grid-cols-2 gap-4">
         {[1, 2].map((slot) => (
           <div key={slot} className="card p-3 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold text-gray-900">Camera {slot}</h2>
               <span className={slots[slot] && forms[slot].stream_url.trim() === (slots[slot]?.stream_url || '') && forms[slot].name.trim() === (slots[slot]?.name || '') && forms[slot].zone_preset === slots[slot]?.zone_preset ? 'badge-success' : 'badge-warning'}>
                 {!slots[slot] ? 'Not set up' : forms[slot].stream_url.trim() === (slots[slot]?.stream_url || '') && forms[slot].name.trim() === (slots[slot]?.name || '') && forms[slot].zone_preset === slots[slot]?.zone_preset ? 'Saved' : 'Unsaved changes'}
@@ -453,11 +491,23 @@ export default function CCTV() {
             </div>
             <div>
               <label className="label">Stream URL (RTSP lab camera or phone IP-webcam)</label>
-              <input className="input" value={forms[slot].stream_url}
-                placeholder={slot === 1 ? 'rtsp://admin:password@192.168.1.64:554/Streaming/Channels/102' : 'http://192.168.1.50:8080/video'}
-                onChange={(e) => { setForms({ ...forms, [slot]: { ...forms[slot], stream_url: e.target.value } }); setTestedPreview((m) => ({ ...m, [slot]: '' })); }} />
+              <div className="flex gap-2">
+                <input className="input min-w-0 flex-1" value={forms[slot].stream_url}
+                  type={showUrl[slot] ? 'text' : 'password'}
+                  autoComplete="off" spellCheck={false}
+                  aria-label={`Camera ${slot} stream URL (hidden by default)`}
+                  placeholder={slot === 1 ? 'rtsp://camera-ip:554/Streaming/Channels/102' : 'http://192.168.1.50:8080/video'}
+                  onChange={(e) => { setForms({ ...forms, [slot]: { ...forms[slot], stream_url: e.target.value } }); setTestedPreview((m) => ({ ...m, [slot]: '' })); }} />
+                <button type="button" className="btn-secondary shrink-0"
+                  aria-pressed={!!showUrl[slot]}
+                  onClick={() => setShowUrl((m) => ({ ...m, [slot]: !m[slot] }))}>
+                  {showUrl[slot] ? 'Hide URL' : 'Show URL'}
+                </button>
+              </div>
               <p className="text-xs text-gray-400 mt-1">
-                Password in the URL is stored encrypted and never shown back. Same LAN/Wi-Fi only.
+                Hidden by default so the camera address/username is not on screen.
+                A password in the URL is stored encrypted and never shown back —
+                re-saving without retyping it keeps the saved password. Same LAN/Wi-Fi only.
               </p>
             </div>
             <div>
@@ -532,7 +582,7 @@ export default function CCTV() {
         </div>
         <div>
           <div className="text-sm font-medium text-gray-800 mb-2">
-            Test the alert pipeline (no camera or Frigate needed)
+            Test the alert pipeline (no camera or Frigate needed) — these send TEST alerts
           </div>
           <div className="flex flex-wrap gap-2">
             {MOCK_TYPES.map((m) => (
@@ -543,7 +593,7 @@ export default function CCTV() {
             ))}
           </div>
           <p className="text-xs text-gray-400 mt-2">
-            Mock alerts appear below and in Live Monitor, with pop-up/sound if enabled.
+            Mock alerts are labelled TEST below and in Live Monitor, with pop-up/sound if enabled. They are not real detections.
           </p>
         </div>
       </div>
@@ -558,13 +608,14 @@ export default function CCTV() {
               <li key={ev.id} className="py-3 flex gap-3 items-start">
                 <SnapshotThumb eventId={ev.id} />
                 <div className="min-w-0 flex-1">
-                  <div className={`text-sm font-medium ${ev.acknowledged_at ? 'text-gray-400' : 'text-amber-800'}`}>
+                  <div className={`text-sm font-medium break-words ${ev.acknowledged_at ? 'text-gray-400' : ev.source === 'mock' ? 'text-blue-800' : 'text-amber-800'}`}>
+                    {ev.source === 'mock' && <span className="badge-primary mr-2">TEST</span>}
                     {ALERT_LABELS[ev.alert_type || ''] || ev.label}
-                    {ev.source === 'mock' ? ' (TEST)' : ''} · {ev.camera || 'camera'}
+                    {ev.source === 'mock' ? ' — mock test, not a real detection' : ''} · {ev.camera || 'camera'}
                     {ev.zone ? ` · zone: ${ev.zone}` : ''}
                     {ev.score != null ? ` · ${Math.round(ev.score * 100)}%` : ''}
                   </div>
-                  <div className="text-xs text-gray-500 mt-0.5">
+                  <div className="text-xs text-gray-500 mt-0.5 break-words">
                     {ev.detail || ''}
                     {ev.alert_type === 'person_count_mismatch'
                       ? ` Saw ${ev.person_count}, expected ${ev.expected_people}.` : ''}
@@ -649,7 +700,7 @@ function CameraPreview({ title, saved, testedUrl, detectionOn }:
         Fullscreen
       </button>
       {preview?.note && src && !failed && (
-        <div className="absolute bottom-2 left-2 max-w-[70%] text-xs text-white bg-black/60 rounded px-2 py-1">
+        <div className="absolute bottom-2 left-2 max-w-[70%] text-xs text-white bg-black/60 rounded px-2 py-1 break-words">
           {preview.note}
         </div>
       )}
@@ -668,6 +719,6 @@ function SnapshotThumb({ eventId }: { eventId: number }) {
     return () => { if (url) URL.revokeObjectURL(url); };
   }, [eventId]);
   return src
-    ? <img src={src} alt="Alert snapshot" width={128} height={72} className="rounded-lg bg-gray-900 object-cover shrink-0" />
-    : <div className="rounded-lg bg-gray-900 shrink-0" style={{ width: 128, height: 72 }} />;
+    ? <img src={src} alt="Alert snapshot" width={128} height={72} className="rounded-lg bg-gray-900 object-cover shrink-0 max-w-[32vw] h-auto" />
+    : <div className="rounded-lg bg-gray-900 shrink-0 max-w-[32vw]" style={{ width: 128, height: 72 }} />;
 }

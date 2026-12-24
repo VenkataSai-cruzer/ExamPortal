@@ -191,6 +191,7 @@ function ProfileTab() {
   const [logoUploading, setLogoUploading] = useState(false);
   const [pwError, setPwError] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
+  useEffect(() => { api.get('/auth/admin/me').then((res) => { if (res.data.admin?.school_logo) updateAdmin({ school_logo: res.data.admin.school_logo }); }).catch(() => {}); }, []);
 
   const saveProfile = async (e: FormEvent) => {
     e.preventDefault();

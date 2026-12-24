@@ -21,7 +21,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     const res = await api.post('/auth/admin/login', { username, password, totpCode });
     if (res.data.requiresTotp) return { requiresTotp: true };
     localStorage.setItem('cbt_admin_token', res.data.token);
-    localStorage.setItem('cbt_admin', JSON.stringify(res.data.admin));
+    localStorage.setItem('cbt_admin', JSON.stringify({ ...res.data.admin, school_logo: null }));
     setAdmin(res.data.admin);
     return {};
   };
@@ -35,7 +35,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const updateAdmin = (patch: Partial<Admin>) => {
     setAdmin((prev) => {
       const next = prev ? { ...prev, ...patch } : prev;
-      if (next) localStorage.setItem('cbt_admin', JSON.stringify(next));
+      if (next) localStorage.setItem('cbt_admin', JSON.stringify({ ...next, school_logo: null }));
       return next;
     });
   };

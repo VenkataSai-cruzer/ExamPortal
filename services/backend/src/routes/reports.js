@@ -3,12 +3,13 @@ const ExcelJS = require('exceljs');
 const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
 const { requireExamAccess, subjectFilter } = require('../utils/facultyScope');
+const clientTracker = require('../utils/clientTracker');
+const { getLocalIPs, getPrimaryLocalIP } = require('../utils/network');
 
 const router = express.Router();
 router.use(requireAdmin);
 
-// Dashboard summary stats
-router.get('/summary', (req, res) => {
+function summaryData(req) {
   // Match seating / class counts, which only ever include active
   // students. Inactive records are reported separately so the
   // Dashboard, Students page and seating totals reconcile.
@@ -29,7 +30,7 @@ router.get('/summary', (req, res) => {
   const inProgress = db.prepare(`SELECT COUNT(*) as c FROM exam_attempts a JOIN exams e ON e.id=a.exam_id WHERE a.status = 'in_progress'${fe.clause}`).get(...fe.params).c;
   const avgScore = db.prepare(`SELECT AVG(a.percentage) as avg FROM exam_attempts a JOIN exams e ON e.id=a.exam_id WHERE a.status IN ('submitted','auto_submitted')${fe.clause}`).get(...fe.params).avg;
 
-  res.json({
+  return {
     totalStudents,
     inactiveStudents,
     registeredStudents: totalStudents + inactiveStudents,
@@ -40,6 +41,27 @@ router.get('/summary', (req, res) => {
     totalAttempts,
     inProgress,
     averageScore: avgScore ? Math.round(avgScore * 100) / 100 : 0,
+  };
+}
+router.get('/summary', (req, res) => res.json(summaryData(req)));
+// One fast dashboard request: summary + next exam + server status.
+// Replaces three parallel calls (incl. the full exams list) on login.
+router.get('/dashboard', (req, res) => {
+  const f = subjectFilter(req.admin, 'e.subject_id');
+  const nextExam = db.prepare(
+    `SELECT e.id, e.title, e.flow_state, e.num_questions, e.duration_minutes,
+       (SELECT COUNT(*) FROM exam_questions eq WHERE eq.exam_id = e.id) AS pool_size
+     FROM exams e WHERE 1=1${f.clause}
+     ORDER BY CASE e.flow_state WHEN 'live' THEN 0 WHEN 'kiosk_lobby' THEN 1
+       WHEN 'seating_published' THEN 2 WHEN 'draft' THEN 3 ELSE 4 END,
+       e.scheduled_date DESC, e.scheduled_time DESC, e.id DESC LIMIT 1`
+  ).get(...f.params) || null;
+  const clients = clientTracker.getUniqueClients();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    summary: summaryData(req),
+    nextExam,
+    status: { primaryIP: getPrimaryLocalIP(), localIPs: getLocalIPs(), port: process.env.PORT || 3000, connectedClients: clients.length, clients },
   });
 });
 

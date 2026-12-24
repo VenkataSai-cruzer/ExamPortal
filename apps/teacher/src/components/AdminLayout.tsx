@@ -71,6 +71,7 @@ export default function AdminLayout() {
   useEffect(() => {
     let mounted = true;
     const fetchStatus = () => {
+      if (document.hidden) return;
       api.get('/admin/server-status', { timeout: 5000 }).then((res) => {
         if (!mounted) return;
         setPrimaryIP(res.data.primaryIP);
@@ -94,7 +95,7 @@ export default function AdminLayout() {
       });
     };
     fetchStatus();
-    const interval = setInterval(fetchStatus, 8000);
+    const interval = setInterval(fetchStatus, 15000);
     return () => { mounted = false; clearInterval(interval); };
   }, []);
 

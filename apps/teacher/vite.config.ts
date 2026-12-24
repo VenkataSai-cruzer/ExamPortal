@@ -26,6 +26,12 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       outDir: studentOnly ? 'dist-student' : 'dist',
+      chunkSizeWarningLimit: 350,
+      rollupOptions: {
+        output: {
+          manualChunks: { vendor: ['react', 'react-dom', 'react-router-dom', 'axios'] },
+        },
+      },
     },
   };
 });

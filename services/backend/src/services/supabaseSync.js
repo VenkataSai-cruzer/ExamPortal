@@ -47,12 +47,14 @@ function savedConfig() {
 function config() {
   const saved = savedConfig();
   return {
-    url: (process.env.CBT_SUPABASE_URL || saved.supabaseUrl || '').trim().replace(/\/+$/, ''),
+    // A code pairing saved on this PC wins over legacy .env values, so
+    // re-pairing truly replaces the old pairing without editing .env.
+    url: (saved.supabaseUrl || process.env.CBT_SUPABASE_URL || '').trim().replace(/\/+$/, ''),
     serviceKey: (process.env.CBT_SUPABASE_SERVICE_KEY || '').trim(),
-    pairingToken: (process.env.CBT_LAB_PAIRING_TOKEN || saved.pairingToken || '').trim(),
-    anonKey: (process.env.CBT_SUPABASE_ANON_KEY || saved.anonKey || '').trim(),
-    facultyId: (process.env.CBT_SUPABASE_FACULTY_ID || saved.facultyId || '').trim(),
-    labName: (process.env.CBT_LAB_NAME || saved.labName || '').trim() || null,
+    pairingToken: (saved.pairingToken || process.env.CBT_LAB_PAIRING_TOKEN || '').trim(),
+    anonKey: (saved.anonKey || process.env.CBT_SUPABASE_ANON_KEY || '').trim(),
+    facultyId: (saved.facultyId || process.env.CBT_SUPABASE_FACULTY_ID || '').trim(),
+    labName: (saved.labName || process.env.CBT_LAB_NAME || '').trim() || null,
     packageKey: (saved.packageKey || '').trim(),
     pairedByCode: !!saved.pairingToken,
   };

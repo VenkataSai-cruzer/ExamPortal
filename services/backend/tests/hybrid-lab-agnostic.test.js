@@ -135,10 +135,31 @@ test('same Toast package remaps in a different lab and tallies missing/extra stu
   assert.deepEqual(assignments(labC, c.exam_id).map((x) => x.system_number).sort(),
     ['C-07', 'C-08', 'C-09']);
   assert.equal(assignments(labC, c.exam_id).some((x) => x.admission_number === '999'), false);
-  // Extra student is visible in readiness and blocks READY until reviewed.
-  assert.equal(c.readiness.ready, false);
+  // Extra lab student is a warning only: every package student is matched
+  // and seated, so readiness is READY and Start Kiosk is not blocked.
+  assert.equal(c.readiness.ready, true);
   assert.equal(c.readiness.counts.extra_students, 1);
-  assert.equal(c.readiness.checks.find((x) => x.key === 'class_tally').ok, false);
+  assert.equal(c.readiness.counts.missing_students, 0);
+  const tallyCheck = c.readiness.checks.find((x) => x.key === 'class_tally');
+  assert.equal(tallyCheck.ok, true);
+  assert.equal(tallyCheck.status, 'warn');
+  assert.equal(tallyCheck.warning, true);
+  assert.match(tallyCheck.detail, /warning only/);
+  assert.deepEqual(c.readiness.blockers, []);
+  assert.deepEqual(c.readiness.warnings.map((w) => w.key), ['class_tally']);
+  assert.deepEqual(c.readiness.pre_exam_preview.warnings.map((w) => w.key), ['class_tally']);
+  assert.match(c.readiness.pre_exam_preview.summary, /READY with warning/);
+
+  // A package student missing from the lab class remains a blocker.
+  labC.prepare("UPDATE students SET active=0 WHERE admission_number='003'").run();
+  const missing = svc.readiness(labC, c.exam_id);
+  assert.equal(missing.ready, false);
+  assert.equal(missing.counts.missing_students, 1);
+  const missingCheck = missing.checks.find((x) => x.key === 'class_tally');
+  assert.equal(missingCheck.ok, false);
+  assert.equal(missingCheck.status, 'fail');
+  assert.match(missingCheck.detail, /missing: 003/);
+  assert.ok(missing.blockers.some((b) => b.key === 'class_tally'));
 });
 
 test('too few systems in the importing lab is reported, not faked ready', () => {

@@ -3,7 +3,7 @@ import api, { apiErrorMessage } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 
 type Exam = { id: number; title: string; flow_state: string };
-type Check = { key: string; label: string; ok: boolean; detail: string };
+type Check = { key: string; label: string; ok: boolean; detail: string; status?: 'pass' | 'warn' | 'fail'; warning?: boolean };
 type Ready = {
   ready: boolean; checks: Check[]; counts: any; exam: any; pre_exam_preview?: any; canonical?: any;
   seating_mode_label?: string; tally?: any;
@@ -299,7 +299,7 @@ export default function Sync() {
             {tally.added_from_package} added from package ·{' '}
             {tally.extra_in_lab?.length || 0} extra in lab
             {tally.extra_in_lab?.length
-              ? ` (${tally.extra_in_lab.map((s: any) => s.admission_number).join(', ')}) — review before Start Kiosk`
+              ? ` (${tally.extra_in_lab.map((s: any) => s.admission_number).join(', ')}) — warning only, not seated for this exam`
               : ''}
           </p>
           {seating.assignments?.length > 0 && (
@@ -337,6 +337,7 @@ export default function Sync() {
             <div className="card"><strong>Cameras / Readiness</strong><p>{ready.counts?.cameras} camera(s) · {ready.ready ? 'READY' : 'NOT READY'}</p></div>
           </div>
           {ready.pre_exam_preview.blockers?.length > 0 && <p role="alert">Blockers: {ready.pre_exam_preview.blockers.map((b:any)=>b.label||b).join(' · ')}</p>}
+          {ready.pre_exam_preview.warnings?.length > 0 && <p>Warnings (do not block Start Kiosk): {ready.pre_exam_preview.warnings.map((w:any)=>w.label||w).join(' · ')}</p>}
           <button className="btn-primary" disabled={busy || !ready.ready || ready.exam?.flow_state !== 'seating_published'} onClick={confirmStartKiosk}>
             Confirm preview &amp; Start Kiosk
           </button>
@@ -349,7 +350,7 @@ export default function Sync() {
           <h2>Lab readiness: {ready.ready ? 'READY' : 'NOT READY'}</h2>
           <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
             {ready.checks.map((c) => (
-              <li key={c.key}><strong>{c.ok ? '✓' : '✗'} {c.label}</strong> — {c.detail}</li>
+              <li key={c.key}><strong>{c.status === 'warn' || c.warning ? '⚠' : c.ok ? '✓' : '✗'} {c.label}</strong> — {c.detail}</li>
             ))}
           </ul>
         </div>

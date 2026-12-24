@@ -588,7 +588,7 @@ function importExamPackage(db, pkg) {
     };
     const status = !seatingComplete
       ? 'imported_seating_incomplete'
-      : extraBefore.length ? 'imported_class_tally_attention' : 'imported';
+      : extraBefore.length ? 'imported_with_tally_warning' : 'imported';
     record(db, pkg, 'import', exam.id, status, importSummary);
     return {
       exam_id: exam.id,
@@ -678,9 +678,21 @@ function readiness(db, examId) {
     },
     {
       key: 'class_tally', label: 'Class tally',
-      ok: !!expectedAdmissions && missingNow.length === 0 && extraNow.length === 0,
+      // Extra students already in the lab class are a warning only: they
+      // are not seated for this exam, so they must not block Start Kiosk
+      // when every package student is present and seated. Missing package
+      // students remain a blocker.
+      ok: !!expectedAdmissions && missingNow.length === 0,
+      status: !expectedAdmissions || missingNow.length > 0
+        ? 'fail' : extraNow.length > 0 ? 'warn' : 'pass',
+      warning: extraNow.length > 0,
       detail: expectedAdmissions
         ? `${expected - missingNow.length}/${expected} package students in lab class · ${extraNow.length} extra in lab`
+          + (missingNow.length > 0
+            ? ` · missing: ${missingNow.join(', ')}`
+            : extraNow.length > 0
+              ? ' · warning only — extra students are not seated for this exam'
+              : '')
         : 'No imported package roster to tally against this lab class',
     },
     {
@@ -729,6 +741,8 @@ function readiness(db, examId) {
   const ready = checks.filter((c) => c.key !== 'cameras').every((c) => c.ok);
   const blockers = checks.filter((c) => c.key !== 'cameras' && !c.ok)
     .map((c) => ({ key: c.key, label: c.label, detail: c.detail }));
+  const warnings = checks.filter((c) => c.warning)
+    .map((c) => ({ key: c.key, label: c.label, detail: c.detail }));
   const canonical = {
     subject: {
       id: exam.subject_id, name: exam.subject_name,
@@ -774,11 +788,14 @@ function readiness(db, examId) {
     package_status: pkg ? pkg.status : null,
     ready,
     blockers,
+    warnings,
     summary: `${exam.title} · ${exam.subject_name} (${exam.subject_code || 'no code'})`
       + ` · ${exam.class_name || 'no class'}${exam.class_code ? ` (${exam.class_code})` : ''}`
       + ` · ${q} question(s), ${expected} expected student(s), ${seated} seated`
       + ` (${seatingModeLabel(mode)}), ${spare} spare system(s)`
-      + ` · ${ready ? 'READY' : `not ready: ${blockers.map((b) => b.label).join(', ')}`}`,
+      + ` · ${ready
+        ? warnings.length ? `READY with warning: ${warnings.map((w) => w.label).join(', ')}` : 'READY'
+        : `not ready: ${blockers.map((b) => b.label).join(', ')}`}`,
   };
   return {
     exam: {
@@ -789,6 +806,8 @@ function readiness(db, examId) {
     },
     ready,
     checks,
+    blockers,
+    warnings,
     canonical,
     pre_exam_preview: preExamPreview,
     counts: {

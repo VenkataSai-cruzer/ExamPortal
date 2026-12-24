@@ -7,8 +7,7 @@ a signed exam package for the college lab. Results packages from the lab
 are imported back here for viewing.
 
 **There is no online student mode.** Students write only on lab kiosk
-PCs, offline, after the lab imports the package — same model as
-`docs/HYBRID-SYNC.md` and `apps/apps-script/Code.gs`.
+PCs, offline, after the lab imports the package.
 
 ## Run
 
@@ -70,8 +69,7 @@ missing.
 
 ## Publishing a package
 
-Package format is `proctify-sync-v1`, byte-compatible with
-`apps/apps-script/Code.gs` and verified by the lab backend
+Package format is `proctify-sync-v1`, verified by the lab backend
 (`services/backend/src/services/hybridSync.js`):
 
 - `checksum` = SHA-256 of canonical payload JSON

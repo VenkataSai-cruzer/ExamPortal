@@ -39,10 +39,8 @@ ExamPortal/
 │   ├── teacher-installer/   Windows teacher server app (Electron tray wrapper + auto-update)
 │   ├── website/             Proctify public website — marketing, downloads, setup,
 │   │                        support, legal; Faculty Login links to the portal
-│   ├── faculty-portal/      Separate Faculty Portal — Gmail login, prepare exams
-│   │                        anywhere, publish package, view results
-│   └── apps-script/         Google Apps Script — faculty Drive publish, lab pull,
-│                            results push (hybrid offline/cloud sync)
+│   └── faculty-portal/      Separate Faculty Portal — Gmail login, prepare exams
+│                            anywhere, publish package, view results
 ├── services/
 │   ├── backend/             Node.js + Express + SQLite API server
 │   │   ├── src/

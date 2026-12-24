@@ -81,6 +81,8 @@ if ($SkipSupabase) {
 
 # --- 3. Install + build ------------------------------------------------
 Step '3/7 Install dependencies and build Teacher'
+Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Seconds 2
 Require-Command 'node' 'Install Node 22 from https://nodejs.org, reopen PowerShell, re-run.'
 Require-Command 'npm.cmd'  'Install Node 22 from https://nodejs.org, reopen PowerShell, re-run.'
 $nodeMajor = [int]((& node -p 'process.versions.node.split(String.fromCharCode(46))[0]'))

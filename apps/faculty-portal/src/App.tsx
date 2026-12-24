@@ -10,15 +10,19 @@ import {
   saveLocal, seedDemoData, upsertRemote, type TableName,
 } from './lib/store';
 import {
-  profileFromUser, signInWithGmail, signOut, supabase, supabaseConfigured, upsertProfile,
+  profileFromUser, signInWithGmail, signOut, supabase, supabaseAnonKey,
+  supabaseConfigured, supabaseUrl, upsertProfile,
 } from './lib/supabase';
+import {
+  createLabPairing, labEnvSnippet, listLabPairings, revokeLabPairing, type LabPairing,
+} from './lib/labPairing';
 import type {
   ExamDraft, FacultyProfile, PackageRow, PortalData, QuestionRow,
   RegistryRow, ResultAttempt, ResultRow, StudentRow,
 } from './lib/types';
 import { emptyData, normalizeCode, parseAliases, uid } from './lib/types';
 
-type Tab = 'overview' | 'classes' | 'subjects' | 'students' | 'questions' | 'exams' | 'publish' | 'results';
+type Tab = 'overview' | 'classes' | 'subjects' | 'students' | 'questions' | 'exams' | 'publish' | 'labs' | 'results';
 type Mode = 'supabase' | 'demo';
 
 interface Ctx {
@@ -182,7 +186,7 @@ export default function App() {
   const tabs: [Tab, string][] = [
     ['overview', 'Overview'], ['classes', 'Classes'], ['subjects', 'Subjects'],
     ['students', 'Students'], ['questions', 'Questions'], ['exams', 'Exam drafts'],
-    ['publish', 'Publish package'], ['results', 'Results'],
+    ['publish', 'Publish package'], ['labs', 'Labs'], ['results', 'Results'],
   ];
 
   return (
@@ -227,6 +231,7 @@ export default function App() {
         {tab === 'questions' && <QuestionsSection ctx={ctx} />}
         {tab === 'exams' && <ExamsSection ctx={ctx} />}
         {tab === 'publish' && <PublishSection ctx={ctx} />}
+        {tab === 'labs' && <LabsSection ctx={ctx} />}
         {tab === 'results' && <ResultsSection ctx={ctx} refresh={() => loadData(facultyId, mode === 'supabase')} />}
       </main>
       {toast && <div className="toast">{toast}</div>}
@@ -315,6 +320,7 @@ function Overview({ ctx, syncNote, profile }: { ctx: Ctx; syncNote: string; prof
           <li>Add <strong>students</strong> and <strong>questions</strong> — type them, or import CSV/Excel and review the editable preview before saving.</li>
           <li>Create an <strong>exam draft</strong>: class, subject, duration, questions per student, seating <strong>Normal</strong> (roll-number order) or <strong>Toast</strong> (random).</li>
           <li><strong>Publish</strong>: enter the lab package key, build the signed package, download it or upload it to Supabase for the lab.</li>
+          <li>One-time: open <strong>Labs</strong>, create a pairing code for the lab, and give the lab admin the copy-paste setup block.</li>
           <li>The lab imports the package and runs the exam offline on kiosks. Afterwards, import the signed <strong>results package</strong> here to view scores.</li>
         </ol>
         <p className="muted small">
@@ -909,6 +915,111 @@ function ExamsSection({ ctx }: { ctx: Ctx }) {
           </tbody>
         </table>
       </div>
+    </section>
+  );
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Labs: pairing code create/revoke, token shown once, no SQL         */
+/* ------------------------------------------------------------------ */
+
+function LabsSection({ ctx }: { ctx: Ctx }) {
+  const [labs, setLabs] = useState<LabPairing[]>([]);
+  const [labName, setLabName] = useState('Lab 1');
+  const [fresh, setFresh] = useState<{ labName: string; token: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    if (ctx.mode !== 'supabase') return;
+    try { setLabs(await listLabPairings()); setError(''); }
+    catch (e: any) { setError(e.message || String(e)); }
+  }, [ctx.mode]);
+  useEffect(() => { void load(); }, [load]);
+
+  if (ctx.mode !== 'supabase') {
+    return <section className="card"><h2>Labs</h2>
+      <p className="alert warn">Sign in with Gmail to create a lab pairing code. Demo mode cannot pair a real lab.</p></section>;
+  }
+
+  const create = async () => {
+    setBusy(true); setError('');
+    try {
+      const name = labName.trim() || 'Lab 1';
+      const token = await createLabPairing(ctx.facultyId, name);
+      setFresh({ labName: name, token });
+      await load();
+      ctx.notify('Pairing code created. Copy the setup block now — the code is shown only once.');
+    } catch (e: any) { setError(e.message || String(e)); }
+    finally { setBusy(false); }
+  };
+  const snippet = fresh ? labEnvSnippet({
+    supabaseUrl, anonKey: supabaseAnonKey, token: fresh.token, labName: fresh.labName,
+  }) : '';
+
+  return (
+    <section className="card">
+      <h2>Lab pairing</h2>
+      <p className="muted small">
+        One-time per lab. Create a pairing code here, give the lab admin the
+        setup block below to paste into <code>services/backend/.env</code> on
+        the lab server, restart Proctify there — done. No SQL, no Supabase
+        dashboard. The code only lets that lab pull your published packages
+        and push results back.
+      </p>
+      {error && <p className="alert error">{error}</p>}
+      <div className="form-grid">
+        <label className="field"><span>Lab name</span>
+          <input value={labName} onChange={(e) => setLabName(e.target.value)} placeholder="Lab 1" /></label>
+        <div className="row gap align-end">
+          <button className="btn" disabled={busy} onClick={create}>Create pairing code</button>
+        </div>
+      </div>
+      {fresh && (
+        <div className="alert warn">
+          <strong>Copy now — shown only once.</strong> Paste into
+          {' '}<code>services/backend/.env</code> on the {fresh.labName} server,
+          replace the package-key line with the same key you enter when
+          publishing, then restart Proctify in the lab. Never share in chat/screenshots.
+          <pre style={{ overflowX: 'auto', whiteSpace: 'pre-wrap' }}>{snippet}</pre>
+          <div className="row gap">
+            <button className="btn" onClick={async () => {
+              await navigator.clipboard.writeText(snippet);
+              ctx.notify('Lab setup block copied.');
+            }}>Copy setup block</button>
+            <button className="btn ghost" onClick={() => setFresh(null)}>I copied it — hide</button>
+          </div>
+        </div>
+      )}
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Lab</th><th>Code</th><th>Created</th><th>Last used</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {labs.map((l) => (
+              <tr key={l.id}>
+                <td>{l.lab_name}</td><td><code>{l.token_prefix || 'proctify_lab_'}…</code></td>
+                <td>{new Date(l.created_at).toLocaleDateString()}</td>
+                <td>{l.last_used_at ? new Date(l.last_used_at).toLocaleString() : 'Never'}</td>
+                <td>{l.revoked_at
+                  ? <span className="badge warn">Revoked</span>
+                  : <span className="badge ok">Active</span>}</td>
+                <td>{!l.revoked_at && (
+                  <button className="btn ghost small danger" disabled={busy} onClick={async () => {
+                    if (!window.confirm(`Revoke pairing for ${l.lab_name}? That lab will stop pulling packages until you create a new code.`)) return;
+                    setBusy(true);
+                    try { await revokeLabPairing(l.id); await load(); ctx.notify(`${l.lab_name} pairing revoked.`); }
+                    catch (e: any) { setError(e.message || String(e)); }
+                    finally { setBusy(false); }
+                  }}>Revoke</button>
+                )}</td>
+              </tr>
+            ))}
+            {!labs.length && <tr><td colSpan={6} className="muted">No labs paired yet — create a pairing code above.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Lost a code? It cannot be shown again — revoke it and create a new one.</p>
     </section>
   );
 }

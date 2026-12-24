@@ -156,30 +156,23 @@ a plain anchor to a separate origin — it is not a route inside the website.
 On the lab teacher PC, edit `services/backend/.env` (never commit it) and
 restart Proctify. Two credential options — pairing token preferred:
 
-**Option A — lab pairing token (preferred, least privilege).** Scoped to
+**Option A — lab pairing code (preferred, least privilege).** Scoped to
 one faculty, revocable, cannot read drafts/questions or other faculty.
-Create one per lab: generate a token, store only its SHA-256 hash in
-`lab_pairings` (portal Lab Pairing screen when available, or SQL Editor):
-
-```bash
-openssl rand -hex 24        # token = proctify_lab_<output>
-```
-
-```sql
-insert into public.lab_pairings (faculty_id, lab_name, token_hash, token_prefix)
-select id, 'Lab 2',
-       encode(sha256(convert_to('proctify_lab_<output>', 'UTF8')), 'hex'),
-       'proctify_lab_'
-from public.profiles where email = '<faculty email>';
-```
+No SQL: faculty opens the Faculty Portal → **Labs** → enters the lab name
+→ **Create pairing code**. The code and a copy-paste setup block are shown
+**once** (only its SHA-256 hash is stored). Lab admin pastes the block
+into `services/backend/.env`, replaces the package-key line with the same
+key faculty enter when publishing, and restarts Proctify:
 
 ```ini
 CBT_SUPABASE_URL=https://<project-ref>.supabase.co
-CBT_LAB_PAIRING_TOKEN=proctify_lab_<output>
-CBT_SUPABASE_ANON_KEY=<anon public key>
-CBT_LAB_NAME=Lab 2
+CBT_LAB_PAIRING_TOKEN=proctify_lab_<shown once in Labs>
+CBT_SUPABASE_ANON_KEY=<anon public key, prefilled in the block>
+CBT_LAB_NAME=Lab 1
 CBT_SYNC_PACKAGE_KEY=<64 hex chars — same key faculty type in the portal>
 ```
+
+Lost code cannot be shown again: revoke it in **Labs** and create a new one.
 
 **Option B — service key (fallback).** Bypasses RLS and can read/write
 every faculty's rows: do not share one key across labs/colleges, and set
@@ -195,8 +188,7 @@ CBT_SYNC_PACKAGE_KEY=<64 hex chars>
 
 Generate the package key once per college/lab setup with
 `openssl rand -hex 32` and give it to faculty through a private channel;
-rotate the pairing token (set `revoked_at` / delete the row, issue a new
-one) whenever staff or lab ownership changes. If both credential kinds are
+revoke the pairing code in Faculty Portal → Labs and create a new one whenever staff or lab ownership changes. If both credential kinds are
 set, the lab uses the pairing token.
 
 Verify from the lab (teacher login required; response contains booleans
@@ -288,7 +280,7 @@ plaintext in a package or in Supabase.
 | Google login loops / redirect error | Redirect URI in Google client must equal `https://<project-ref>.supabase.co/auth/v1/callback`; portal origin must be in Supabase Auth URL Configuration. |
 | Faculty Login opens placeholder | `VITE_FACULTY_PORTAL_URL` not set on the website Pages project, or website not redeployed after setting it. |
 | Lab status `configured: false` | `CBT_SUPABASE_URL` plus pairing token + anon key (or service key) missing in `services/backend/.env`; restart Proctify after editing. |
-| Pull: 401 invalid/expired/revoked token | Recreate the pairing token (step 6), update lab `.env`, restart. Check `lab_pairings.revoked_at` / `expires_at`. |
+| Pull: 401 invalid/expired/revoked token | Faculty Portal → Labs: revoke old code, create new code, paste new setup block into lab `.env`, restart. |
 | Pull: no published package | Faculty published under a different account, or (service-key mode) `CBT_SUPABASE_FACULTY_ID` points at another faculty. |
 | Pull: signature/key error | Package key typed in the portal ≠ `CBT_SYNC_PACKAGE_KEY` on the lab. Re-publish with the correct key. |
 | Push: faculty unknown | Exam was not pulled from Supabase and no `CBT_SUPABASE_FACULTY_ID` is set (service-key mode). Pull first, or set the faculty id. |

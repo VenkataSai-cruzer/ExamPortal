@@ -1,14 +1,14 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import type { FacultyProfile } from './types';
 
-const url = (import.meta.env.VITE_SUPABASE_URL || '').trim();
-const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+export const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
+export const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
 /** Configured only when BOTH env vars are present; otherwise demo mode. */
-export const supabaseConfigured = Boolean(url && anonKey);
+export const supabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
 export const supabase: SupabaseClient | null = supabaseConfigured
-  ? createClient(url, anonKey, {
+  ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
     })
   : null;

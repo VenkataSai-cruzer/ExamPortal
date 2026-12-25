@@ -925,6 +925,12 @@ def main(argv=None):
             stop_event.wait(2)
     except KeyboardInterrupt:
         stop_event.set()
+    # Join camera workers before interpreter shutdown: daemon threads
+    # still inside OpenCV native calls during exit abort the process
+    # (SIGABRT) instead of stopping cleanly.
+    for worker in workers:
+        worker.join(timeout=3)
+    log("native detection stopped")
     return 0
 
 

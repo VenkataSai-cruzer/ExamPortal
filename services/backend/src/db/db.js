@@ -121,6 +121,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS cctv_settings (
   updated_at TEXT NOT NULL DEFAULT (datetime('now')) )`);
 db.prepare('INSERT OR IGNORE INTO cctv_settings (id) VALUES (1)').run();
 addColumnIfMissing('cctv_settings', 'native_fps', 'INTEGER NOT NULL DEFAULT 5');
+// One-time CCTV setup: remember detection was enabled so it resumes
+// automatically on every Teacher/backend start; a deliberate Stop
+// clears it. Auto-start setting defaults ON.
+addColumnIfMissing('cctv_settings', 'native_enabled', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('cctv_settings', 'native_auto_start', 'INTEGER NOT NULL DEFAULT 1');
 try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_cctv_cameras_slot ON cctv_cameras(slot) WHERE slot IS NOT NULL'); } catch (e) {}
 addColumnIfMissing('admin', 'role', "TEXT NOT NULL DEFAULT 'admin'");
 addColumnIfMissing('admin', 'active', 'INTEGER NOT NULL DEFAULT 1');

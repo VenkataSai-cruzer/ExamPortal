@@ -19,6 +19,7 @@ interface Detection {
 }
 interface Settings {
   sound_enabled: boolean; popup_enabled: boolean;
+  native_enabled?: boolean; native_auto_start?: boolean;
   expected_people_override: number | null; native_fps?: number;
 }
 interface NativeCameraHealth {
@@ -39,7 +40,9 @@ interface NativeStatus {
   health?: { cameras: NativeCameraHealth[]; framesFlowing: boolean;
     personCount: number; lastFrameAt: string | null;
     lastDetectionAt: string | null; lastHeartbeatAt: string | null };
-  setup?: { running: boolean; ok: boolean | null; error?: string | null; logs: string[] };
+  setup?: { running: boolean; ok: boolean | null; error?: string | null; logs: string[];
+    startedAt?: string | null; finishedAt?: string | null;
+    step?: { current: number; total: number; label: string } | null };
   environment?: { ready: boolean; checking?: boolean; python: string | null; opencv: string | null;
     model_exists: boolean; error?: string };
 }
@@ -97,6 +100,7 @@ export default function CCTV() {
   const [showUrl, setShowUrl] = useState<Record<number, boolean>>({});
   const [expectedError, setExpectedError] = useState('');
   const [startAfterSetup, setStartAfterSetup] = useState(false);
+  const setupClickedAt = useRef(0);
 
   const loadInFlight = useRef(false);
   const load = useCallback(async () => {
@@ -203,6 +207,7 @@ export default function CCTV() {
   // when setup finishes. Stop is the only other state.
   const startDetection = async () => {
     if (!native?.environment?.ready) {
+      setupClickedAt.current = Date.now();
       setStartAfterSetup(true);
       await nativeAction('setup');
     } else {
@@ -212,7 +217,11 @@ export default function CCTV() {
   useEffect(() => {
     if (!startAfterSetup || !native) return;
     if (native.setup?.running) return;
-    if (native.setup && native.setup.ok === false) { setStartAfterSetup(false); return; }
+    if (native.setup && native.setup.ok === false
+      && native.setup.finishedAt
+      && Date.parse(native.setup.finishedAt) >= setupClickedAt.current) {
+      setStartAfterSetup(false); return;
+    }
     if (native.environment?.ready && !native.running) {
       setStartAfterSetup(false);
       nativeAction('start');
@@ -361,12 +370,16 @@ export default function CCTV() {
             </div>
             <p className="mt-1">
               Person / phone / movement detection runs on this PC.
-              Save Camera 1/2, then press Start detection — first-time
-              setup is automatic.
+              One-time setup: save Camera 1/2 and press Start detection
+              once — after that, cameras and detection resume
+              automatically every time Teacher opens. Stop is respected
+              until you start it again.
               {native?.running && native.pid ? ` PID ${native.pid}.` : ''}
             </p>
             {native?.running && !native.health?.framesFlowing && (
               <p className="mt-1 font-medium">
+                Camera offline — retrying automatically. No need to restart;
+                detection resumes by itself when the camera comes back.
                 Process is running but no frames yet — this is not detection yet.
                 Check the phone/camera app is streaming, same Wi-Fi, the saved IP
                 has not changed (hotspot IPs change), path is /video for IP Webcam,
@@ -440,8 +453,13 @@ export default function CCTV() {
         {native?.setup && (native.setup.running || native.setup.logs.length > 0) && (
           <details className="mt-2" open={native.setup.running || native.setup.ok === false}>
             <summary className="cursor-pointer text-xs font-medium">
-              {native.setup.running ? 'Setting up detection…' : native.setup.ok ? 'Detection setup complete' : 'Detection setup failed — see log'}
+              {native.setup.running
+                ? `Setting up detection — step ${native.setup.step?.current ?? 1} of ${native.setup.step?.total ?? 4}: ${native.setup.step?.label ?? 'Working'} (first time can take a few minutes)`
+                : native.setup.ok ? 'Detection setup complete' : 'Detection setup failed — fix below, then press Start detection again'}
             </summary>
+            {native.setup.ok === false && native.setup.error && (
+              <p className="mt-1 text-xs font-medium" role="alert">{native.setup.error}</p>
+            )}
             <pre className="mt-1 bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto text-xs whitespace-pre-wrap break-all">{native.setup.logs.join('\n')}</pre>
           </details>
         )}
@@ -580,6 +598,11 @@ export default function CCTV() {
             <input type="checkbox" checked={settings.popup_enabled}
               onChange={(e) => saveSettings({ popup_enabled: e.target.checked })} />
             Pop-up in Live Monitor
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={settings.native_auto_start !== false}
+              onChange={(e) => saveSettings({ native_auto_start: e.target.checked })} />
+            Start detection automatically when Teacher opens
           </label>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={settings.sound_enabled}

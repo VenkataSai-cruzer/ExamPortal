@@ -339,7 +339,13 @@ function health() {
 // One-click setup: CCTV button spawns bundled setup script; faculty
 // never opens PowerShell. Runtime venv/model live in writable data dir.
 let setupChild = null;
-let setupState = { running: false, ok: null, startedAt: null, finishedAt: null, error: null, logs: [] };
+let setupState = { running: false, ok: null, startedAt: null, finishedAt: null, error: null, step: null, logs: [] };
+// Setup scripts print "STEP n/4: ..." markers; surface the current
+// step in the UI so first-time setup (minutes) never looks frozen.
+function setupStepFromLine(line) {
+  const m = /^STEP\s+(\d+)\/(\d+):\s*(.+)$/.exec(String(line).trim());
+  return m ? { current: Number(m[1]), total: Number(m[2]), label: m[3].trim() } : null;
+}
 function setupScript() {
   if (process.env.CBT_DETECTOR_SETUP_SCRIPT) return process.env.CBT_DETECTOR_SETUP_SCRIPT;
   const name = process.platform === 'win32' ? 'setup-native-detection.ps1' : 'setup-native-detection.sh';
@@ -369,22 +375,46 @@ async function startSetup() {
   const [cmd, args] = process.platform === 'win32'
     ? ['powershell.exe', ['-NoProfile','-ExecutionPolicy','Bypass','-File',script]]
     : ['bash', [script]];
-  setupState = { running: true, ok: null, startedAt: new Date().toISOString(), finishedAt: null, error: null, logs: [] };
+  setupState = { running: true, ok: null, startedAt: new Date().toISOString(), finishedAt: null, error: null, step: { current: 1, total: 4, label: 'Finding Python' }, logs: [] };
   try { setupChild = spawn(cmd, args, { env, windowsHide: true }); }
   catch (e) { setupState = { ...setupState, running:false, ok:false, error:e.message }; return { ok:false, error:e.message }; }
   const collect = (chunk) => {
-    for (const line of String(chunk).split(/\r?\n/)) if (line.trim()) setupState.logs.push(redactLogLine(line.trim()));
+    for (const line of String(chunk).split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const clean = redactLogLine(line.trim());
+      const step = setupStepFromLine(clean);
+      if (step) setupState.step = step;
+      setupState.logs.push(clean);
+    }
     setupState.logs = setupState.logs.slice(-100);
   };
   setupChild.stdout.on('data', collect); setupChild.stderr.on('data', collect);
-  setupChild.on('error', (e) => { setupState.error = e.message; });
-  setupChild.on('close', async (code) => {
+  // A hung pip/winget must not spin forever: 15 minutes is generous
+  // for Python + OpenCV + model on a slow lab connection.
+  const timeoutMs = Number(process.env.CBT_DETECTOR_SETUP_TIMEOUT_MS) || 15 * 60 * 1000;
+  let finished = false;
+  const timer = setTimeout(() => {
+    if (finished || !setupChild) return;
+    setupState.error = 'Setup timed out after 15 minutes (slow or blocked download). '
+      + 'Check the internet connection, then press Start detection again — it resumes safely.';
+    try { setupChild.kill(); } catch (e) { /* gone */ }
+    if (process.platform === 'win32' && setupChild.pid) {
+      try { spawn('taskkill', ['/pid', String(setupChild.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' }); } catch (e) { /* best effort */ }
+    }
+  }, timeoutMs);
+  if (timer.unref) timer.unref();
+  const finish = async (code) => {
+    if (finished) return; // 'error' and 'close' can both fire
+    finished = true;
+    clearTimeout(timer);
     setupChild = null;
     setupState = { ...setupState, running:false, ok:code===0, finishedAt:new Date().toISOString(),
       error: code===0 ? null : (setupState.error || setupState.logs.slice(-3).join(' ') || `Setup failed (exit ${code}).`) };
     checkCache = { at:0, value:null };
     await checkEnvironment(true).catch(()=>{});
-  });
+  };
+  setupChild.on('error', (e) => { setupState.error = e.message; finish(null); });
+  setupChild.on('close', finish);
   return { ok:true, setup:setupState };
 }
 
@@ -570,6 +600,6 @@ module.exports = {
   MODEL_PATH, DETECTOR_SCRIPT, VENV_PYTHON,
   _test: {
     pythonCandidates, windowsKnownPythonCandidates,
-    probeProblem, redactLogLine, pushLog,
+    probeProblem, redactLogLine, pushLog, setupStepFromLine,
   },
 };

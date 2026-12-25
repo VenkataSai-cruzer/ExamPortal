@@ -22,6 +22,7 @@ usable_python() {
   "$1" -c 'import sys; raise SystemExit(0 if (3,10) <= sys.version_info[:2] <= (3,13) else 1)' 2>/dev/null
 }
 
+echo "STEP 1/4: Finding Python"
 PY=""
 for candidate in "$VENV_PY" "${CBT_PYTHON:-}" python3.12 python3.11 python3.13 python3.10 python3 python; do
   [ -n "$candidate" ] || continue
@@ -36,8 +37,11 @@ if [ -z "$PY" ]; then
 fi
 echo "Using Python: $("$PY" -c 'import sys; print(sys.executable, sys.version.split()[0])')"
 
-if [ -x "$VENV_PY" ] && ! usable_python "$VENV_PY"; then
-  echo "Existing services/detector/.venv is broken; recreating it."
+echo "STEP 2/4: Preparing detector environment"
+# Self-heal half-finished runs: a venv folder with no python, or a
+# python that no longer runs (base Python moved/removed), is recreated.
+if [ -d "$VENV" ] && { [ ! -x "$VENV_PY" ] || ! usable_python "$VENV_PY"; }; then
+  echo "Existing detector environment is incomplete/broken; recreating it."
   rm -rf "$VENV"
 fi
 if [ ! -x "$VENV_PY" ]; then
@@ -50,11 +54,40 @@ if [ ! -x "$VENV_PY" ]; then
   fi
 fi
 
-echo "Installing OpenCV + numpy into detector environment (one-time, ~110 MB download) ..."
-"$VENV_PY" -m ensurepip --upgrade >/dev/null 2>&1 || true
-"$VENV_PY" -m pip install --disable-pip-version-check -r "$DET/requirements.txt"
+echo "STEP 3/4: Installing OpenCV + numpy (one-time, ~110 MB download)"
+# pip inside a half-created venv can be missing: heal by recreating
+# the venv once instead of failing the whole setup.
+if ! "$VENV_PY" -m pip --version >/dev/null 2>&1; then
+  "$VENV_PY" -m ensurepip --upgrade >/dev/null 2>&1 || true
+fi
+if ! "$VENV_PY" -m pip --version >/dev/null 2>&1; then
+  echo "pip missing in detector environment; recreating it."
+  rm -rf "$VENV"
+  "$PY" -m venv "$VENV"
+  "$VENV_PY" -m ensurepip --upgrade
+fi
+# Retry transient network/SSL/antivirus interruptions; pip resumes
+# from its cache, so a retry is cheap. Then prove cv2 really imports:
+# a half-installed wheel can look "satisfied" to pip.
+install_packages() {
+  "$VENV_PY" -m pip install --disable-pip-version-check --retries 5 --timeout 60 "$@"
+}
+attempt=1
+until install_packages -r "$DET/requirements.txt"; do
+  if [ "$attempt" -ge 3 ]; then
+    echo "Package download failed after 3 attempts. Check internet, then press Start detection again (it resumes)." >&2
+    exit 1
+  fi
+  attempt=$((attempt + 1))
+  echo "Download interrupted; retrying ($attempt/3) ..."
+  sleep 3
+done
+if ! "$VENV_PY" -c 'import cv2, numpy' >/dev/null 2>&1; then
+  echo "OpenCV install incomplete; force-reinstalling once ..."
+  install_packages --force-reinstall -r "$DET/requirements.txt"
+fi
 
-echo "Downloading/verifying the detection model (~20 MB, resumes if interrupted) ..."
+echo "STEP 4/4: Downloading/verifying detection model (~20 MB, resumes if interrupted)"
 "$VENV_PY" "$DET/proctify_detector.py" --download-model
 echo "Verifying the detector environment and that the model loads ..."
 "$VENV_PY" "$DET/proctify_detector.py" --check --load-model

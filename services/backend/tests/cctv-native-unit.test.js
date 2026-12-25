@@ -196,3 +196,48 @@ test('unexpected crash auto-restarts with backoff and recovers', async () => {
     await waitFor(() => !nativeDetector.status().stopping);
   }
 });
+
+test('setup step markers parse for UI progress', () => {
+  const { setupStepFromLine } = nativeDetector._test;
+  assert.deepStrictEqual(
+    setupStepFromLine('STEP 3/4: Installing OpenCV + numpy (one-time)'),
+    { current: 3, total: 4, label: 'Installing OpenCV + numpy (one-time)' });
+  assert.strictEqual(setupStepFromLine('Collecting numpy'), null);
+});
+
+test('setup scripts self-heal: winget full path, pip retry, half-venv, step markers', () => {
+  const repo = path.join(__dirname, '..', '..', '..');
+  const ps1 = fs.readFileSync(
+    path.join(repo, 'scripts', 'setup-native-detection.ps1'), 'utf8');
+  assert.match(ps1, /Microsoft\\WindowsApps\\winget\.exe/);
+  assert.match(ps1, /--retries 5 --timeout 60/);
+  assert.match(ps1, /force-reinstall/);
+  assert.match(ps1, /STEP 1\/4: Finding Python/);
+  assert.match(ps1, /STEP 4\/4:/);
+  const sh = fs.readFileSync(
+    path.join(repo, 'scripts', 'setup-native-detection.sh'), 'utf8');
+  assert.match(sh, /--retries 5 --timeout 60/);
+  assert.match(sh, /STEP 3\/4:/);
+  const ui = fs.readFileSync(path.join(
+    repo, 'apps', 'teacher', 'src', 'pages', 'admin', 'CCTV.tsx'), 'utf8');
+  // A previous failed setup must not cancel a new run's auto-start.
+  assert.match(ui, /setupClickedAt/);
+  assert.match(ui, /step \$\{native\.setup\.step/);
+});
+
+test('one-time CCTV: detection auto-resumes on backend start, Stop respected', () => {
+  const repo = path.join(__dirname, '..', '..', '..');
+  const route = fs.readFileSync(
+    path.join(repo, 'services', 'backend', 'src', 'routes', 'cctv.js'), 'utf8');
+  assert.match(route, /resumeNativeDetection/);
+  assert.match(route, /native_enabled/);
+  assert.match(route, /setNativeEnabled\(true\)/);
+  assert.match(route, /setNativeEnabled\(false\)/);
+  const server = fs.readFileSync(
+    path.join(repo, 'services', 'backend', 'src', 'server.js'), 'utf8');
+  assert.match(server, /resumeNativeDetection\(PORT\)/);
+  const ui = fs.readFileSync(path.join(
+    repo, 'apps', 'teacher', 'src', 'pages', 'admin', 'CCTV.tsx'), 'utf8');
+  assert.match(ui, /Start detection automatically when Teacher opens/);
+  assert.match(ui, /Camera offline — retrying automatically/);
+});

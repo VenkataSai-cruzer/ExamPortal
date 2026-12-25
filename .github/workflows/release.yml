@@ -1,18 +1,33 @@
 name: Release installers
 
-# Tag a version (e.g. v1.0.0) to build Teacher + Student Kiosk installers
-# for Windows and Linux and publish them to GitHub Releases. The website
-# downloads page reads the latest release automatically.
+# Separate releases: tag teacher-vX.Y.Z to build/publish only the Teacher
+# installer, or student-vX.Y.Z for only the Student Kiosk. Legacy vX.Y.Z
+# tags still build and publish both. workflow_dispatch can build one
+# component (or both) without publishing.
 # Optional code signing: set CSC_LINK (base64 .pfx) + CSC_KEY_PASSWORD
 # secrets; without them installers are unsigned (SmartScreen warning).
-
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', 'teacher-v*', 'student-v*']
   workflow_dispatch:
+    inputs:
+      component:
+        description: Component to build
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - teacher
+          - student
 
 permissions:
   contents: read
+
+env:
+  # teacher / student for component tags, the dispatch choice for manual
+  # runs, and both for legacy v* tags.
+  COMPONENT: ${{ startsWith(github.ref_name, 'teacher-v') && 'teacher' || startsWith(github.ref_name, 'student-v') && 'student' || inputs.component || 'both' }}
 
 jobs:
   test:
@@ -22,14 +37,25 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Version matches tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref_type == 'tag'
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          for f in package.json apps/teacher-installer/package.json apps/student-kiosk/package.json; do
+          case "$GITHUB_REF_NAME" in
+            teacher-v*) TAG="${GITHUB_REF_NAME#teacher-v}" ;;
+            student-v*) TAG="${GITHUB_REF_NAME#student-v}" ;;
+            v*) TAG="${GITHUB_REF_NAME#v}" ;;
+            *) echo "Unsupported tag $GITHUB_REF_NAME"; exit 1 ;;
+          esac
+          case "$COMPONENT" in
+            teacher) FILES="apps/teacher-installer/package.json" ;;
+            student) FILES="apps/student-kiosk/package.json" ;;
+            *) FILES="package.json apps/teacher-installer/package.json apps/student-kiosk/package.json" ;;
+          esac
+          for f in $FILES; do
             V=$(node -p "require('./$f').version"); [ "$V" = "$TAG" ] || { echo "$f version $V != tag $TAG"; exit 1; }
           done
       - run: node scripts/validate-installers.js
       - run: python3 -m unittest discover -s services/detector -p 'test_*.py'
+
   windows:
     needs: [test]
     runs-on: windows-latest
@@ -52,6 +78,7 @@ jobs:
       - name: Validate installer config
         run: node scripts/validate-installers.js
       - name: Build Proctify Teacher (Windows)
+        if: env.COMPONENT == 'both' || env.COMPONENT == 'teacher'
         working-directory: apps/teacher-installer
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -59,13 +86,14 @@ jobs:
         shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:CSC_LINK)) {
+            Write-Host 'CSC_LINK not configured; building unsigned installers.'
             Remove-Item Env:CSC_LINK, Env:CSC_KEY_PASSWORD, Env:WIN_CSC_LINK, Env:WIN_CSC_KEY_PASSWORD -ErrorAction SilentlyContinue
             $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
-            Write-Host 'No signing certificate configured - building unsigned installer.'
           }
           npx electron-builder --win --publish never
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build Proctify Student Kiosk (Windows)
+        if: env.COMPONENT == 'both' || env.COMPONENT == 'student'
         working-directory: apps/student-kiosk
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -73,9 +101,9 @@ jobs:
         shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:CSC_LINK)) {
+            Write-Host 'CSC_LINK not configured; building unsigned installers.'
             Remove-Item Env:CSC_LINK, Env:CSC_KEY_PASSWORD, Env:WIN_CSC_LINK, Env:WIN_CSC_KEY_PASSWORD -ErrorAction SilentlyContinue
             $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
-            Write-Host 'No signing certificate configured - building unsigned installer.'
           }
           npx electron-builder --win --publish never
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -85,12 +113,11 @@ jobs:
           if-no-files-found: error
           path: |
             dist-electron-server/*.exe
+            dist-electron-server/*.exe.blockmap
+            dist-electron-server/teacher*.yml
             dist-electron-student/*.exe
-            dist-electron-server/*.yml
-            dist-electron-server/*.blockmap
-            dist-electron-student/*.yml
-            dist-electron-student/*.blockmap
-            
+            dist-electron-student/*.exe.blockmap
+            dist-electron-student/student*.yml
 
   linux:
     needs: [test]
@@ -101,17 +128,24 @@ jobs:
         with: { node-version: 22 }
       - name: Install dependencies
         run: |
+          set -e
           (cd apps/teacher && npm ci && npm run build && npm run build:student)
           (cd services/backend && npm ci --omit=dev --ignore-scripts)
           (cd services/kiosk-agent && npm ci --omit=dev)
           (cd apps/teacher-installer && npm ci)
           (cd apps/student-kiosk && npm ci)
-      - name: Stage + validate
-        run: node scripts/stage-installers.js && node scripts/validate-installers.js
-      - name: Build Linux installers (AppImage + deb)
+      - name: Stage and validate installers
         run: |
-          (cd apps/teacher-installer && npx electron-builder --linux --publish never)
-          (cd apps/student-kiosk && npx electron-builder --linux --publish never)
+          node scripts/stage-installers.js
+          node scripts/validate-installers.js
+      - name: Build Proctify Teacher (Linux)
+        if: env.COMPONENT == 'both' || env.COMPONENT == 'teacher'
+        working-directory: apps/teacher-installer
+        run: npx electron-builder --linux --publish never
+      - name: Build Proctify Student Kiosk (Linux)
+        if: env.COMPONENT == 'both' || env.COMPONENT == 'student'
+        working-directory: apps/student-kiosk
+        run: npx electron-builder --linux --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: linux-installers
@@ -119,28 +153,37 @@ jobs:
           path: |
             dist-electron-server/*.AppImage
             dist-electron-server/*.deb
+            dist-electron-server/*.blockmap
+            dist-electron-server/teacher*.yml
             dist-electron-student/*.AppImage
             dist-electron-student/*.deb
-            dist-electron-server/*.yml
-            dist-electron-server/*.blockmap
-            dist-electron-student/*.yml
             dist-electron-student/*.blockmap
+            dist-electron-student/student*.yml
 
   publish:
-    permissions: { contents: write }
     needs: [windows, linux]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: artifacts }
-      - name: Checksums
+        with:
+          path: artifacts
+      - name: Collect installers and checksums
         run: |
           mkdir -p release
           find artifacts -type f -exec cp {} release/ \;
-          cd release && sha256sum * > SHA256SUMS.txt && ls -la
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+          cd release
+          # Publish only the tagged component's installers, update
+          # metadata (yml) and blockmaps; legacy v* keeps both.
+          case "$COMPONENT" in
+            teacher) rm -f *Student* *student* ;;
+            student) rm -f *Teacher* *teacher* ;;
+          esac
+          sha256sum * > SHA256SUMS.txt
+          ls -la
+      - uses: softprops/action-gh-release@v2
         with:
           files: release/*
           generate_release_notes: true

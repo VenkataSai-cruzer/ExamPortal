@@ -40,7 +40,9 @@ function launchPath(env = process.env, execPath = process.execPath) {
 }
 
 function ensureLinuxAutostart({ fileName, name, comment, args = [], env = process.env, execPath = process.execPath, homeDir = os.homedir() }) {
-  const configHome = env.XDG_CONFIG_HOME || path.join(homeDir, '.config');
+  // Per the XDG spec a relative XDG_CONFIG_HOME must be ignored.
+  const configHome = (env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME))
+    ? env.XDG_CONFIG_HOME : path.join(homeDir, '.config');
   const dir = path.join(configHome, 'autostart');
   const file = path.join(dir, fileName);
   const content = desktopEntry({ name, comment, execPath: launchPath(env, execPath), args });

@@ -9,6 +9,9 @@
 //  - on Windows, creates a logon scheduled task so the agent starts automatically
 //    (the agent does NOT launch the student kiosk; the kiosk only opens on a
 //    teacher-issued kiosk:start command).
+// Teacher serves HTTPS with a self-signed lab certificate; without
+// this, registration from this installer always fails on HTTPS.
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -27,8 +30,16 @@ function usage() {
 const serverUrlArg = argValue('--server-url') || process.env.CBT_AGENT_SERVER_URL || null;
 const kioskExeArg = argValue('--kiosk-exe') || process.env.CBT_KIOSK_EXE || null;
 
-const APPDATA = process.env.APPDATA || os.homedir();
-const CFG_DIR = path.join(APPDATA, 'cbt-agent');
+// Must match services/kiosk-agent/agent.js exactly, or the config and
+// token written here are invisible to the agent (on Linux this script
+// used ~/cbt-agent while the agent reads ~/.config/cbt-agent).
+function resolveCfgDir(env = process.env, platform = process.platform, homeDir = os.homedir()) {
+  if (env.CBT_AGENT_HOME) return env.CBT_AGENT_HOME;
+  if (platform === 'win32') return path.join(env.APPDATA || homeDir, 'cbt-agent');
+  if (platform === 'linux') return path.join(env.XDG_CONFIG_HOME || path.join(homeDir, '.config'), 'cbt-agent');
+  return path.join(homeDir, 'cbt-agent');
+}
+const CFG_DIR = resolveCfgDir();
 const CONFIG_FILE = path.join(CFG_DIR, 'config.json');
 const DEVICE_ID_FILE = path.join(CFG_DIR, 'device-id.txt');
 const DEVICE_TOKEN_FILE = path.join(CFG_DIR, 'device-token.txt');
@@ -37,16 +48,20 @@ function readTextFile(file) {
   try { return fs.readFileSync(file, 'utf8').trim() || null; } catch (e) { return null; }
 }
 
-function writeConfig(serverUrl, kioskExe) {
-  fs.mkdirSync(CFG_DIR, { recursive: true });
-  if (fs.existsSync(CONFIG_FILE)) {
-    console.log('Config already exists:', CONFIG_FILE);
-    return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
-  }
-  const cfg = { serverUrl: serverUrl.replace(/\/+$/, ''), agentVersion: 'agent-1.0.0' };
+function writeConfig(serverUrl, kioskExe, configFile = CONFIG_FILE) {
+  fs.mkdirSync(path.dirname(configFile), { recursive: true });
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(configFile, 'utf8')) || {}; } catch (e) {}
+  // Re-running the installer with a new --server-url/--kiosk-exe must
+  // actually apply it (the usual reason to re-run is a moved Teacher);
+  // previously the existing config silently won and nothing changed.
+  if (serverUrl) cfg.serverUrl = serverUrl.replace(/\/+$/, '');
   if (kioskExe) cfg.kioskExe = kioskExe;
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2), 'utf8');
-  console.log('Config written:', CONFIG_FILE);
+  if (!cfg.agentVersion) cfg.agentVersion = 'agent-1.0.0';
+  const tmp = `${configFile}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2), 'utf8');
+  fs.renameSync(tmp, configFile);
+  console.log('Config written:', configFile);
   return cfg;
 }
 
@@ -75,6 +90,7 @@ async function registerDevice({ serverUrl, deviceId, tokenFile = DEVICE_TOKEN_FI
   try {
     const res = await fetchImpl(`${serverUrl}/api/kiosk/register`, {
       method: 'POST',
+      signal: AbortSignal.timeout(8000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         device_id: deviceId,
@@ -96,7 +112,9 @@ async function registerDevice({ serverUrl, deviceId, tokenFile = DEVICE_TOKEN_FI
     const data = await res.json();
     if (data && data.device_token) {
       token = data.device_token;
-      fs.writeFileSync(tokenFile, token, 'utf8');
+      const tmp = `${tokenFile}.tmp-${process.pid}`;
+      fs.writeFileSync(tmp, token, { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmp, tokenFile);
       console.log('Device registered:', deviceId);
       console.log('Device token loaded for', deviceId);
     }
@@ -123,7 +141,7 @@ function buildScheduledTaskCommand(nodePath, agentPath) {
 }
 
 function buildScheduledTaskArgs({ taskName, command }) {
-  return ['/Create', '/TN', taskName, '/TR', command, '/SC', 'ONLOGON', '/RL', 'HIGHEST', '/F'];
+  return ['/Create', '/TN', taskName, '/TR', command, '/SC', 'ONLOGON', '/RL', 'LIMITED', '/F'];
 }
 
 function createScheduledTask({ nodePath, agentPath, taskName = 'CBT Kiosk Agent', execFileSyncImpl = execFileSync, command } = {}) {
@@ -220,6 +238,8 @@ async function install() {
 }
 
 module.exports = {
+  resolveCfgDir,
+  writeConfig,
   buildScheduledTaskCommand,
   buildScheduledTaskArgs,
   buildTaskCommand: buildScheduledTaskCommand,

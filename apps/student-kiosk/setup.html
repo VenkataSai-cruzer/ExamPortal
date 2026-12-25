@@ -75,7 +75,9 @@
       if (status.serverUrl) parts.push('Teacher: ' + status.serverUrl);
       meta.textContent = parts.join(' · ');
       document.getElementById('updateMeta').textContent = 'Version ' + (status.version||'') + ' · ' + (status.updateStatus||'');
-      openBtn.disabled = !status.serverUrl;
+      // Only an approved PC can hold an assignment; opening the kiosk
+      // before approval traps the student on a waiting screen.
+      openBtn.disabled = !status.serverUrl || !status.approved;
       if (status.serverUrl) {
         try {
           const u = new URL(status.serverUrl);

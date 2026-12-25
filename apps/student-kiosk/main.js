@@ -10,6 +10,11 @@ const DEVICE_TOKEN_FILE = 'device-token.txt';
 const CONFIG_FILE = 'kiosk-config.json';
 let mainWindow = null;
 let setupWindow = null;
+// True once this window holds a teacher assignment. A manually opened
+// kiosk with no assignment must stay closable, or a student who opens
+// it before the exam is trapped fullscreen with no way back (Teacher
+// Stop only reaches seated PCs in an exam).
+let kioskHasAssignment = false;
 let serverUrl = null;
 let isQuitting = false;
 // Dev/testing on the SAME PC as the teacher panel: CBT_KIOSK_WINDOWED=1
@@ -22,6 +27,16 @@ const WINDOWED = process.env.CBT_KIOSK_WINDOWED === '1';
 // launches this same exe; single-instance routing opens the kiosk window.
 const AGENT_MODE = process.argv.includes('--agent');
 let agentProc = null;
+// Identity/config writes must survive a lab power cut mid-write: temp
+// file + rename, never truncate in place (a torn device-token.txt
+// silently un-registers an approved PC).
+function writeFileAtomic(file, content, mode) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, content, mode ? { encoding: 'utf8', mode } : 'utf8');
+  fs.renameSync(tmp, file);
+  if (mode) { try { fs.chmodSync(file, mode); } catch (e) {} }
+}
 let autoUpdater = null;
 try { autoUpdater = require('electron-updater').autoUpdater; } catch (_) {}
 const { ensureLinuxAutostart, launchPath } = require('./linux-autostart');
@@ -34,11 +49,15 @@ let updateDownloaded = false;
 let updateStatus = 'Not checked yet';
 function logUpdate(m){ updateStatus=m; try{fs.appendFileSync(path.join(app.getPath('userData'),'updater.log'),new Date().toISOString()+' '+m+'\n');}catch(_){} console.log('[updater]',m); if(typeof publishStatus==='function') publishStatus({}); }
 async function examActive() {
+  deviceToken = loadDeviceToken() || deviceToken; // agent may have rotated it
   if (!serverUrl || !deviceToken) return !!mainWindow;
   try {
-    const r = await fetch(`${serverUrl}/api/kiosk/exam-active`, { headers: { Authorization: `Bearer ${deviceToken}` } });
+    // requestJson, not fetch: fetch rejects the Teacher's self-signed
+    // lab certificate, so this always failed closed and a downloaded
+    // update never installed while idle.
+    const r = await requestJson('GET', `${serverUrl}/api/kiosk/exam-active`, null, deviceToken);
     if (!r.ok) return true; // fail closed: never update on unknown state
-    return !!(await r.json()).active;
+    return !!(r.data && r.data.active);
   } catch (_) { return true; }
 }
 function setupAutoUpdater() {
@@ -77,11 +96,14 @@ function startBundledAgent() {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CBT_KIOSK_EXE: launchPath(), CBT_KIOSK_HOSTED: '1' },
     stdio: 'ignore', windowsHide: true,
   });
+  agentProc.on('error', (e) => console.error('[agent] spawn failed:', e.message));
   agentProc.on('exit', (code) => {
     agentProc = null;
-    // Exit 3 = another agent already runs on this PC (the hidden host):
-    // respawning would loop forever. Any other exit: keep lab PC reachable.
-    if (!isQuitting && code !== 3) setTimeout(startBundledAgent, 5000);
+    if (isQuitting) return;
+    // Exit 3 = another agent already runs on this PC: respawning at
+    // once would loop, but never respawning leaves this PC offline
+    // forever if that other agent later dies. Retry slowly instead.
+    setTimeout(startBundledAgent, code !== 3 ? 5000 : 60000);
   });
 }
 
@@ -119,8 +141,7 @@ function saveConfig(serverUrlInput) {
   }
   if (!url.hostname) throw new Error('Invalid server hostname.');
   const normalized = `${url.protocol}//${url.host}`;
-  fs.mkdirSync(path.dirname(getConfigPath()), { recursive: true });
-  fs.writeFileSync(getConfigPath(), JSON.stringify({ serverUrl: normalized }, null, 2), 'utf8');
+  writeFileAtomic(getConfigPath(), JSON.stringify({ serverUrl: normalized }, null, 2));
   return normalized;
 }
 
@@ -169,10 +190,7 @@ function loadOrCreateDeviceId() {
     if (v && v.length >= 8) return v;
   } catch (err) {}
   const id = (crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex'));
-  try {
-    fs.mkdirSync(path.dirname(getDeviceIdPath()), { recursive: true });
-    fs.writeFileSync(getDeviceIdPath(), id, 'utf8');
-  } catch (err) {}
+  try { writeFileAtomic(getDeviceIdPath(), id, 0o600); } catch (err) {}
   return id;
 }
 
@@ -181,10 +199,7 @@ function loadDeviceToken() {
   try { return fs.readFileSync(getDeviceTokenPath(), 'utf8').trim() || null; } catch (err) { return null; }
 }
 function saveDeviceToken(token) {
-  try {
-    fs.mkdirSync(path.dirname(getDeviceTokenPath()), { recursive: true });
-    fs.writeFileSync(getDeviceTokenPath(), token, 'utf8');
-  } catch (err) {}
+  try { writeFileAtomic(getDeviceTokenPath(), token, 0o600); } catch (err) {}
 }
 
 let deviceId = null;
@@ -244,10 +259,7 @@ async function deviceRegister() {
     // share one approved system, never duplicate rows).
     if (data && data.device_id && data.device_id !== deviceId) {
       deviceId = data.device_id;
-      try {
-        fs.mkdirSync(path.dirname(getDeviceIdPath()), { recursive: true });
-        fs.writeFileSync(getDeviceIdPath(), deviceId, 'utf8');
-      } catch (err) {}
+      try { writeFileAtomic(getDeviceIdPath(), deviceId, 0o600); } catch (err) {}
     }
     return data;
   } catch (err) { return null; }
@@ -262,10 +274,7 @@ async function deviceHeartbeat() {
       const data = res.data;
       if (data && data.device_id && data.device_id !== deviceId) {
         deviceId = data.device_id;
-        try {
-          fs.mkdirSync(path.dirname(getDeviceIdPath()), { recursive: true });
-          fs.writeFileSync(getDeviceIdPath(), deviceId, 'utf8');
-        } catch (err) {}
+        try { writeFileAtomic(getDeviceIdPath(), deviceId, 0o600); } catch (err) {}
       }
       return data;
     }
@@ -273,59 +282,78 @@ async function deviceHeartbeat() {
   return null;
 }
 
+// Raw download from the configured Teacher origin (self-signed lab
+// cert): fetch() rejects that cert, which silently broke the whole
+// LAN update path on HTTPS Teachers.
+function requestBuffer(urlString, token) {
+  return new Promise((resolve, reject) => {
+    let target;
+    try { target = new URL(urlString); } catch (e) { reject(e); return; }
+    const lib = target.protocol === 'https:' ? require('https') : require('http');
+    const req = lib.get(target, {
+      rejectUnauthorized: false, timeout: 30000,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }, (res) => {
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        res.resume();
+        reject(new Error(`download failed (HTTP ${res.statusCode})`));
+        return;
+      }
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > 512 * 1024 * 1024) { req.destroy(new Error('update file too large')); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => resolve(Buffer.concat(chunks)));
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('Teacher did not answer in time')));
+    req.on('error', reject);
+  });
+}
+
 async function checkForUpdates() {
   // Teacher-hosted LAN update silently runs a Windows .exe (/S). On Linux
   // a .deb needs admin rights and an AppImage updates via electron-updater,
   // so never download an installer we cannot install (no retry loop).
   if (process.platform !== 'win32') return;
+  deviceToken = loadDeviceToken() || deviceToken;
   if (!serverUrl || !deviceToken) return;
+  const report = (body) => requestJson('POST', `${serverUrl}/api/kiosk/updates/result`, body, deviceToken).catch(() => {});
   try {
     // Don't update during active exams
     if (await examActive()) return;
-    const res = await fetch(`${serverUrl}/api/kiosk/updates/latest?version=${encodeURIComponent(app.getVersion())}&platform=${process.platform}`, {
-      headers: { Authorization: `Bearer ${deviceToken}` },
-    });
+    const res = await requestJson('GET',
+      `${serverUrl}/api/kiosk/updates/latest?version=${encodeURIComponent(app.getVersion())}&platform=${process.platform}`,
+      null, deviceToken);
     if (!res.ok) return;
-    const data = await res.json();
+    const data = res.data;
     if (!data || !data.available) return;
-    // report started
-    await fetch(`${serverUrl}/api/kiosk/updates/result`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
-      body: JSON.stringify({ from_version: app.getVersion(), to_version: data.version, status: 'started' }),
-    });
-    // download
-    const dl = await fetch(`${serverUrl}${data.downloadUrl}`, { headers: { Authorization: `Bearer ${deviceToken}` } });
-    if (!dl.ok) throw new Error('download failed');
-    const buf = Buffer.from(await dl.arrayBuffer());
+    await report({ from_version: app.getVersion(), to_version: data.version, status: 'started' });
+    const downloadUrl = /^https?:\/\//i.test(data.downloadUrl || '')
+      ? data.downloadUrl : `${serverUrl}${data.downloadUrl}`;
+    // Only ever download the installer from the configured Teacher.
+    if (new URL(downloadUrl).origin !== getServerOrigin()) throw new Error('update download is not from the configured Teacher');
+    const buf = await requestBuffer(downloadUrl, deviceToken);
     // verify checksum
     const hash = crypto.createHash('sha256').update(buf).digest('hex');
     if (hash !== data.checksum) throw new Error('checksum mismatch');
-    const tmpPath = path.join(app.getPath('temp'), path.basename(data.filename));
-    if (!/\.(exe|AppImage|deb)$/i.test(tmpPath)) throw new Error('unsupported update file');
+    const tmpPath = path.join(app.getPath('temp'), path.basename(data.filename || ''));
+    if (!/\.exe$/i.test(tmpPath)) throw new Error('unsupported update file');
     fs.writeFileSync(tmpPath, buf);
     // spawn installer silently
     const { spawn } = require('child_process');
     const child = spawn(tmpPath, ['/S'], { detached: true, stdio: 'ignore' });
-    child.on('exit', async (code) => {
-      const status = code === 0 ? 'success' : 'failed';
-      try {
-        await fetch(`${serverUrl}/api/kiosk/updates/result`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
-          body: JSON.stringify({ from_version: app.getVersion(), to_version: data.version, status, details: `exit=${code}` }),
-        });
-      } catch (e) {}
+    child.on('error', (e) => report({ from_version: app.getVersion(), to_version: data.version, status: 'failed', details: e.message }));
+    child.on('exit', (code) => {
+      report({ from_version: app.getVersion(), to_version: data.version,
+        status: code === 0 ? 'success' : 'failed', details: `exit=${code}` });
     });
     child.unref();
   } catch (err) {
-    try {
-      await fetch(`${serverUrl}/api/kiosk/updates/result`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
-        body: JSON.stringify({ from_version: app.getVersion(), to_version: null, status: 'failed', details: String(err && err.message) }),
-      });
-    } catch (e) {}
+    await report({ from_version: app.getVersion(), to_version: null, status: 'failed', details: String(err && err.message) });
   }
 }
 
@@ -356,15 +384,14 @@ async function refreshKioskStatus() {
     }
     if (!serverUrl) {
       const { discoverServers } = require('./discover');
-      const found = await discoverServers();
+      const found = await discoverServers({ verify: true });
       if (found.length) {
         serverUrl = found[0].url;
         try { saveConfig(serverUrl); } catch (e) {}
         try {
           const shared = path.join(sharedIdentityDir(), 'config.json');
           const existing = (() => { try { return JSON.parse(fs.readFileSync(shared, 'utf8')); } catch (e) { return {}; } })();
-          fs.mkdirSync(path.dirname(shared), { recursive: true });
-          fs.writeFileSync(shared, JSON.stringify({ ...existing, serverUrl }, null, 2), 'utf8');
+          writeFileAtomic(shared, JSON.stringify({ ...existing, serverUrl }, null, 2));
         } catch (e) {}
       }
     }
@@ -484,16 +511,20 @@ function createKioskWindow(assignmentTokenOverride) {
   Menu.setApplicationMenu(null);
 
   // Lock navigation to the configured server origin and student area.
+  // Read the origin live, not the one captured at window creation: if
+  // the Teacher's IP changes and a new Start arrives, the new origin
+  // must be allowed or every in-page navigation is blocked.
   mainWindow.webContents.on('will-navigate', (event, url) => {
     try {
       const u = new URL(url);
-      if (u.origin !== origin) {
+      const currentOrigin = getServerOrigin() || origin;
+      if (u.origin !== currentOrigin) {
         event.preventDefault();
         return;
       }
       if (!u.pathname.startsWith('/student-app')) {
         event.preventDefault();
-        mainWindow.loadURL(`${origin}/student-app/`);
+        mainWindow.loadURL(`${currentOrigin}/student-app/`);
         return;
       }
     } catch (err) {
@@ -536,7 +567,7 @@ function createKioskWindow(assignmentTokenOverride) {
     try {
       const u = new URL(url);
       if (!u.pathname.startsWith('/student-app')) {
-        mainWindow.loadURL(`${origin}/student-app/`);
+        mainWindow.loadURL(`${getServerOrigin() || origin}/student-app/`);
       }
     } catch (err) {
       // ignore
@@ -581,11 +612,23 @@ function createKioskWindow(assignmentTokenOverride) {
     }
   }
   if (!assignmentToken && process.env.CBT_ASSIGNMENT_TOKEN) assignmentToken = process.env.CBT_ASSIGNMENT_TOKEN;
+  kioskHasAssignment = !!assignmentToken;
+  // Alt+F4 / window close must not end an assigned exam: the hosted
+  // agent cannot see the window close, so the student would land on
+  // the desktop mid-exam with no relaunch. Teacher Stop uses
+  // destroy() (bypasses 'close'), and quit/update set isQuitting.
+  mainWindow.on('close', (event) => {
+    if (!WINDOWED && kioskHasAssignment && !isQuitting) {
+      event.preventDefault();
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
+    }
+  });
   const targetUrlFor = (tok) => tok
     ? `${serverUrl}/student-app/?at=${encodeURIComponent(tok)}`
     : `${serverUrl}/student-app/`;
   const unavailableUrl = `file://${path.join(__dirname, 'unavailable.html')}`;
   const loadWithRetry = async (attempt = 0) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     try {
       // Manual Open (no token passed): ask Teacher for this PC's
       // current assignment instead of showing Waiting forever.
@@ -595,11 +638,13 @@ function createKioskWindow(assignmentTokenOverride) {
           const res = await requestJson('GET', `${serverUrl}/api/kiosk/assignment`, null, deviceToken);
           if (res.ok && res.data && res.data.assignment) {
             assignmentToken = res.data.assignment.assignmentToken;
+            kioskHasAssignment = true;
           }
         }
       }
       await mainWindow.loadURL(targetUrlFor(assignmentToken));
     } catch (err) {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
       try { await mainWindow.loadFile(path.join(__dirname, 'unavailable.html')); } catch (e) {}
       setTimeout(() => loadWithRetry(attempt + 1), 3000);
     }
@@ -636,6 +681,7 @@ function createKioskWindow(assignmentTokenOverride) {
     if (kioskInterval) clearInterval(kioskInterval);
     if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
     if (updateTimer) { clearInterval(updateTimer); updateTimer = null; }
+    kioskHasAssignment = false;
     mainWindow = null;
   });
 }
@@ -658,6 +704,7 @@ if (!gotLock) {
       // the exam window alive after Teacher Stop Kiosk.
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
       mainWindow = null;
+      kioskHasAssignment = false;
       createStatusWindow(); // visibly back to Ready
       return;
     }
@@ -681,6 +728,7 @@ if (!gotLock) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
       if (newToken && serverUrl) {
+        kioskHasAssignment = true;
         const url = `${serverUrl}/student-app/?at=${encodeURIComponent(newToken)}`;
         mainWindow.loadURL(url).catch(() => {});
       }
@@ -758,7 +806,7 @@ ipcMain.handle('get-config', async () => {
 
 ipcMain.handle('discover-server', async () => {
   const { discoverServers } = require('./discover');
-  const found = await discoverServers();
+  const found = await discoverServers({ verify: true });
   return found;
 });
 
@@ -769,8 +817,7 @@ ipcMain.handle('save-config', async (_event, serverUrlInput) => {
     try {
       const shared = path.join(sharedIdentityDir(), 'config.json');
       const existing = (() => { try { return JSON.parse(fs.readFileSync(shared, 'utf8')); } catch (e) { return {}; } })();
-      fs.mkdirSync(path.dirname(shared), { recursive: true });
-      fs.writeFileSync(shared, JSON.stringify({ ...existing, serverUrl: normalized }, null, 2), 'utf8');
+      writeFileAtomic(shared, JSON.stringify({ ...existing, serverUrl: normalized }, null, 2));
     } catch (e) {}
     refreshKioskStatus();
     return { ok: true, serverUrl: normalized };

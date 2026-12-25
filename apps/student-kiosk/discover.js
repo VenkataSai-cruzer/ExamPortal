@@ -35,26 +35,34 @@ function probeServerUrl(url, { timeoutMs = 1500 } = {}) {
     let target;
     try { target = new URL('/api/health', url); } catch (e) { resolve(null); return; }
     const lib = target.protocol === 'https:' ? https : http;
+    let settled = false;
+    const settle = (value) => { if (!settled) { settled = true; resolve(value); } };
     const req = lib.get(target, { rejectUnauthorized: false, timeout: timeoutMs }, (res) => {
       let body = '';
-      res.on('data', (c) => { body += c; if (body.length > 65536) req.destroy(); });
+      res.on('data', (c) => {
+        body += c;
+        // Oversized reply is not a Teacher health check. Destroying the
+        // request alone never settles this promise (no 'end'/'error'/
+        // 'timeout' follows), which hung discovery/registration forever.
+        if (body.length > 65536) { settle(null); req.destroy(); }
+      });
       res.on('end', () => {
         try {
           const data = JSON.parse(body);
           const isTeacher = data.service === 'proctify-teacher' ||
             (data.status === 'ok' && data.frontendBuild !== undefined && data.version);
           if (res.statusCode === 200 && isTeacher) {
-            resolve({ url: target.origin, name: 'Proctify Teacher', address: target.hostname,
+            settle({ url: target.origin, name: 'Proctify Teacher', address: target.hostname,
               protocol: target.protocol.replace(':', ''), port: Number(target.port) || (target.protocol === 'https:' ? 443 : 80),
               local: target.hostname === '127.0.0.1' || target.hostname === 'localhost' });
             return;
           }
         } catch (e) {}
-        resolve(null);
+        settle(null);
       });
     });
-    req.on('timeout', () => { req.destroy(); resolve(null); });
-    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); settle(null); });
+    req.on('error', () => settle(null));
   });
 }
 
@@ -68,9 +76,18 @@ async function probeLocalTeacher({ ports = [3000], timeoutMs = 1500 } = {}) {
   return null;
 }
 
-async function discoverServers({ timeoutMs = 2500, discoveryPort = DEFAULT_DISCOVERY_PORT, localPorts, skipLocal = false } = {}) {
+async function discoverServers({ timeoutMs = 2500, discoveryPort = DEFAULT_DISCOVERY_PORT, localPorts, skipLocal = false, verify = false } = {}) {
   const local = skipLocal ? null : await probeLocalTeacher({ ports: localPorts });
-  const udpFound = await discoverServersUdp({ timeoutMs, discoveryPort });
+  let udpFound = await discoverServersUdp({ timeoutMs, discoveryPort });
+  if (verify) {
+    // A UDP reply alone proves nothing: any LAN device (or a stale
+    // Teacher in another lab) can announce itself. Only accept a
+    // candidate whose /api/health actually identifies as a Teacher
+    // before registering this PC (and its identity) with it.
+    const checked = await Promise.all(udpFound.map(async (f) =>
+      (await probeServerUrl(f.url, { timeoutMs: 2000 })) ? f : null));
+    udpFound = checked.filter(Boolean);
+  }
   const byUrl = new Map();
   if (local) byUrl.set(local.url, local);
   for (const f of udpFound) if (!byUrl.has(f.url)) byUrl.set(f.url, f);

@@ -665,9 +665,13 @@ function publishSeating(exam, adminId, ip) {
     }
   }
   if (!plan) {
-    const students = exam.class_id
-      ? db.prepare('SELECT id, admission_number FROM students WHERE class_id = ? AND active = 1 ORDER BY admission_number').all(exam.class_id)
-      : db.prepare('SELECT id, admission_number FROM students WHERE active = 1 ORDER BY admission_number').all();
+    // Numeric roll order (…9 before …10), matching Seating/Faculty —
+    // plain SQL text order would seat variable-length rolls wrongly.
+    const students = (exam.class_id
+      ? db.prepare('SELECT id, admission_number FROM students WHERE class_id = ? AND active = 1').all(exam.class_id)
+      : db.prepare('SELECT id, admission_number FROM students WHERE active = 1').all())
+      .sort((a, b) => String(a.admission_number).localeCompare(
+        String(b.admission_number), undefined, { numeric: true }));
     const partition = seatingDevices(db);
     const devices = partition.eligible;
     if (!students.length) return { status: 400, error: 'No students for this exam yet. Add/import students first.' };

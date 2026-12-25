@@ -142,7 +142,7 @@ router.post('/register', registerLimiter, (req, res) => {
 // the duplicate merges into the approved PC (system number/layout kept)
 // and the caller adopts the returned canonical device_id.
 router.post('/heartbeat', requireDevice, (req, res) => {
-  const { app_version } = req.body || {};
+  const { app_version, agent } = req.body || {};
   const ip = req.ip;
   db.prepare(`UPDATE kiosk_devices SET last_heartbeat = datetime('now'), last_seen_ip = ?, app_version = COALESCE(?, app_version), updated_at = datetime('now') WHERE device_id = ?`)
     .run(ip, app_version || null, req.device.device_id);
@@ -152,13 +152,69 @@ router.post('/heartbeat', requireDevice, (req, res) => {
     logActivity('kiosk', 'DEVICE_DUPLICATE_MERGED',
       `${req.device.device_id} -> ${canonical.device_id} ${canonical.system_number || ''}`, ip);
   }
+  // Command pull fallback: socket delivery alone can silently miss
+  // (socket not connected, duplicate agent identity, firewall). The
+  // background agent heartbeats every few seconds, so hand it the
+  // latest un-acked command here too; it dedupes by commandId and
+  // acks over HTTP. Only the agent asks (agent:true) so the kiosk
+  // window's own heartbeat can never steal a launch command.
+  let command = null;
+  if (agent) {
+    const cmd = db.prepare(`SELECT * FROM device_commands WHERE device_id = ? AND status = 'sent'
+      ORDER BY id DESC LIMIT 1`).get(canonical.device_id);
+    if (cmd) {
+      let payload = {};
+      try { payload = cmd.payload ? JSON.parse(cmd.payload) : {}; } catch (e) {}
+      if (cmd.command === 'STOP_EXAM') {
+        command = { type: 'stop', commandId: cmd.id, examId: payload.examId };
+      } else if (cmd.command === 'START_KIOSK') {
+        const { mintAssignment, currentAssignment } = require('../utils/kioskLaunch');
+        const cur = currentAssignment(canonical.device_id);
+        if (cur && Number(payload.examId) === Number(cur.examId)) {
+          command = { type: 'start', commandId: cmd.id, examId: cur.examId,
+            examTitle: cur.examTitle, studentId: cur.studentId,
+            assignmentToken: mintAssignment({ deviceId: canonical.device_id,
+              studentId: cur.studentId, examId: cur.examId }),
+            serverUrl: `${req.protocol}://${req.get('host')}` };
+        } else {
+          // Stale launch (exam stopped/moved): cancel, never open wrong exam.
+          db.prepare(`UPDATE device_commands SET status = 'acked', acked_at = datetime('now') WHERE id = ?`).run(cmd.id);
+        }
+      }
+    }
+  }
   res.json({
     ok: true, is_active: !!canonical.is_active, server_time: Date.now(),
     device_id: canonical.device_id,
     system_number: canonical.system_number || null,
     approved: !!canonical.approved,
     merged: canonical.device_id !== req.device.device_id,
+    command,
   });
+});
+
+// Agent acks a command it acted on (socket ack does the same).
+router.post('/command-ack', requireDevice, (req, res) => {
+  const { commandId, status } = req.body || {};
+  if (!commandId) return res.status(400).json({ error: 'commandId required.' });
+  db.prepare(`UPDATE device_commands SET status = ?, acked_at = datetime('now')
+    WHERE id = ? AND device_id = ?`)
+    .run(status === 'failed' ? 'failed' : 'acked', commandId, req.device.device_id);
+  res.json({ ok: true });
+});
+
+// Manual Open Exam Kiosk: hand this PC its current assignment token
+// so the window never sits on "Waiting for your exam" when the
+// teacher already started the kiosk for it.
+router.get('/assignment', requireDevice, (req, res) => {
+  const { mintAssignment, currentAssignment } = require('../utils/kioskLaunch');
+  const current = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(req.device.device_id);
+  const canonical = mergeDuplicateDevices(db, current);
+  const cur = currentAssignment(canonical.device_id);
+  if (!cur) return res.json({ assignment: null });
+  res.json({ assignment: { examId: cur.examId, examTitle: cur.examTitle,
+    assignmentToken: mintAssignment({ deviceId: canonical.device_id,
+      studentId: cur.studentId, examId: cur.examId }) } });
 });
 
 // Server health (public)

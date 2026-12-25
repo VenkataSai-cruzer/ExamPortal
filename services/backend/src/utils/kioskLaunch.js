@@ -20,6 +20,41 @@ function nextSystemNumber() {
 
 function isOnline(dev) { return isDeviceOnline(dev); }
 
+// Mint a fresh assignment token + pending session for one seated PC.
+// Used by Start Kiosk, heartbeat command delivery and manual Open, so
+// every entry path hands the kiosk a token that actually logs in.
+function mintAssignment({ deviceId, studentId, examId, actorId }) {
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const token = jwt.sign(
+    { deviceId, studentId, examId: Number(examId), nonce },
+    JWT_SECRET, { expiresIn: '4h' }
+  );
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const expiresAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
+  db.prepare(
+    `INSERT INTO device_sessions (device_id, exam_id, student_id, assignment_token, status, expires_at, created_by)
+     VALUES (?,?,?,?, 'pending', ?, ?)`
+  ).run(deviceId, examId, studentId, tokenHash, expiresAt, actorId || null);
+  return token;
+}
+
+// Current valid assignment for a PC, if its exam is in lobby/live and
+// the student has not submitted. Returns null otherwise.
+function currentAssignment(deviceId) {
+  const row = db.prepare(`
+    SELECT sa.student_id, sp.exam_id FROM seating_assignments sa
+    JOIN seating_plans sp ON sp.id = sa.plan_id AND sp.status = 'locked'
+    JOIN exams e ON e.id = sp.exam_id
+    WHERE sa.device_id = ? AND e.flow_state IN ('kiosk_lobby','live')
+    ORDER BY sp.id DESC LIMIT 1`).get(deviceId);
+  if (!row) return null;
+  const submitted = db.prepare(`SELECT id FROM exam_attempts WHERE exam_id = ? AND student_id = ?
+    AND status IN ('submitted','auto_submitted')`).get(row.exam_id, row.student_id);
+  if (submitted) return null;
+  const exam = db.prepare('SELECT id, title FROM exams WHERE id = ?').get(row.exam_id);
+  return { examId: row.exam_id, examTitle: exam && exam.title, studentId: row.student_id };
+}
+
 function startKiosksForPlan({ examId, planId, io, serverUrl, actorId, ip, onlyDeviceId }) {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ? AND exam_id = ?').get(planId, examId);
   if (!plan) return { error: 'Seating plan not found.', status: 404 };
@@ -149,4 +184,4 @@ function autoLaunchKiosks({ exam, io, serverUrl, actorId, ip }) {
   };
 }
 
-module.exports = { startKiosksForPlan, autoLaunchKiosks, isOnline, physicalOrder, nextSystemNumber };
+module.exports = { startKiosksForPlan, autoLaunchKiosks, isOnline, physicalOrder, nextSystemNumber, mintAssignment, currentAssignment };

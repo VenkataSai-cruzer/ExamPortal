@@ -271,8 +271,19 @@ function connect() {
   socket.on('device:ack', (payload) => log('device:ack ' + JSON.stringify(payload || {})));
 }
 
+const handledCommands = new Set();
 function deviceAck(commandId, status) {
-  if (socket && commandId) socket.emit('device:ack', { commandId, status });
+  if (!commandId) return;
+  if (socket && socket.connected) socket.emit('device:ack', { commandId, status });
+  // HTTP ack too: if the socket is the thing that is broken, the
+  // command must still stop being re-delivered on every heartbeat.
+  if (serverUrl && deviceToken) {
+    fetch(`${serverUrl}/api/kiosk/command-ack`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
+      body: JSON.stringify({ commandId, status }),
+    }).catch(() => {});
+  }
 }
 
 // ---------------- kiosk process control ----------------
@@ -282,7 +293,11 @@ function stopKioskProcess() {
   if (HOSTED) {
     // Kiosk window lives in the agent host process: ask it to close the
     // window; never taskkill the host or the agent dies with it.
-    try { spawn(KIOSK_EXE, ['--stop-kiosk'], { detached: true, stdio: 'ignore' }).unref(); } catch (e) {}
+    try {
+      const p = spawn(KIOSK_EXE, ['--stop-kiosk'], { detached: true, stdio: 'ignore' });
+      p.on('error', (e) => log('Stop kiosk spawn failed: ' + e.message));
+      p.unref();
+    } catch (e) { log('Stop kiosk spawn failed: ' + e.message); }
     kioskProcess = null;
     return;
   }
@@ -373,6 +388,10 @@ function launchKiosk(payload, isFallbackRetry) {
 }
 
 function handleStart(payload) {
+  if (payload && payload.commandId) {
+    if (handledCommands.has(payload.commandId)) return; // socket + heartbeat both delivered
+    handledCommands.add(payload.commandId);
+  }
   intentionalStop = false;
   restartCount = 0;
   activePayload = payload || {};
@@ -400,6 +419,10 @@ function handleStart(payload) {
 }
 
 function handleStop(payload) {
+  if (payload && payload.commandId) {
+    if (handledCommands.has(payload.commandId)) return;
+    handledCommands.add(payload.commandId);
+  }
   intentionalStop = true;
   activePayload = null;
   restartCount = 0;
@@ -417,7 +440,7 @@ async function heartbeatOnce() {
     const res = await fetch(`${serverUrl}/api/kiosk/heartbeat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
-      body: JSON.stringify({ app_version: (cfg && cfg.agentVersion) || 'agent-1.0.0' }),
+      body: JSON.stringify({ app_version: (cfg && cfg.agentVersion) || 'agent-1.0.0', agent: true }),
     });
     if (res.status === 401 || res.status === 403) { recoverRegistration(`heartbeat ${res.status}`); return; }
     if (res.ok) {
@@ -431,10 +454,18 @@ async function heartbeatOnce() {
       if (data && adoptDeviceId(data.device_id) && socket && socket.connected) {
         socket.emit('device:identify', { token: deviceToken });
       }
+      // Command pull fallback (see backend heartbeat): Start/Stop must
+      // arrive even when the socket never connected.
+      if (data && data.command) {
+        const c = data.command;
+        log(`Heartbeat command: ${c.type} #${c.commandId}`);
+        if (c.type === 'start') handleStart(c);
+        else if (c.type === 'stop') handleStop(c);
+      }
     }
   } catch (e) { /* retry on next tick */ }
 }
-setInterval(heartbeatOnce, 15000);
+setInterval(heartbeatOnce, 5000);
 
 (async function bootstrap() {
   await ensureServerUrl();

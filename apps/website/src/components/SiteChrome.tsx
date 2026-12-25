@@ -68,6 +68,8 @@ export function SiteHeader() {
   }, []);
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { setOpen(false); toggleRef.current?.focus(); }
     };
@@ -77,6 +79,7 @@ export function SiteHeader() {
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onPointer);
     return () => {
+      document.body.style.overflow = prevOverflow;
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onPointer);
     };

@@ -222,7 +222,7 @@ test('setup scripts self-heal: winget full path, pip retry, half-venv, step mark
     repo, 'apps', 'teacher', 'src', 'pages', 'admin', 'CCTV.tsx'), 'utf8');
   // A previous failed setup must not cancel a new run's auto-start.
   assert.match(ui, /setupClickedAt/);
-  assert.match(ui, /step \$\{native\.setup\.step/);
+  assert.match(ui, /step \$\{native\?\.setup\?\.step/);
 });
 
 test('one-time CCTV: detection auto-resumes on backend start, Stop respected', () => {
@@ -238,6 +238,6 @@ test('one-time CCTV: detection auto-resumes on backend start, Stop respected', (
   assert.match(server, /resumeNativeDetection\(PORT\)/);
   const ui = fs.readFileSync(path.join(
     repo, 'apps', 'teacher', 'src', 'pages', 'admin', 'CCTV.tsx'), 'utf8');
-  assert.match(ui, /Start detection automatically when Teacher opens/);
+  assert.match(ui, /Start automatically when Teacher opens/);
   assert.match(ui, /Camera offline — retrying automatically/);
 });

@@ -63,6 +63,14 @@ npm run installers:validate
 npm run dist:teacher
 npm run dist:student
 ```
+Beta release: versions are aligned at `0.1.0-beta.1`. When the owner
+approves, push ONE tag `v0.1.0-beta.1` (tag must match `package.json`
+versions exactly). The workflow publishes it as a GitHub
+**prerelease**; the website Downloads page lists prereleases labelled
+**Beta release**, and beta installs auto-update only to newer beta
+releases (stable builds never see prereleases). Draft notes:
+`docs/BETA-RELEASE-NOTES.md`. A later stable release bumps versions
+to `0.1.0` and tags `v0.1.0`.
 Release: push ONE tag `vX.Y.Z`. GitHub Actions runs the Windows and
 Linux jobs from this one repo and publishes ONE GitHub Release with
 Teacher Windows `.exe`, Student Windows `.exe`, Teacher Linux `.deb` +

@@ -42,6 +42,8 @@ async function examActive() {
 function setupAutoUpdater() {
   if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) return;
   autoUpdater.channel = 'student';
+  // Beta builds follow beta releases; stable builds never see them.
+  autoUpdater.allowPrerelease = app.getVersion().includes('-');
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on('update-downloaded', async () => {

@@ -86,7 +86,31 @@ router.get('/available', (req, res) => {
       FROM seating_assignments sa JOIN seating_plans sp ON sp.id = sa.plan_id
       LEFT JOIN kiosk_devices kd ON kd.device_id = sa.device_id
       WHERE sp.exam_id = ? AND sa.student_id = ? ORDER BY sp.id DESC LIMIT 1`).get(e.id, student.id);
-    const presence = getPresence(db, e.id, student.id);
+    let presence = getPresence(db, e.id, student.id);
+    // Presence is automatic: the assigned PC showing this student's
+    // lobby is the proof, no "I am present" tap. Only a valid device
+    // binding for this exam counts, and a faculty absent mark is
+    // never auto-overridden — the teacher undoes it in Live Monitor.
+    if (!presence && (!attempt || attempt.status === 'in_progress')) {
+      const flow = e.flow_state || (e.is_released ? 'live' : 'seating_published');
+      const binding = ['seating_published', 'kiosk_lobby', 'live'].includes(flow)
+        ? getDeviceBinding(req, e.id) : null;
+      if (binding) {
+        const confirmed = confirmPresence(db, {
+          examId: e.id, studentId: student.id, deviceId: binding.deviceId,
+        });
+        presence = confirmed.row;
+        if (confirmed.changed) {
+          logActivity(req.student.admissionNumber, 'IDENTITY_CONFIRMED',
+            `exam=${e.id} system=${binding.device.system_number || binding.deviceId} (lobby connected)`, req.ip);
+          recordExamEvent(req, {
+            examId: e.id, attemptId: attempt?.id || null, studentId: student.id,
+            type: 'identity_confirmed',
+            detail: 'Present in lobby on assigned system',
+          });
+        }
+      }
+    }
     return {
       id: e.id,
       title: e.title,
@@ -123,11 +147,11 @@ router.get('/available', (req, res) => {
   res.json({ exams: withStatus });
 });
 
-// Lobby identity confirm: "I am present — this is me", tapped on the
-// assigned lab PC (students have no phones in the lab). Requires the
-// same device binding as starting, so presence can only be confirmed
-// from the assigned system. Idempotent; confirming after being marked
-// absent (late arrival) flips the student back to present.
+// Lobby presence is automatic (see /available): the assigned PC
+// showing the student's lobby confirms presence, no tap needed. This
+// endpoint is kept for older kiosk builds; it requires the same
+// device binding as starting and is idempotent. It never overrides
+// a faculty absent mark — the teacher undoes that in Live Monitor.
 router.post('/:examId/confirm-presence', (req, res) => {
   const binding = getDeviceBinding(req, req.params.examId);
   if (!binding) return rejectBinding(req, res, 'confirm-presence without binding');
@@ -147,16 +171,23 @@ router.post('/:examId/confirm-presence', (req, res) => {
   if (attempt && attempt.status !== 'in_progress') {
     return res.status(409).json({ error: 'You have already completed this exam.' });
   }
-  const { row, changed, wasAbsent } = confirmPresence(db, {
+  const existing = getPresence(db, exam.id, student.id);
+  if (existing && existing.status === 'absent') {
+    return res.status(403).json({
+      error: 'You are marked absent for this exam. Please tell your teacher.',
+      code: 'MARKED_ABSENT',
+    });
+  }
+  const { row, changed } = confirmPresence(db, {
     examId: exam.id, studentId: student.id, deviceId: binding.deviceId,
   });
   if (changed) {
     logActivity(req.student.admissionNumber, 'IDENTITY_CONFIRMED',
-      `exam=${exam.id} system=${binding.device.system_number || binding.deviceId}${wasAbsent ? ' (was marked absent)' : ''}`, req.ip);
+      `exam=${exam.id} system=${binding.device.system_number || binding.deviceId} (lobby connected)`, req.ip);
     recordExamEvent(req, {
       examId: exam.id, attemptId: attempt?.id || null, studentId: student.id,
       type: 'identity_confirmed',
-      detail: wasAbsent ? 'Confirmed present on assigned system (was marked absent)' : 'Confirmed present on assigned system',
+      detail: 'Present in lobby on assigned system',
     });
   }
   res.json({
@@ -168,7 +199,7 @@ router.post('/:examId/confirm-presence', (req, res) => {
     system_number: binding.device.system_number || null,
     lab_row: binding.device.lab_row ?? null,
     lab_seat: binding.device.lab_seat ?? null,
-    message: 'Presence confirmed. Please wait for your teacher to start the exam.',
+    message: 'Please wait for your teacher to start the exam.',
   });
 });
 
@@ -210,13 +241,13 @@ router.post('/:examId/start', (req, res) => {
   if (!existingAttempt && !exam.is_released) {
     return res.status(403).json({ error: 'This exam has not been started by your teacher yet. Please wait.' });
   }
-  // Marked absent by faculty: confirm presence on this PC first (late
-  // arrival) or ask the teacher to undo the absent mark.
+  // Marked absent by faculty: the teacher undoes the absent mark in
+  // Live Monitor (late arrival), then the lobby confirms presence.
   if (!existingAttempt) {
     const presence = getPresence(db, exam.id, req.student.id);
     if (presence && presence.status === 'absent') {
       return res.status(403).json({
-        error: 'You are marked absent for this exam. Tap "I am present" on this screen, or tell your teacher.',
+        error: 'You are marked absent for this exam. Please tell your teacher.',
         code: 'MARKED_ABSENT',
       });
     }

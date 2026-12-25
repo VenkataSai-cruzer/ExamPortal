@@ -216,9 +216,10 @@ CREATE TABLE IF NOT EXISTS exam_events (
 );
 CREATE INDEX IF NOT EXISTS idx_exam_events_exam ON exam_events(exam_id, id);
 
--- Lobby identity/attendance: student confirms "I am present" on the
--- assigned lab PC (no phones in lab); faculty may mark absent (undoable).
--- No row = not confirmed yet. Absent rows are excluded from expected-
+-- Lobby presence/attendance: automatic when the assigned lab PC shows
+-- the student's lobby; faculty may mark absent (undoable, never
+-- auto-overridden). No row = not in lobby yet. Absent rows are
+-- excluded from expected-
 -- present counts (CCTV person count, preflight, live summary).
 CREATE TABLE IF NOT EXISTS exam_presence (
   exam_id      INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,

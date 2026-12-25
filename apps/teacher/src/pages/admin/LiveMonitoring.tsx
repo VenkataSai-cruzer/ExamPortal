@@ -98,7 +98,7 @@ const EVENT_LABELS: Record<string, string> = {
   exam_paused: 'Exam paused by teacher',
   exam_resumed: 'Exam resumed by teacher',
   system_reassigned: 'Moved to spare system',
-  identity_confirmed: 'Confirmed present on assigned system',
+  identity_confirmed: 'Present in lobby on assigned system',
   marked_absent: 'Marked absent by faculty',
   absent_undone: 'Absent mark removed by faculty',
 };
@@ -532,8 +532,8 @@ export default function LiveMonitoring() {
       {summary && (
         <div className="grid grid-cols-2 lg:grid-cols-5 xl:grid-cols-10 gap-3">
           {[
-            { label: 'Present (confirmed)', value: summary.confirmed ?? 0, dot: 'status-dot-green' },
-            { label: 'Not confirmed', value: summary.not_confirmed ?? 0, dot: 'status-dot-amber' },
+            { label: 'Present in lobby', value: summary.confirmed ?? 0, dot: 'status-dot-green' },
+            { label: 'Not in lobby yet', value: summary.not_confirmed ?? 0, dot: 'status-dot-amber' },
             { label: 'Absent', value: summary.absent ?? 0, dot: 'status-dot-grey' },
             { label: 'Expected present', value: summary.expected_present ?? summary.total, dot: 'status-dot-blue' },
             { label: 'Writing now', value: summary.in_progress, dot: 'status-dot-green' },
@@ -562,7 +562,7 @@ export default function LiveMonitoring() {
             <option value="flagged">Flagged / system issue</option>
             <option value="offline">Offline / system not responding</option>
             <option value="waiting">Waiting / not started</option>
-            <option value="not_confirmed">Not confirmed present</option>
+            <option value="not_confirmed">Not in lobby yet</option>
             <option value="absent">Absent</option>
           </select>
           {(studentSearch || studentFilter !== 'all') && (
@@ -616,7 +616,7 @@ export default function LiveMonitoring() {
                     <div key={reason} className="text-amber-700 font-medium">{reason}</div>
                   ))}
                   <div className={s.absent ? 'text-gray-500 font-medium' : s.identity_status === 'confirmed' ? 'text-emerald-700 font-medium' : 'text-amber-700 font-medium'}>
-                    {s.absent ? 'Absent (excluded from counts)' : s.identity_status === 'confirmed' ? 'Present — identity confirmed' : 'Not confirmed present yet'}
+                    {s.absent ? 'Absent (excluded from counts)' : s.identity_status === 'confirmed' ? 'Present in lobby' : 'Not in lobby yet'}
                   </div>
                   <div>{s.answered_count}/{s.total_questions ?? '—'} answered{s.flagged_count > 0 ? ` · ${s.flagged_count} marked` : ''}</div>
                   {snapshot?.exam?.adaptive && <div className="capitalize">Level: {s.current_difficulty || '—'}</div>}

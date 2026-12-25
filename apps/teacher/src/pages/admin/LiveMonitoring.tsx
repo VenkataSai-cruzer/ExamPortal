@@ -408,7 +408,7 @@ export default function LiveMonitoring() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Live Monitor</h1>
-          <p className="page-subtitle">Seated students, system health, progress and flags. If a PC gets stuck, move the student to a spare system — answers and time are preserved. <a className="text-brand-600 hover:underline" href="/admin/lab-companion">Lab Companion (phone)</a> · <a className="text-brand-600 hover:underline" href="/admin/cctv">CCTV</a></p>
+          <p className="page-subtitle">Seated students, progress and flags. <a className="text-brand-600 hover:underline" href="/admin/lab-companion">Lab Companion</a> · <a className="text-brand-600 hover:underline" href="/admin/cctv">CCTV</a></p>
         </div>
         <div className="flex gap-2 items-center">
           <select
@@ -494,14 +494,8 @@ export default function LiveMonitoring() {
       {cctvPopup && (
         <div className={`card p-3 flex flex-wrap items-center justify-between gap-3 ${isMockAlert(cctvPopup) ? 'bg-blue-50 border-blue-300' : 'bg-amber-50 border-amber-300'}`} role="alert">
           <div className={`${isMockAlert(cctvPopup) ? 'text-blue-900' : 'text-amber-900'} font-medium min-w-0 break-words`}>
-            {isMockAlert(cctvPopup) && <span className="badge-primary mr-2">TEST — mock alert</span>}
-            {isMockAlert(cctvPopup) ? 'Mock CCTV alert (test only, no camera saw this): ' : 'CCTV alert: '}
-            {cctvPopup.detail || cctvPopup.label} ({cctvPopup.camera || 'camera'})
-            <span className={`block text-xs font-normal ${isMockAlert(cctvPopup) ? 'text-blue-700' : 'text-amber-700'}`}>
-              {isMockAlert(cctvPopup)
-                ? 'Sent from the CCTV page test buttons to prove pop-up/sound. Not a real detection.'
-                : 'Evidence for teacher review only — look before acting. No automatic punishment.'}
-            </span>
+            {isMockAlert(cctvPopup) && <span className="badge-primary mr-2">TEST</span>}
+            CCTV alert: {cctvPopup.detail || cctvPopup.label} ({cctvPopup.camera || 'camera'})
           </div>
           <div className="flex gap-2">
             <button className="btn-secondary btn-sm" onClick={async () => {
@@ -517,7 +511,7 @@ export default function LiveMonitoring() {
         <div className="card p-3">
           <div className="flex items-center justify-between mb-2">
             <h2 className="font-semibold text-gray-900">CCTV alerts</h2>
-            <Link className="text-sm text-brand-600 hover:underline" to="/admin/cctv">Open CCTV setup</Link>
+            <Link className="text-sm text-brand-600 hover:underline" to="/admin/cctv">CCTV</Link>
           </div>
           <ul className="divide-y divide-gray-100 text-sm">
             {cctvAlerts.slice(0, 5).map((e: any) => (
@@ -525,7 +519,6 @@ export default function LiveMonitoring() {
                 <span className={`min-w-0 break-words ${e.acknowledged_at ? 'text-gray-400' : isMockAlert(e) ? 'text-blue-800' : 'text-amber-800 font-medium'}`}>
                   {isMockAlert(e) && <span className="badge-primary mr-2">TEST</span>}
                   {e.detail || e.label} · {e.camera || 'camera'}
-                  {isMockAlert(e) ? ' — mock test, not a real detection' : ''}
                 </span>
                 <span className="text-xs text-gray-400 shrink-0">
                   {new Date(e.created_at.replace(' ', 'T') + 'Z').toLocaleTimeString()}

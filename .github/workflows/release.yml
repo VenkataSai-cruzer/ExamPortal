@@ -38,9 +38,12 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Install dependencies
+        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           cd apps/teacher; npm ci; npm run build; npm run build:student; cd ../..
-          cd services/backend; npm ci --omit=dev; cd ../..
+          cd services/backend; npm ci --omit=dev --ignore-scripts; cd ../..
           cd services/kiosk-agent; npm ci --omit=dev; cd ../..
           cd apps/teacher-installer; npm ci; cd ../..
           cd apps/student-kiosk; npm ci; cd ../..
@@ -83,7 +86,7 @@ jobs:
       - name: Install dependencies
         run: |
           (cd apps/teacher && npm ci && npm run build && npm run build:student)
-          (cd services/backend && npm ci --omit=dev)
+          (cd services/backend && npm ci --omit=dev --ignore-scripts)
           (cd services/kiosk-agent && npm ci --omit=dev)
           (cd apps/teacher-installer && npm ci)
           (cd apps/student-kiosk && npm ci)

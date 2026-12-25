@@ -14,4 +14,6 @@
   <url><loc>https://proctify.pages.dev/license</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
   <url><loc>https://proctify.pages.dev/acceptable-use</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
   <url><loc>https://proctify.pages.dev/data-retention</loc><changefreq>yearly</changefreq><priority>0.4</priority></url>
+  <url><loc>https://proctify.pages.dev/changelog</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://proctify.pages.dev/status</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>
 </urlset>

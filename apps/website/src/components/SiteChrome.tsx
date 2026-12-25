@@ -141,6 +141,8 @@ const FOOTER_COLS: Array<[string, Array<[string, string]>]> = [
   ]],
   ['Help', [
     ['/support', 'Support & FAQ'],
+    ['/changelog', 'Changelog'],
+    ['/status', 'Service status'],
     ['/contact', 'Contact'],
   ]],
   ['Legal', [

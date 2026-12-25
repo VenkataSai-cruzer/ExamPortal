@@ -13,6 +13,7 @@ const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
 
 const db = require('./db/db'); // initializes DB on first import
+require('./utils/crashLog').installCrashHandlers(db.DATA_DIR);
 const { getLocalIPs, getPrimaryLocalIP } = require('./utils/network');
 const clientTracker = require('./utils/clientTracker');
 const { finalizeExpiredAttempts } = require('./utils/finalizeAttempt');

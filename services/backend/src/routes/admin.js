@@ -13,6 +13,18 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 
 
 router.use(requireAdmin);
 
+// -------------------- Diagnostics / support bundle --------------------
+// One-click export like VS Code/Slack "Export diagnostics": versions,
+// platform, DB integrity + counts, redacted log tails. Admin-only,
+// generated locally, nothing uploaded automatically.
+router.get('/diagnostics', (req, res) => {
+  const { buildDiagnostics } = require('../utils/diagnostics');
+  const bundle = buildDiagnostics(db);
+  logActivity('admin', 'DIAGNOSTICS_EXPORTED', '', req.ip);
+  res.setHeader('Content-Disposition', `attachment; filename="proctify-diagnostics-${bundle.version}.json"`);
+  res.json(bundle);
+});
+
 // -------------------- Server / Network status --------------------
 router.get('/server-status', (req, res) => {
   const clients = clientTracker.getUniqueClients();

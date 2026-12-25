@@ -4,6 +4,21 @@ const fs = require('fs');
 const crypto = require('crypto');
 const os = require('os');
 
+// Local crash capture (no upload): append to crash.log in userData so
+// support can read it via the diagnostics export.
+function recordCrash(kind, err) {
+  try {
+    const dir = app.getPath('userData');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'crash.log');
+    if (fs.existsSync(file) && fs.statSync(file).size > 1024 * 1024) fs.renameSync(file, file + '.old');
+    fs.appendFileSync(file, `\n--- ${kind} ${new Date().toISOString()} v${app.getVersion()} ---\n${(err && err.stack) || err}\n`);
+  } catch (_) {}
+}
+process.on('uncaughtException', (err) => { recordCrash('uncaughtException', err); console.error('[crash]', err); });
+process.on('unhandledRejection', (err) => { recordCrash('unhandledRejection', err); console.error('[crash]', err); });
+
+
 const DEVICE_ID_FILE = 'device-id.txt';
 const DEVICE_TOKEN_FILE = 'device-token.txt';
 

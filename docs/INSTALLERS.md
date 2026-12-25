@@ -30,8 +30,13 @@ else — no Node, Python or Docker by hand.
   (database, `.env`, certificates) lives in the app-data folder and is
   **preserved on uninstall/reinstall**; data from the old
   "ExamPortal Server" install is copied over automatically.
-- Starts at login (tray icon where the desktop has one; on Linux a
-  manual launch opens the dashboard), dashboard opens from tray/shortcut.
+- Real desktop app: double-clicking **Proctify Teacher** opens the
+  dashboard in its own app window (not the browser). Closing the window
+  hides it to the tray and the lab server keeps running for kiosks and
+  the mobile companion; tray **Quit** stops it. Login autostart stays
+  hidden in the tray. Tray also has **Copy mobile address** (open that
+  `https://<teacher-IP>:3000` on a phone on the same Wi-Fi/LAN) and an
+  advanced **Open in browser** fallback.
 - CCTV detection: verified model is bundled at packaging time. CCTV page
   Start detection sets up automatically on first start: it creates the
   detector environment in writable app data (installing Python 3.12 via

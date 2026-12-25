@@ -30,7 +30,9 @@
       "linux-autostart.js",
       "preload.js",
       "first-run.html",
-      "package.json"
+      "package.json",
+      "loading.html",
+      "icon.png"
     ],
     "extraResources": [
       {

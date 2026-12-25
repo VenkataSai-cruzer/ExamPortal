@@ -28,6 +28,7 @@ check('Student NSIS autostart include', student.build.nsis.include === 'installe
 check('Student hidden agent mode', read('apps/student-kiosk/main.js').includes("'--agent'") && read('apps/student-kiosk/main.js').includes('startBundledAgent'));
 check('Agent hosted stop (no taskkill host)', read('services/kiosk-agent/agent.js').includes('CBT_KIOSK_HOSTED'));
 check('Teacher first-run + login item', read('apps/teacher-installer/main.js').includes('showFirstRunWindow') && read('apps/teacher-installer/main.js').includes('setLoginItemSettings'));
+check('Teacher is a real app window (not browser)', read('apps/teacher-installer/main.js').includes('new BrowserWindow({') && read('apps/teacher-installer/main.js').includes("loadURL(dashboardUrl())") && read('apps/teacher-installer/main.js').includes('Close = hide to tray') && teacher.build.files.includes('loading.html') && teacher.build.files.includes('icon.png'));
 check('Teacher legacy data migration', read('apps/teacher-installer/main.js').includes('migrateLegacyUserData'));
 check('Linux targets both', teacher.build.linux.target.includes('AppImage') && student.build.linux.target.includes('AppImage'));
 check('Linux deb primary both', teacher.build.linux.target[0] === 'deb' && student.build.linux.target[0] === 'deb');

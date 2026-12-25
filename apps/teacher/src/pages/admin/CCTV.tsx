@@ -81,12 +81,10 @@ export default function CCTV() {
   const { showToast } = useToast();
   const [slots, setSlots] = useState<Record<number, CameraSlot | null>>({ 1: null, 2: null });
   const [settings, setSettings] = useState<Settings>({ sound_enabled: true, popup_enabled: true, expected_people_override: null });
-  const [frigateConfigured, setFrigateConfigured] = useState(false);
   const [detection, setDetection] = useState<Detection | null>(null);
   const [native, setNative] = useState<NativeStatus | null>(null);
   const [testedPreview, setTestedPreview] = useState<Record<number, string>>({});
   const [expectedPeople, setExpectedPeople] = useState<number | null>(null);
-  const [checklist, setChecklist] = useState<{ key: string; label: string; done: boolean }[]>([]);
   const [events, setEvents] = useState<CctvEvent[]>([]);
   const [forms, setForms] = useState<Record<number, { name: string; stream_url: string; zone_preset: string }>>({
     1: { name: 'Camera 1', stream_url: '', zone_preset: 'rows' },
@@ -113,11 +111,9 @@ export default function CCTV() {
       ]);
       setSlots(setup.data.cameras);
       setSettings(setup.data.settings);
-      setFrigateConfigured(!!setup.data.frigateConfigured);
       setDetection(setup.data.detection || null);
       setNative(setup.data.native || null);
       setExpectedPeople(setup.data.expectedPeople);
-      setChecklist(setup.data.checklist || []);
       setEvents(ev.data.events || []);
       setLoadError('');
       setLoaded(true);
@@ -314,300 +310,168 @@ export default function CCTV() {
     );
   }
 
+  const framesFlowing = !!native?.health?.framesFlowing;
+  const setupRunning = !!native?.setup?.running;
+  const personCount = native?.health?.personCount ?? 0;
+  const statusText = setupRunning
+    ? `Setting up detection — step ${native?.setup?.step?.current ?? 1} of ${native?.setup?.step?.total ?? 4}: ${native?.setup?.step?.label ?? 'Working'}`
+    : framesFlowing
+      ? 'Detection ON — frames flowing'
+      : native?.running
+        ? 'Camera offline — retrying automatically'
+        : native?.nextRestartAt
+          ? 'Detection restarting…'
+          : 'Detection OFF';
+  const statusDetail = setupRunning
+    ? 'First setup can take a few minutes.'
+    : framesFlowing
+      ? `${personCount} person(s) now${expectedPeople !== null ? ` · expected ${expectedPeople}` : ''}`
+      : native?.running
+        ? 'Check the camera is streaming on the same network.'
+        : !hasSavedCamera
+          ? 'Save a camera below to start.'
+          : native?.setup?.ok === false && native.setup.error
+            ? native.setup.error
+            : !native?.running && native?.lastExit && !native.lastExit.stoppedByTeacher
+              ? `Detector stopped (code ${native.lastExit.code ?? '?'}). Press Start detection.`
+              : '';
+  const unreviewed = events.filter((e) => !e.acknowledged_at).length;
+
   return (
     <div className="page-section">
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">CCTV</h1>
-          <p className="page-subtitle">
-            Two lab cameras, person/phone tracking, abnormal-movement alerts.
-            Alerts are evidence for teacher review only — never automatic punishment.
+          <p className="page-subtitle" role="status">
+            <span className={framesFlowing ? 'text-emerald-700 font-medium' : 'font-medium'}>{statusText}</span>
+            {statusDetail ? ` · ${statusDetail}` : ''}
           </p>
         </div>
-        <span className={`${frigateConfigured ? 'badge-success' : 'badge-neutral'} max-w-full break-words text-left`}>
-          {!loaded ? 'Checking detection…' : frigateConfigured ? (native?.running ? 'Detection ON — native, frames flowing' : 'Detection ON — Frigate connected') : native?.running ? 'Detector running — no frames yet' : 'Detection OFF'}
-        </span>
+        {native?.running ? (
+          <button className="btn-secondary" disabled={busy === 'native-stop'}
+            onClick={() => nativeAction('stop')}>
+            {busy === 'native-stop' ? 'Stopping…' : 'Stop detection'}
+          </button>
+        ) : (
+          <button className="btn-primary" disabled={busy === 'native-start' || busy === 'native-setup' || setupRunning || !!startBlocker}
+            title={startBlocker || undefined}
+            onClick={startDetection}>
+            {setupRunning || busy === 'native-setup' ? 'Setting up…'
+              : busy === 'native-start' ? 'Starting…' : 'Start detection'}
+          </button>
+        )}
       </div>
 
       {loadError && (
         <div className="card p-3 flex flex-wrap items-center justify-between gap-3 text-sm text-red-700 bg-red-50 border-red-200/30" role="alert">
-          <span>Could not load CCTV setup: {loadError} Values below may be defaults, not saved settings.</span>
+          <span>Could not load CCTV: {loadError}</span>
           <button className="btn-secondary btn-sm" onClick={load}>Try again</button>
         </div>
       )}
 
-      <div className="card p-3">
-        <div className="font-semibold text-gray-900 mb-2">Setup checklist</div>
-        {checklist.length === 0 && <p className="text-sm text-gray-400">Checklist unavailable.</p>}
-        <ul className="grid sm:grid-cols-2 gap-1 text-sm">
-          {checklist.map((item) => (
-            <li key={item.key} className={item.done ? 'text-emerald-700' : 'text-gray-500'}>
-              {item.done ? '✓' : '○'} {item.label}
-            </li>
-          ))}
-        </ul>
-        {!frigateConfigured && (
-          <p className="text-xs text-gray-500 mt-2">
-            Press Start detection below. Mock alerts (Advanced) prove the
-            alert pipeline at home without any camera.
-          </p>
-        )}
-      </div>
-
-
-      <div className={`card p-3 text-sm ${native?.health?.framesFlowing ? 'bg-emerald-50 text-emerald-900' : native?.running ? 'bg-amber-50 text-amber-900' : 'bg-blue-50 text-blue-900'}`} role="status">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="font-semibold">
-              Detection{' '}
-              {native?.health?.framesFlowing
-                ? '(ON — frames flowing)'
-                : native?.running
-                  ? '(running — waiting for camera frames)'
-                  : native?.nextRestartAt
-                    ? '(crashed — auto-restarting)'
-                    : '(stopped)'}
-            </div>
-            <p className="mt-1">
-              Person / phone / movement detection runs on this PC.
-              One-time setup: save Camera 1/2 and press Start detection
-              once — after that, cameras and detection resume
-              automatically every time Teacher opens. Stop is respected
-              until you start it again.
-              {native?.running && native.pid ? ` PID ${native.pid}.` : ''}
-            </p>
-            {native?.running && !native.health?.framesFlowing && (
-              <p className="mt-1 font-medium">
-                Camera offline — retrying automatically. No need to restart;
-                detection resumes by itself when the camera comes back.
-                Process is running but no frames yet — this is not detection yet.
-                Check the phone/camera app is streaming, same Wi-Fi, the saved IP
-                has not changed (hotspot IPs change), path is /video for IP Webcam,
-                and Windows Firewall allows python.exe on Private networks.
-              </p>
-            )}
-            {!native?.running && native?.lastExit && !native.lastExit.stoppedByTeacher && (
-              <p className="mt-1 font-medium">
-                Detector exited with code {native.lastExit.code ?? '?'}
-                {native.lastExit.at ? ` at ${new Date(native.lastExit.at).toLocaleTimeString()}` : ''}
-                {native.nextRestartAt
-                  ? ` — auto-restarting at ${new Date(native.nextRestartAt).toLocaleTimeString()} (attempt ${native.restartCount || 1}).`
-                  : '. Fix the error in the log below, then press Start.'}
-              </p>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2">
-              Speed
-              <select className="input w-32" value={settings.native_fps || 5}
-                onChange={(e) => saveSettings({ native_fps: Number(e.target.value) })}>
-                <option value={2}>2 fps (light CPU)</option>
-                <option value={5}>5 fps (recommended)</option>
-                <option value={10}>10 fps (heavy CPU)</option>
-              </select>
-            </label>
-            {native?.running ? (
-              <button className="btn-secondary" disabled={busy === 'native-stop'}
-                onClick={() => nativeAction('stop')}>
-                {busy === 'native-stop' ? 'Stopping…' : 'Stop detection'}
-              </button>
-            ) : (
-              <button className="btn-primary" disabled={busy === 'native-start' || busy === 'native-setup' || native?.setup?.running || !!startBlocker}
-                title={startBlocker || undefined}
-                onClick={startDetection}>
-                {native?.setup?.running || busy === 'native-setup' ? 'Setting up detection…'
-                  : busy === 'native-start' ? 'Starting…' : 'Start detection'}
-              </button>
-            )}
-          </div>
-        </div>
-        {!native?.running && startBlocker && (
-          <p className="mt-2 font-medium" role="status">{startBlocker}</p>
-        )}
-        {native?.health && native.health.cameras.length > 0 && (
-          <ul className="mt-2 grid sm:grid-cols-2 gap-1 text-xs">
-            {native.health.cameras.map((cam) => (
-              <li key={cam.slot} className="bg-white/60 rounded-lg px-2 py-1 break-words">
-                <b>{cam.name || `Camera ${cam.slot}`}</b>: {cam.state}
-                {cam.framesFlowing
-                  ? ` · ${cam.fps_actual} fps · ${cam.person_count} person(s) now`
-                    + (cam.phone_count ? ` · ${cam.phone_count} phone(s)` : '')
-                    + ` · last frame ${cam.lastFrameAgeSeconds ?? '?'}s ago`
-                  : cam.lastFrameAgeSeconds !== null
-                    ? ` · no frames for ${cam.lastFrameAgeSeconds}s`
-                    : ' · no frames yet'}
-                {cam.lastDetectionAgeSeconds !== null
-                  ? ` · last detection ${cam.lastDetectionAgeSeconds}s ago`
-                  : ' · no detection yet'}
-                {cam.reconnects ? ` · reconnects ${cam.reconnects}` : ''}
-                {cam.last_error ? <span className="block">{cam.last_error}</span> : null}
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="text-xs mt-2 opacity-80">
-          First Start sets everything up automatically on this PC — no
-          terminal or manual steps. Accuracy honesty: small CPU model;
-          phones at distance/under desks can be missed. Teacher review only.
-        </p>
-        {native?.setup && (native.setup.running || native.setup.logs.length > 0) && (
-          <details className="mt-2" open={native.setup.running || native.setup.ok === false}>
-            <summary className="cursor-pointer text-xs font-medium">
-              {native.setup.running
-                ? `Setting up detection — step ${native.setup.step?.current ?? 1} of ${native.setup.step?.total ?? 4}: ${native.setup.step?.label ?? 'Working'} (first time can take a few minutes)`
-                : native.setup.ok ? 'Detection setup complete' : 'Detection setup failed — fix below, then press Start detection again'}
-            </summary>
-            {native.setup.ok === false && native.setup.error && (
-              <p className="mt-1 text-xs font-medium" role="alert">{native.setup.error}</p>
-            )}
-            <pre className="mt-1 bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto text-xs whitespace-pre-wrap break-all">{native.setup.logs.join('\n')}</pre>
-          </details>
-        )}
-        {native?.logs && native.logs.length > 0 && (
-          <details className="mt-2" open={!native.running}>
-            <summary className="cursor-pointer text-xs font-medium">
-              Detector log (last {Math.min(native.logs.length, 30)} lines)
-            </summary>
-            <pre className="mt-1 bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto text-xs whitespace-pre-wrap break-all">
-              {native.logs.join('\n')}
-            </pre>
-          </details>
-        )}
-      </div>
-
-      <details className="card p-3">
-        <summary className="font-semibold text-gray-900 cursor-pointer">Advanced: Frigate / Docker detection (optional)</summary>
-      <div className={`mt-3 text-sm ${detection?.reachable ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'}`} role="status">
-        <div className="font-semibold">
-          {detection?.reachable ? 'Detection is ON' : 'Detection is OFF'} — preview and detection are different
-        </div>
-        <p className="mt-1">{detection?.message || 'Checking Frigate detection service…'}</p>
-        {!detection?.reachable && (
-          <div className="mt-2 space-y-1">
-            <p>Live preview below only shows video. Person/phone/movement detection runs in Frigate on the lab server:</p>
-            <code className="block bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto">
-              {detection?.startCommand || 'cd deployment/cctv && docker compose up -d'}
-            </code>
-            <p>{detection?.envHint || 'Set CBT_FRIGATE_URL=http://127.0.0.1:5000 in backend/.env and restart Proctify.'}
-              {' '}Until then, use mock alerts to test pop-up/sound/Live Monitor. No detections are faked.</p>
-            <ol className="list-decimal ml-5 space-y-1 mt-2">
-              <li>Install <b>Docker Desktop</b> (free, docker.com/products/docker-desktop), start it, wait until it says running. Check: <code>docker --version</code></li>
-              <li>Press <b>Download Frigate config</b> — generated from your saved Camera 1/2 (phone /video or RTSP). May contain camera passwords: do not share/commit.</li>
-              <li>Run one command from the repo folder (installs config with backup, starts Frigate, health-checks it):</li>
-            </ol>
-            <code className="block bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto mt-1">
-              {'.\\scripts\\start-cctv-detection.ps1 -ConfigFile "$env:USERPROFILE\\Downloads\\config.yml"'}
-            </code>
-            <p className="mt-1">Linux/Mint: <code>./scripts/start-cctv-detection.sh ~/Downloads/config.yml</code></p>
-            <p>Then add <code>CBT_FRIGATE_URL=http://127.0.0.1:5000</code> to <code>backend/.env</code>, restart Proctify.
-              This page polls every 5 seconds and flips to Detection ON automatically.
-              CPU honesty: 1 phone camera at 5 fps is OK on a modern laptop; 2 cameras may lag without a Coral TPU / Intel iGPU.</p>
-            <button className="btn-primary btn-sm mt-2" disabled={busy === 'frigate-config'} onClick={downloadFrigateConfig}>
-              {busy === 'frigate-config' ? 'Preparing…' : 'Download Frigate config (from saved cameras)'}
-            </button>
-          </div>
-        )}
-      </div>
-      </details>
-
       <div className="grid lg:grid-cols-2 gap-4">
-        {[1, 2].map((slot) => (
+        {[1, 2].map((slot) => {
+          const health = native?.health?.cameras.find((c) => c.slot === slot);
+          const savedClean = !!slots[slot]
+            && forms[slot].stream_url.trim() === (slots[slot]?.stream_url || '')
+            && forms[slot].name.trim() === (slots[slot]?.name || '')
+            && forms[slot].zone_preset === slots[slot]?.zone_preset;
+          return (
           <div key={slot} className="card p-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold text-gray-900">Camera {slot}</h2>
-              <span className={slots[slot] && forms[slot].stream_url.trim() === (slots[slot]?.stream_url || '') && forms[slot].name.trim() === (slots[slot]?.name || '') && forms[slot].zone_preset === slots[slot]?.zone_preset ? 'badge-success' : 'badge-warning'}>
-                {!slots[slot] ? 'Not set up' : forms[slot].stream_url.trim() === (slots[slot]?.stream_url || '') && forms[slot].name.trim() === (slots[slot]?.name || '') && forms[slot].zone_preset === slots[slot]?.zone_preset ? 'Saved' : 'Unsaved changes'}
+              <h2 className="font-semibold text-gray-900">{forms[slot].name || `Camera ${slot}`}</h2>
+              <span className={savedClean ? 'badge-success' : 'badge-warning'}>
+                {!slots[slot] ? 'Not set up' : savedClean ? 'Saved' : 'Unsaved changes'}
               </span>
             </div>
             <CameraPreview
               title={forms[slot].name || `Camera ${slot}`}
               saved={slots[slot]}
               testedUrl={testedPreview[slot] || ''}
-              detectionOn={frigateConfigured}
             />
-            <div>
-              <label className="label">Name</label>
-              <input className="input" value={forms[slot].name}
-                onChange={(e) => setForms({ ...forms, [slot]: { ...forms[slot], name: e.target.value } })} />
-            </div>
-            <div>
-              <label className="label">Stream URL (RTSP lab camera or phone IP-webcam)</label>
-              <div className="flex gap-2">
-                <input className="input min-w-0 flex-1" value={forms[slot].stream_url}
-                  type={showUrl[slot] ? 'text' : 'password'}
-                  autoComplete="off" spellCheck={false}
-                  aria-label={`Camera ${slot} stream URL (hidden by default)`}
-                  placeholder={slot === 1 ? 'rtsp://camera-ip:554/Streaming/Channels/102' : 'http://192.168.1.50:8080/video'}
-                  onChange={(e) => { setForms({ ...forms, [slot]: { ...forms[slot], stream_url: e.target.value } }); setTestedPreview((m) => ({ ...m, [slot]: '' })); }} />
-                <button type="button" className="btn-secondary shrink-0"
-                  aria-pressed={!!showUrl[slot]}
-                  onClick={() => setShowUrl((m) => ({ ...m, [slot]: !m[slot] }))}>
-                  {showUrl[slot] ? 'Hide URL' : 'Show URL'}
-                </button>
-              </div>
-              <p className="text-xs text-gray-400 mt-1">
-                Hidden by default so the camera address/username is not on screen.
-                A password in the URL is stored encrypted and never shown back —
-                re-saving without retyping it keeps the saved password. Same LAN/Wi-Fi only.
+            {health && (
+              <p className="text-xs text-gray-500">
+                {health.framesFlowing
+                  ? `${health.person_count} person(s)${health.phone_count ? ` · ${health.phone_count} phone(s)` : ''} · last frame ${health.lastFrameAgeSeconds ?? '?'}s ago`
+                  : health.lastFrameAgeSeconds !== null
+                    ? `No frames for ${health.lastFrameAgeSeconds}s`
+                    : 'No frames yet'}
+                {health.last_error ? ` · ${health.last_error}` : ''}
               </p>
-            </div>
-            <div>
-              <label className="label">Zone preset (what this camera watches)</label>
-              <select className="input" value={forms[slot].zone_preset}
-                onChange={(e) => setForms({ ...forms, [slot]: { ...forms[slot], zone_preset: e.target.value } })}>
-                {ZONES.map((z) => <option key={z.value} value={z.value}>{z.label} — {z.hint}</option>)}
-              </select>
-            </div>
-            {testMsg[slot] && <p className="text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-2">{testMsg[slot]}</p>}
-            <div className="flex gap-2">
-              <button className="btn-secondary" disabled={!forms[slot].stream_url.trim() || busy === `test${slot}`}
-                onClick={() => testSlot(slot)}>
-                {busy === `test${slot}` ? 'Testing…' : 'Test connection'}
-              </button>
-              <button className="btn-primary" disabled={!forms[slot].stream_url.trim() || busy === `save${slot}`}
-                onClick={() => saveSlot(slot)}>
-                {busy === `save${slot}` ? 'Saving…' : `Save Camera ${slot}`}
-              </button>
-            </div>
+            )}
+            <details open={!slots[slot] || !savedClean}>
+              <summary className="cursor-pointer text-sm font-medium text-gray-800">
+                {slots[slot] ? 'Camera settings' : 'Add camera'}
+              </summary>
+              <div className="mt-3 space-y-3">
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="label">Name</label>
+                    <input className="input" value={forms[slot].name}
+                      onChange={(e) => setForms({ ...forms, [slot]: { ...forms[slot], name: e.target.value } })} />
+                  </div>
+                  <div>
+                    <label className="label">Watches</label>
+                    <select className="input" value={forms[slot].zone_preset}
+                      onChange={(e) => setForms({ ...forms, [slot]: { ...forms[slot], zone_preset: e.target.value } })}>
+                      {ZONES.map((z) => <option key={z.value} value={z.value}>{z.label}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="label">Stream URL</label>
+                  <div className="flex gap-2">
+                    <input className="input min-w-0 flex-1" value={forms[slot].stream_url}
+                      type={showUrl[slot] ? 'text' : 'password'}
+                      autoComplete="off" spellCheck={false}
+                      aria-label={`Camera ${slot} stream URL (hidden by default)`}
+                      placeholder={slot === 1 ? 'rtsp://camera-ip:554/Streaming/Channels/102' : 'http://192.168.1.50:8080/video'}
+                      onChange={(e) => { setForms({ ...forms, [slot]: { ...forms[slot], stream_url: e.target.value } }); setTestedPreview((m) => ({ ...m, [slot]: '' })); }} />
+                    <button type="button" className="btn-secondary shrink-0"
+                      aria-pressed={!!showUrl[slot]}
+                      onClick={() => setShowUrl((m) => ({ ...m, [slot]: !m[slot] }))}>
+                      {showUrl[slot] ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </div>
+                {testMsg[slot] && <p className="text-sm text-gray-600 bg-gray-50 rounded-lg px-3 py-2">{testMsg[slot]}</p>}
+                <div className="flex gap-2">
+                  <button className="btn-secondary" disabled={!forms[slot].stream_url.trim() || busy === `test${slot}`}
+                    onClick={() => testSlot(slot)}>
+                    {busy === `test${slot}` ? 'Testing…' : 'Test'}
+                  </button>
+                  <button className="btn-primary" disabled={!forms[slot].stream_url.trim() || busy === `save${slot}`}
+                    onClick={() => saveSlot(slot)}>
+                    {busy === `save${slot}` ? 'Saving…' : 'Save'}
+                  </button>
+                </div>
+              </div>
+            </details>
           </div>
-        ))}
+          );
+        })}
       </div>
 
-      <details className="card p-3">
-        <summary className="font-semibold text-gray-900 cursor-pointer">
-          Home test with your phone camera (do this before the lab)
-        </summary>
-        <div className="text-sm text-gray-600 mt-3 space-y-2">
-          <p><b>Android:</b> install a free IP-webcam app (e.g. “IP Webcam”), start the server in the app,
-            note the address it shows (like <code>http://192.168.1.50:8080</code>), then paste
-            <code> http://192.168.1.50:8080/video</code> above as Camera 1 and press Test connection.</p>
-          <p><b>iPhone:</b> install a free IP-camera app that shows an RTSP or MJPEG URL (e.g. “IP Camera Lite”),
-            start streaming, paste the URL it shows above, and press Test connection.</p>
-          <p>Phone and laptop must be on the <b>same Wi-Fi</b>. Keep the phone plugged in, screen awake,
-            placed high in a corner like a lab camera. Full steps: <code>docs/HOME-CAMERA-TEST.md</code>.</p>
-          <p>A phone proves reachability and the alert pipeline. Real person/phone detection:
-            press <b>Start detection</b> above — the mock alerts below prove pop-up,
-            sound, Live Monitor and snapshot flow without a camera.</p>
-        </div>
-      </details>
-
       <div className="card p-3 space-y-3">
-        <h2 className="font-semibold text-gray-900">Alerts</h2>
-        <div className="flex flex-wrap gap-6 text-sm text-gray-700">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold text-gray-900">Alerts{unreviewed ? ` (${unreviewed} to review)` : ''}</h2>
+          <span className="text-xs text-gray-400">Teacher review only — no automatic punishment.</span>
+        </div>
+        <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-gray-700">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={settings.popup_enabled}
               onChange={(e) => saveSettings({ popup_enabled: e.target.checked })} />
             Pop-up in Live Monitor
           </label>
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={settings.native_auto_start !== false}
-              onChange={(e) => saveSettings({ native_auto_start: e.target.checked })} />
-            Start detection automatically when Teacher opens
-          </label>
-          <label className="flex items-center gap-2">
             <input type="checkbox" checked={settings.sound_enabled}
               onChange={(e) => saveSettings({ sound_enabled: e.target.checked })} />
             Sound
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={settings.native_auto_start !== false}
+              onChange={(e) => saveSettings({ native_auto_start: e.target.checked })} />
+            Start automatically when Teacher opens
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2">
@@ -619,35 +483,11 @@ export default function CCTV() {
                 onKeyDown={(e) => { if (e.key === 'Enter') saveExpectedPeople(); }} />
             </label>
             <button className="btn-secondary btn-sm" onClick={saveExpectedPeople}>Save</button>
-            <span className="text-xs text-gray-400">
-              blank = seated students{expectedPeople !== null ? ` (now ${expectedPeople})` : ''}
-              {settings.expected_people_override !== null ? ` · override ${settings.expected_people_override} saved` : ''}
-            </span>
             {expectedError && <span role="alert" className="text-xs text-red-600">{expectedError}</span>}
           </div>
         </div>
-        <details>
-          <summary className="cursor-pointer text-sm font-medium text-gray-800">Advanced — test alerts (no camera needed)</summary>
-          <div className="mt-2">
-          <div className="flex flex-wrap gap-2">
-            {MOCK_TYPES.map((m) => (
-              <button key={m.type} className="btn-secondary btn-sm" disabled={busy === m.type}
-                onClick={() => sendMock(m.type)}>
-                {busy === m.type ? 'Sending…' : m.label}
-              </button>
-            ))}
-          </div>
-          <p className="text-xs text-gray-400 mt-2">
-            Mock alerts are labelled TEST below and in Live Monitor, with pop-up/sound if enabled. They are not real detections.
-          </p>
-          </div>
-        </details>
-      </div>
-
-      <div className="card p-3">
-        <h2 className="font-semibold text-gray-900 mb-2">Recent alerts</h2>
         {events.length === 0 ? (
-          <p className="text-sm text-gray-400">No alerts yet. Send a mock alert above to test.</p>
+          <p className="text-sm text-gray-400">No alerts yet.</p>
         ) : (
           <ul className="divide-y divide-gray-100">
             {events.map((ev) => (
@@ -656,9 +496,7 @@ export default function CCTV() {
                 <div className="min-w-0 flex-1">
                   <div className={`text-sm font-medium break-words ${ev.acknowledged_at ? 'text-gray-400' : ev.source === 'mock' ? 'text-blue-800' : 'text-amber-800'}`}>
                     {ev.source === 'mock' && <span className="badge-primary mr-2">TEST</span>}
-                    {ALERT_LABELS[ev.alert_type || ''] || ev.label}
-                    {ev.source === 'mock' ? ' — mock test, not a real detection' : ''} · {ev.camera || 'camera'}
-                    {ev.zone ? ` · zone: ${ev.zone}` : ''}
+                    {ALERT_LABELS[ev.alert_type || ''] || ev.label} · {ev.camera || 'camera'}
                     {ev.score != null ? ` · ${Math.round(ev.score * 100)}%` : ''}
                   </div>
                   <div className="text-xs text-gray-500 mt-0.5 break-words">
@@ -677,11 +515,83 @@ export default function CCTV() {
             ))}
           </ul>
         )}
-        <p className="text-xs text-gray-400 mt-2">
-          Tracking follows people, not identities. Occlusion can merge boxes and a phone under a desk
-          is invisible — always look before acting. No marks are deducted automatically.
-        </p>
       </div>
+
+      <details className="card p-3">
+        <summary className="font-semibold text-gray-900 cursor-pointer">Advanced</summary>
+        <div className="mt-3 space-y-4 text-sm text-gray-600">
+          <label className="flex items-center gap-2">
+            Detection speed
+            <select className="input w-44" value={settings.native_fps || 5}
+              onChange={(e) => saveSettings({ native_fps: Number(e.target.value) })}>
+              <option value={2}>2 fps (light CPU)</option>
+              <option value={5}>5 fps (recommended)</option>
+              <option value={10}>10 fps (heavy CPU)</option>
+            </select>
+          </label>
+
+          <div>
+            <div className="font-medium text-gray-800 mb-2">Test alerts (no camera needed)</div>
+            <div className="flex flex-wrap gap-2">
+              {MOCK_TYPES.map((m) => (
+                <button key={m.type} className="btn-secondary btn-sm" disabled={busy === m.type}
+                  onClick={() => sendMock(m.type)}>
+                  {busy === m.type ? 'Sending…' : m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="font-medium text-gray-800 mb-1">Home test with a phone camera</div>
+            <p>Android “IP Webcam”: start the server in the app, paste <code>http://&lt;phone-ip&gt;:8080/video</code> as Camera 1, press Test. Phone and this PC on the same Wi-Fi, phone plugged in and placed high like a lab camera.</p>
+          </div>
+
+          {native?.setup && native.setup.logs.length > 0 && (
+            <details open={native.setup.ok === false}>
+              <summary className="cursor-pointer font-medium text-gray-800">
+                {native.setup.ok ? 'Setup log' : 'Setup failed — log'}
+              </summary>
+              {native.setup.ok === false && native.setup.error && (
+                <p className="mt-1 font-medium" role="alert">{native.setup.error}</p>
+              )}
+              <pre className="mt-1 bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto text-xs whitespace-pre-wrap break-all">{native.setup.logs.join('\n')}</pre>
+            </details>
+          )}
+          {native?.logs && native.logs.length > 0 && (
+            <details>
+              <summary className="cursor-pointer font-medium text-gray-800">
+                Detector log{native.pid ? ` (PID ${native.pid})` : ''}
+              </summary>
+              <pre className="mt-1 bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto text-xs whitespace-pre-wrap break-all">
+                {native.logs.join('\n')}
+              </pre>
+            </details>
+          )}
+
+          <details>
+            <summary className="cursor-pointer font-medium text-gray-800">Frigate / Docker detection (optional)</summary>
+            <div className="mt-2 space-y-2">
+              <p>{detection?.message || 'Checking Frigate…'}</p>
+              {!detection?.reachable && (
+                <>
+                  <code className="block bg-gray-900 text-gray-100 rounded-lg px-3 py-2 overflow-x-auto">
+                    {detection?.startCommand || 'cd deployment/cctv && docker compose up -d'}
+                  </code>
+                  <p>{detection?.envHint || 'Set CBT_FRIGATE_URL=http://127.0.0.1:5000 in backend/.env and restart Proctify.'}</p>
+                  <button className="btn-secondary btn-sm" disabled={busy === 'frigate-config'} onClick={downloadFrigateConfig}>
+                    {busy === 'frigate-config' ? 'Preparing…' : 'Download Frigate config'}
+                  </button>
+                </>
+              )}
+            </div>
+          </details>
+
+          <p className="text-xs text-gray-400">
+            Small CPU model: phones at distance or under desks can be missed, and occlusion can merge people. Always look before acting.
+          </p>
+        </div>
+      </details>
     </div>
   );
 }
@@ -690,8 +600,8 @@ export default function CCTV() {
 // Live preview: saved cameras stream through the server (signed token,
 // password never in browser); a just-tested unsaved phone URL previews
 // directly. RTSP/Frigate previews refresh latest.jpg. Fullscreen for lab TV.
-function CameraPreview({ title, saved, testedUrl, detectionOn }:
-  { title: string; saved: CameraSlot | null; testedUrl: string; detectionOn: boolean }) {
+function CameraPreview({ title, saved, testedUrl }:
+  { title: string; saved: CameraSlot | null; testedUrl: string }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
@@ -711,14 +621,12 @@ function CameraPreview({ title, saved, testedUrl, detectionOn }:
           : preview.stream_url || '')
       : '';
   const label = testedUrl
-    ? 'LIVE preview (tested, not saved yet)'
-    : preview?.kind === 'frigate-snapshot'
-      ? 'Preview — Frigate latest frame (refreshing)'
-      : preview?.available
-        ? 'LIVE preview'
-        : saved
-          ? 'No preview available'
-          : 'No camera saved yet';
+    ? 'Preview (not saved yet)'
+    : preview?.available
+      ? 'Live'
+      : saved
+        ? 'No preview'
+        : 'No camera saved yet';
   return (
     <div ref={boxRef} className="relative rounded-xl bg-gray-900 overflow-hidden aspect-video">
       {src && !failed ? (
@@ -730,26 +638,18 @@ function CameraPreview({ title, saved, testedUrl, detectionOn }:
           <div className="text-gray-100 font-semibold">{failed ? 'Preview could not load' : label}</div>
           <p className="text-gray-400 text-sm mt-1 max-w-md">
             {failed
-              ? 'Keep the phone/camera app streaming on the same Wi-Fi/LAN, then Test connection again. For Android IP Webcam the video path is /video.'
-              : preview?.note || 'Paste the stream URL, press Test connection, then Save — live video appears here.'}
+              ? 'Camera not reachable. Check it is streaming on the same network, then press Test.'
+              : 'Add the stream URL below and press Save.'}
           </p>
         </div>
       )}
-      <div className="absolute top-2 left-2 flex flex-wrap gap-2">
-        <span className="badge-neutral bg-black/70 text-white">{label}</span>
-        <span className={detectionOn ? 'badge-success' : 'badge-warning'}>
-          {detectionOn ? 'Detection ON' : 'Detection OFF'}
-        </span>
-      </div>
+      {(src && !failed) && (
+        <span className="badge-neutral bg-black/70 text-white absolute top-2 left-2">{label}</span>
+      )}
       <button type="button" className="btn-secondary btn-sm absolute bottom-2 right-2"
         onClick={() => boxRef.current?.requestFullscreen?.().catch(() => {})}>
         Fullscreen
       </button>
-      {preview?.note && src && !failed && (
-        <div className="absolute bottom-2 left-2 max-w-[70%] text-xs text-white bg-black/60 rounded px-2 py-1 break-words">
-          {preview.note}
-        </div>
-      )}
     </div>
   );
 }

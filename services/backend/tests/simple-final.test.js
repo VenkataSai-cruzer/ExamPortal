@@ -49,8 +49,17 @@ test('cctv one button: Start sets up automatically then starts', () => {
   assert.match(cctv, /'Start detection'/);
   assert.doesNotMatch(cctv, /Set up detection \(one click\)/);
   assert.doesNotMatch(cctv, /Start detection \(no Docker\)/);
-  assert.match(cctv, /Advanced — test alerts/);
-  assert.match(cctv, /Advanced: Frigate \/ Docker/);
+  // Necessary information only: one status line, cameras, alerts.
+  // Checklist/explanation boxes removed; technical detail under Advanced.
+  assert.match(cctv, /Detection ON — frames flowing/);
+  assert.match(cctv, /Camera offline — retrying automatically/);
+  assert.doesNotMatch(cctv, /Setup checklist/);
+  assert.doesNotMatch(cctv, /Accuracy honesty/);
+  assert.doesNotMatch(cctv, /Two lab cameras, person\/phone tracking/);
+  assert.match(cctv, />Advanced</);
+  assert.match(cctv, /Test alerts \(no camera needed\)/);
+  assert.match(cctv, /Frigate \/ Docker detection \(optional\)/);
+  assert.match(cctv, /Detector log/);
 });
 
 test('exports root cause: index never cached, hashed assets immutable, health shows build', () => {

@@ -583,6 +583,37 @@ function pruneAutoBackups(backupDir, env = process.env) {
   } catch (_) {}
 }
 
+// Daily scheduled backup: Start/End Exam backups only exist on exam
+// days, so a lab that only prepares (imports, seating) for weeks had
+// no recent copy. Due when the newest auto backup is over 24h old
+// (or none exists). Retention is the same prune as exam backups.
+const DAILY_BACKUP_MS = 24 * 60 * 60 * 1000;
+function dailyBackupDue(dataDir, now = new Date()) {
+  const backups = listAutoBackups(dataDir);
+  if (!backups.length) return true;
+  return now.getTime() - new Date(backups[0].created_at).getTime() >= DAILY_BACKUP_MS;
+}
+async function maybeDailyBackup({ db, dataDir, logActivity = null, env = process.env, now = new Date() } = {}) {
+  if (!autoBackupEnabled(env)) {
+    return { attempted: false, ok: false, skipped: true, reason: 'daily', error: 'Auto backup disabled (CBT_AUTO_BACKUP=0).' };
+  }
+  if (!dailyBackupDue(dataDir, now)) {
+    return { attempted: false, ok: true, skipped: true, reason: 'daily', error: null };
+  }
+  return autoBackup({ db, dataDir, reason: 'daily', logActivity, env, now });
+}
+// Check shortly after start (covers a PC that is off overnight and
+// only on during lab hours), then hourly. unref: never keeps the
+// server alive on its own. Returns the timer for tests/shutdown.
+function startDailyBackupScheduler({ db, dataDir, logActivity = null, env = process.env, intervalMs = 60 * 60 * 1000, firstDelayMs = 60 * 1000 } = {}) {
+  const run = () => { maybeDailyBackup({ db, dataDir, logActivity, env }).catch(() => {}); };
+  const first = setTimeout(run, firstDelayMs);
+  if (first.unref) first.unref();
+  const timer = setInterval(run, intervalMs);
+  if (timer.unref) timer.unref();
+  return timer;
+}
+
 function listAutoBackups(dataDir) {
   const backupDir = path.join(dataDir, 'backups');
   try {
@@ -614,4 +645,7 @@ module.exports = {
   autoBackup,
   autoBackupEnabled,
   listAutoBackups,
+  dailyBackupDue,
+  maybeDailyBackup,
+  startDailyBackupScheduler,
 };

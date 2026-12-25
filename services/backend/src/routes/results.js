@@ -48,8 +48,21 @@ router.get('/', (req, res) => {
   const { query, params } = resultsQuery(req.query);
   const f = subjectFilter(req.admin, 'e.subject_id');
   const scoped = f.clause ? query.replace(' ORDER BY', f.clause + ' ORDER BY') : query;
-  const rows2 = db.prepare(scoped).all(...params, ...f.params);
-  res.json({ results: rows2 });
+  const allParams = [...params, ...f.params];
+  // Opt-in pagination (same contract as /students): results grow every
+  // exam for years, so callers can page instead of downloading all
+  // history. Without page/pageSize the full list is returned as before.
+  if (req.query.page !== undefined || req.query.pageSize !== undefined) {
+    const total = db.prepare(`SELECT COUNT(*) AS c FROM (${scoped})`).get(...allParams).c;
+    const pageSize = Math.min(200, Math.max(1, parseInt(req.query.pageSize, 10) || 50));
+    const page = Math.min(Math.max(1, Math.ceil(total / pageSize)),
+      Math.max(1, parseInt(req.query.page, 10) || 1));
+    const rows = db.prepare(`${scoped} LIMIT ? OFFSET ?`)
+      .all(...allParams, pageSize, (page - 1) * pageSize);
+    return res.json({ results: rows, total, page, pageSize });
+  }
+  const rows2 = db.prepare(scoped).all(...allParams);
+  res.json({ results: rows2, total: rows2.length, page: null, pageSize: null });
 });
 
 // Results for one exam, with attendance (who took it vs who didn't, if class-scoped)

@@ -11,23 +11,29 @@ interface AdminAuthContextType {
 
 const FacultyAuthContext = createContext<AdminAuthContextType | null>(null);
 
+// Faculty token lives in sessionStorage, not localStorage: the Teacher
+// portal is reachable from any lab PC, and a token left in localStorage
+// on a shared student PC would stay usable by the next student for
+// hours. Closing the tab/app now ends the faculty session on that PC.
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [admin, setAdmin] = useState<Admin | null>(() => {
-    const raw = localStorage.getItem('cbt_admin');
+    const raw = sessionStorage.getItem('cbt_admin');
     return raw ? JSON.parse(raw) : null;
   });
 
   const login = async (username: string, password: string, totpCode?: string) => {
     const res = await api.post('/auth/admin/login', { username, password, totpCode });
     if (res.data.requiresTotp) return { requiresTotp: true };
-    localStorage.setItem('cbt_admin_token', res.data.token);
-    localStorage.setItem('cbt_admin', JSON.stringify({ ...res.data.admin, school_logo: null }));
+    sessionStorage.setItem('cbt_admin_token', res.data.token);
+    sessionStorage.setItem('cbt_admin', JSON.stringify({ ...res.data.admin, school_logo: null }));
     setAdmin(res.data.admin);
     return {};
   };
 
   const logout = () => {
-    localStorage.removeItem('cbt_admin_token');
+    sessionStorage.removeItem('cbt_admin_token');
+    localStorage.removeItem('cbt_admin_token'); // clear any pre-hardening copy
+    sessionStorage.removeItem('cbt_admin');
     localStorage.removeItem('cbt_admin');
     setAdmin(null);
   };
@@ -35,7 +41,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const updateAdmin = (patch: Partial<Admin>) => {
     setAdmin((prev) => {
       const next = prev ? { ...prev, ...patch } : prev;
-      if (next) localStorage.setItem('cbt_admin', JSON.stringify({ ...next, school_logo: null }));
+      if (next) sessionStorage.setItem('cbt_admin', JSON.stringify({ ...next, school_logo: null }));
       return next;
     });
   };

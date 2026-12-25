@@ -6,7 +6,7 @@ const multer = require('multer');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { requireExamAccess } = require('../utils/facultyScope');
-const { isDeviceOnline } = require('../utils/labDevices');
+const { isDeviceOnline, samePhysicalPc, mergeDuplicateDevices } = require('../utils/labDevices');
 const { logActivity } = require('../utils/activityLog');
 const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('../middleware/auth');
@@ -31,11 +31,18 @@ function hasActiveExam() {
 // ---------- Devices ----------
 router.get('/devices', (req, res) => {
   const rows = db.prepare(`SELECT id, device_id, hostname, device_label, ip_address, app_version, os_info, is_active, approved, registration_status, system_number, lab_row, lab_seat, last_heartbeat, last_seen_ip, created_at, updated_at FROM kiosk_devices ORDER BY COALESCE(lab_row,9999), COALESCE(lab_seat,9999), system_number, hostname`).all();
+  // Latest command per device in one query (was one query per PC;
+  // a 60-120 PC lab polls this list for health flags).
+  const latestByDevice = new Map();
+  if (rows.length) {
+    for (const cmd of db.prepare(
+      `SELECT device_id, command, status FROM device_commands
+       WHERE id IN (SELECT MAX(id) FROM device_commands GROUP BY device_id)`
+    ).all()) latestByDevice.set(cmd.device_id, cmd);
+  }
   const devices = rows.map((d) => {
     const online = isDeviceOnline(d); // shared 90s window, same as lobby/live
-    const latest = db.prepare(
-      'SELECT command, status FROM device_commands WHERE device_id = ? ORDER BY id DESC LIMIT 1'
-    ).get(d.device_id);
+    const latest = latestByDevice.get(d.device_id);
     const flagReasons = [];
     if (d.approved && d.is_active && !online) flagReasons.push('Offline / no heartbeat');
     if (latest?.command === 'START_KIOSK' && latest.status === 'failed') flagReasons.push('Kiosk failed to open');
@@ -63,8 +70,15 @@ router.patch('/devices/:id', requireFacultyScope, (req, res) => {
     const clash = db.prepare('SELECT id FROM kiosk_devices WHERE system_number = ? AND id != ?').get(sysNum, req.params.id);
     if (clash) return res.status(409).json({ error: `System number ${sysNum} is already assigned to another PC.` });
   }
+  // Approving a pending duplicate of an already-approved PC (same
+  // hostname+IP, e.g. a reinstalled agent/kiosk component) merges it
+  // into that PC below instead of giving one physical PC two systems.
+  const approvedTwin = approved === true && !d.approved
+    ? db.prepare('SELECT * FROM kiosk_devices WHERE is_active = 1 AND approved = 1 AND id != ?').all(req.params.id)
+        .find((other) => samePhysicalPc(d, other))
+    : null;
   // One-time lab setup: approving a PC gives it a permanent system number.
-  if (approved === true && !sysNum) sysNum = require('../utils/kioskLaunch').nextSystemNumber();
+  if (approved === true && !sysNum && !approvedTwin) sysNum = require('../utils/kioskLaunch').nextSystemNumber();
   const rowVal = lab_row === undefined ? d.lab_row : (lab_row === null || lab_row === '' ? null : Number(lab_row));
   const seatVal = lab_seat === undefined ? d.lab_seat : (lab_seat === null || lab_seat === '' ? null : Number(lab_seat));
   if ((rowVal !== null && (!Number.isInteger(rowVal) || rowVal < 1)) || (seatVal !== null && (!Number.isInteger(seatVal) || seatVal < 1))) {
@@ -77,7 +91,18 @@ router.patch('/devices/:id', requireFacultyScope, (req, res) => {
   } else {
     logActivity('admin', 'KIOSK_DEVICE_UPDATED', `id=${req.params.id}`, req.ip);
   }
-  const updated = db.prepare('SELECT id, device_id, hostname, device_label, system_number, lab_row, lab_seat, approved, is_active FROM kiosk_devices WHERE id = ?').get(req.params.id);
+  let updated = db.prepare('SELECT id, device_id, hostname, device_label, system_number, lab_row, lab_seat, approved, is_active FROM kiosk_devices WHERE id = ?').get(req.params.id);
+  if (approvedTwin) {
+    // Faculty approval is the identity proof: fold the duplicate (and
+    // its token) into the canonical approved PC, keeping its system
+    // number/layout. The component adopts the canonical device_id on
+    // its next heartbeat.
+    const fresh = db.prepare('SELECT * FROM kiosk_devices WHERE id = ?').get(req.params.id);
+    const canonical = mergeDuplicateDevices(db, fresh);
+    logActivity('admin', 'KIOSK_DEVICE_MERGED', `${d.device_id} -> ${canonical.device_id} ${canonical.system_number || ''}`, req.ip);
+    updated = db.prepare('SELECT id, device_id, hostname, device_label, system_number, lab_row, lab_seat, approved, is_active FROM kiosk_devices WHERE device_id = ?').get(canonical.device_id);
+    return res.json({ message: `Approved and merged into ${canonical.system_number || 'the existing PC'} (same physical system).`, device: updated, merged: true });
+  }
   res.json({ message: 'Device updated.', device: updated });
 });
 

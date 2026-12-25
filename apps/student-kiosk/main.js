@@ -116,10 +116,38 @@ function getServerOrigin() {
   }
 }
 
-function getDeviceIdPath() { return path.join(app.getPath('userData'), DEVICE_ID_FILE); }
-function getDeviceTokenPath() { return path.join(app.getPath('userData'), DEVICE_TOKEN_FILE); }
+// Agent + kiosk are ONE lab PC and must present ONE device identity.
+// The background agent keeps it in %APPDATA%\cbt-agent (Windows) /
+// ~/.config/cbt-agent (Linux); the kiosk uses the same folder so both
+// components share device_id + token. (Previously each kept its own
+// file and the server merged them by hostname+IP, which any LAN user
+// on that PC could claim — the server no longer trusts that.)
+function sharedIdentityDir() {
+  if (process.env.CBT_AGENT_HOME) return process.env.CBT_AGENT_HOME;
+  if (process.platform === 'win32') return path.join(process.env.APPDATA || os.homedir(), 'cbt-agent');
+  if (process.platform === 'linux') return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'cbt-agent');
+  return path.join(os.homedir(), 'cbt-agent');
+}
+function getDeviceIdPath() { return path.join(sharedIdentityDir(), DEVICE_ID_FILE); }
+function getDeviceTokenPath() { return path.join(sharedIdentityDir(), DEVICE_TOKEN_FILE); }
+// One-time migration: identity files from the old per-app userData
+// folder move to the shared folder (canonical id adopted earlier is
+// preserved, so an already-approved PC stays approved).
+function migrateIdentityFiles() {
+  for (const name of [DEVICE_ID_FILE, DEVICE_TOKEN_FILE]) {
+    try {
+      const dest = path.join(sharedIdentityDir(), name);
+      const src = path.join(app.getPath('userData'), name);
+      if (!fs.existsSync(dest) && fs.existsSync(src)) {
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.copyFileSync(src, dest);
+      }
+    } catch (err) {}
+  }
+}
 
 function loadOrCreateDeviceId() {
+  migrateIdentityFiles();
   try {
     const v = fs.readFileSync(getDeviceIdPath(), 'utf8').trim();
     if (v && v.length >= 8) return v;
@@ -133,6 +161,7 @@ function loadOrCreateDeviceId() {
 }
 
 function loadDeviceToken() {
+  migrateIdentityFiles();
   try { return fs.readFileSync(getDeviceTokenPath(), 'utf8').trim() || null; } catch (err) { return null; }
 }
 function saveDeviceToken(token) {

@@ -59,6 +59,25 @@ export function SkeletonRows({ rows = 5 }: { rows?: number }) {
   );
 }
 
+/** Skeleton rows inside an existing <tbody>, so table pages keep
+ *  their shape while loading instead of collapsing to one line. */
+export function SkeletonTableRows({ rows = 5, cols = 4 }: { rows?: number; cols?: number }) {
+  return (
+    <>
+      {Array.from({ length: rows }).map((_, i) => (
+        <tr key={i} aria-hidden="true">
+          {Array.from({ length: cols }).map((_, j) => (
+            <td key={j} className="py-3.5">
+              <div className="h-3 bg-gray-100 rounded animate-pulse"
+                style={{ width: `${45 + ((i * 17 + j * 23) % 45)}%` }} />
+            </td>
+          ))}
+        </tr>
+      ))}
+    </>
+  );
+}
+
 export function Spinner({ label = 'Loading…' }: { label?: string }) {
   return (
     <div className="flex items-center justify-center gap-2 py-12 text-gray-400 text-sm" role="status">

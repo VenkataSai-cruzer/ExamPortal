@@ -269,15 +269,17 @@ if (isNewDb) {
   const hash = bcrypt.hashSync(adminPassword, 10);
   db.prepare(
     `INSERT INTO admin (username, password_hash, full_name, school_name) VALUES (?, ?, ?, ?)`
-  ).run(adminUsername, hash, 'Administrator', 'My College');
+  ).run(adminUsername, hash, 'Administrator', (process.env.CBT_SCHOOL_NAME || '').trim() || 'My College');
 
-  const insertClass = db.prepare(`INSERT OR IGNORE INTO classes (name) VALUES (?)`);
-  ['I CSE-A', 'I CSE-B', 'II CSE-A', 'II CSE-B', 'III CSE-A', 'III CSE-B', 'IV CSE-A', 'IV CSE-B', 'III ECE-A', 'III EEE-A', 'III MECH-A', 'III CIVIL-A'].forEach((c) => insertClass.run(c));
-
-  const insertSubject = db.prepare(`INSERT OR IGNORE INTO subjects (name) VALUES (?)`);
-  ['Data Structures', 'DBMS', 'Operating Systems', 'Computer Networks', 'OOP through Java', 'Python Programming', 'Machine Learning', 'Engineering Mathematics', 'Digital Electronics', 'Signals and Systems'].forEach((s) =>
-    insertSubject.run(s)
-  );
+  // Fresh install = clean product: no dummy classes/subjects/students.
+  // Faculty creates their own class/subject (or imports) in setup.
+  // Starter registry only when explicitly requested (test harness).
+  if (process.env.CBT_SEED_STARTER === '1') {
+    const insertClass = db.prepare(`INSERT OR IGNORE INTO classes (name) VALUES (?)`);
+    ['I CSE-A', 'I CSE-B', 'II CSE-A', 'II CSE-B', 'III CSE-A', 'III CSE-B', 'IV CSE-A', 'IV CSE-B', 'III ECE-A', 'III EEE-A', 'III MECH-A', 'III CIVIL-A'].forEach((c) => insertClass.run(c));
+    const insertSubject = db.prepare(`INSERT OR IGNORE INTO subjects (name) VALUES (?)`);
+    ['Data Structures', 'DBMS', 'Operating Systems', 'Computer Networks', 'OOP through Java', 'Python Programming', 'Machine Learning', 'Engineering Mathematics', 'Digital Electronics', 'Signals and Systems'].forEach((s) => insertSubject.run(s));
+  }
 
   console.log('==============================================');
   console.log(' First-time setup complete.');

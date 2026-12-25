@@ -42,7 +42,7 @@
           ]
         }
       ],
-      "signAndEditExecutable": false
+      "icon": "../../apps/website/public/icon-512.png"
     },
     "nsis": {
       "oneClick": false,
@@ -100,7 +100,8 @@
         "libuuid1",
         "libsecret-1-0"
       ]
-    }
+    },
+    "afterPack": "../../scripts/after-pack.js"
   },
   "dependencies": {
     "electron-updater": "^6.3.9"

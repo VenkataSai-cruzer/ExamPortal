@@ -5,7 +5,7 @@ import axios from 'axios';
 const api = axios.create({ baseURL: '/api', timeout: 30000 });
 
 export function getAdminToken() {
-  return localStorage.getItem('cbt_admin_token');
+  return sessionStorage.getItem('cbt_admin_token');
 }
 export function getStudentToken() {
   return localStorage.getItem('cbt_student_token');
@@ -40,7 +40,9 @@ api.interceptors.response.use(
           }
         }
       } else if (url.includes('/admin') || url.includes('/students') || url.includes('/questions') || url.includes('/exams') || url.includes('/results') || url.includes('/reports') || url.includes('/meta') || url.includes('/import') || url.includes('/lab')) {
+        sessionStorage.removeItem('cbt_admin_token');
         localStorage.removeItem('cbt_admin_token');
+        sessionStorage.removeItem('cbt_admin');
         localStorage.removeItem('cbt_admin');
         if (!location.pathname.startsWith('/admin/login')) {
           location.href = '/admin/login';

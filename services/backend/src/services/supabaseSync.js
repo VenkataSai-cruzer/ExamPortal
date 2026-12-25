@@ -107,15 +107,39 @@ function redact(text, c = config()) {
   return out.slice(0, 300);
 }
 
+// Upstream guardrails, sized for one lab server: every Supabase call
+// times out instead of hanging a Teacher request forever on a dead
+// connection, and after 3 consecutive network/5xx failures the
+// circuit opens for 30s so a down Supabase fails fast with a clear
+// message instead of stacking 30s waits. The exam itself is offline
+// and never depends on this path. 4xx (bad pairing/key) does not
+// trip the breaker: that is a config error the teacher must fix.
+const breaker = { failures: 0, openUntil: 0 };
+function resetSupabaseBreaker() { breaker.failures = 0; breaker.openUntil = 0; }
+function supabaseTimeoutMs() {
+  const v = Number(process.env.CBT_SUPABASE_TIMEOUT_MS);
+  return Number.isFinite(v) && v >= 1000 ? v : 30000;
+}
+function noteUpstreamFailure() {
+  breaker.failures += 1;
+  if (breaker.failures >= 3) breaker.openUntil = Date.now() + 30000;
+}
+
 async function request(path, { method = 'GET', body, headers = {} } = {}, fetchImpl = fetch) {
   const c = config();
   const m = mode(c);
   if (!m) throw notConfigured();
+  if (Date.now() < breaker.openUntil) {
+    throw Object.assign(new Error('Supabase is unreachable right now '
+      + '(several sync attempts just failed). The lab exam is unaffected; '
+      + 'check lab internet and try sync again in a minute.'), { status: 503 });
+  }
   const apiKey = m === 'pairing_token' ? c.anonKey : c.serviceKey;
   let res;
   try {
     res = await fetchImpl(`${c.url}/rest/v1/${path}`, {
       method,
+      signal: AbortSignal.timeout(supabaseTimeoutMs()),
       headers: {
         apikey: apiKey,
         Authorization: `Bearer ${apiKey}`,
@@ -125,9 +149,15 @@ async function request(path, { method = 'GET', body, headers = {} } = {}, fetchI
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (e) {
-    throw Object.assign(new Error(`Cannot reach Supabase: ${redact(e.message, c)}. `
-      + 'Check lab internet and CBT_SUPABASE_URL.'), { status: 502 });
+    noteUpstreamFailure();
+    const timedOut = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+    throw Object.assign(new Error(timedOut
+      ? `Supabase did not respond within ${Math.round(supabaseTimeoutMs() / 1000)}s. `
+        + 'Check lab internet and try again; the lab exam is unaffected.'
+      : `Cannot reach Supabase: ${redact(e.message, c)}. `
+        + 'Check lab internet and CBT_SUPABASE_URL.'), { status: 502 });
   }
+  if (res.status >= 500) noteUpstreamFailure(); else resetSupabaseBreaker();
   const text = await res.text();
   let data = null;
   if (text) { try { data = JSON.parse(text); } catch { /* handled below */ } }
@@ -245,7 +275,7 @@ async function exchangePairingCode(code, fetchImpl = fetch) {
   const portal = (process.env.CBT_FACULTY_PORTAL_URL || 'https://proctify-faculty.pages.dev').replace(/\/+$/, '');
   let pub;
   try {
-    const res = await fetchImpl(`${portal}/pairing-config.json`);
+    const res = await fetchImpl(`${portal}/pairing-config.json`, { signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     pub = await res.json();
   } catch (e) {
@@ -260,6 +290,7 @@ async function exchangePairingCode(code, fetchImpl = fetch) {
   try {
     const res = await fetchImpl(`${url}/rest/v1/rpc/lab_exchange_pairing_code`, {
       method: 'POST',
+      signal: AbortSignal.timeout(15000),
       headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_code: clean }),
     });
@@ -553,4 +584,5 @@ module.exports = {
   config, status, listPackages, pullAndImport, pushResults,
   ensureTables, getLink, portalAttempts, resultsContentHash,
   ensurePackageKey, clearPackageKeyCache, dedupePackages, exchangePairingCode, labConfigFile,
+  resetSupabaseBreaker,
 };

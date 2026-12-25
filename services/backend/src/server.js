@@ -18,6 +18,7 @@ const clientTracker = require('./utils/clientTracker');
 const { finalizeExpiredAttempts } = require('./utils/finalizeAttempt');
 const { JWT_SECRET, hashToken } = require('./middleware/auth');
 const { gzipStatic } = require('./utils/staticGzip');
+const apiLatency = require('./utils/apiLatency');
 
 const authRoutes = require('./routes/auth');
 const studentRoutes = require('./routes/students');
@@ -70,8 +71,20 @@ app.set('io', io);
 const PORT = process.env.PORT || 3000;
 
 app.use(cors({ origin: (origin, callback) => callback(null, isAllowedOrigin(origin)), credentials: true }));
+// LAN hardening (Teacher portal stays reachable on the lab LAN by
+// design): stop clickjacking/MIME-sniffing of the admin UI, and never
+// let a shared lab browser cache API responses (questions, answer
+// key, results) for the next student on that PC.
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true }));
+app.use(apiLatency.apiLatencyMiddleware);
 
 // -------------------- API routes --------------------
 app.use('/api/auth', authRoutes);
@@ -132,6 +145,18 @@ const importCleanupInterval = Math.max(
 const importCleanupTimer = setInterval(runImportStagingCleanup, importCleanupInterval);
 if (typeof importCleanupTimer.unref === 'function') importCleanupTimer.unref();
 
+// Daily local DB backup (retention-pruned, same folder as Admin ->
+// Backup) so preparation-only weeks still have a recent copy, not
+// just exam days. Never blocks startup or an exam.
+try {
+  const { logActivity } = require('./utils/activityLog');
+  require('./services/labReadiness').startDailyBackupScheduler({
+    db, dataDir: db.DATA_DIR, logActivity,
+  });
+} catch (err) {
+  console.error('[backup] daily backup scheduler unavailable:', err.message);
+}
+
 app.get('/api/health', (req, res) => {
   let dbOk = true;
   try {
@@ -142,7 +167,7 @@ app.get('/api/health', (req, res) => {
     dbOk = false;
   }
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, frontendBuild: frontendBuildId(), uptimeSeconds: Math.floor(process.uptime()) });
+  res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, frontendBuild: frontendBuildId(), uptimeSeconds: Math.floor(process.uptime()), apiLatency: apiLatency.snapshot() });
 });
 
 // -------------------- Sample import templates (downloadable from the UI) --------------------

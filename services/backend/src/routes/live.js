@@ -116,6 +116,14 @@ router.get('/exams/:examId', (req, res) => {
       if (latestCommand?.command === 'START_KIOSK' && latestCommand.status === 'failed') {
         flagReasons.push('Kiosk failed to open on this system');
       }
+      // Spawn ack alone is not proof the window opened. If the lobby
+      // never confirmed presence shortly after Start Kiosk, flag it
+      // with the workaround instead of waiting forever.
+      if (latestCommand?.command === 'START_KIOSK' && latestCommand.status !== 'failed'
+          && identityStatus !== 'confirmed' && latestCommand.created_at
+          && now - new Date(String(latestCommand.created_at).replace(' ', 'T') + 'Z').getTime() > 20000) {
+        flagReasons.push('Kiosk did not open within 20s — on that PC open Proctify Student Kiosk and tap Open Exam Kiosk, then check the agent');
+      }
       if (stale) flagReasons.push('Student screen has no signal');
     }
     const presenceStatus = submitted ? 'submitted'

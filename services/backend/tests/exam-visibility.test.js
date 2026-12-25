@@ -216,3 +216,18 @@ test('draft seating plan can be deleted; locked plan is kept as history', async 
   // The locked plan backing the running exam must not be deletable.
   assert.strictEqual(await statusOf(axios.delete(`${BASE}/api/admin/seating/plans/${planId}`, { headers: H })), 400);
 });
+
+test('bound kiosk lobby shows only its current exam, not other published exams', async () => {
+  const er = await axios.post(`${BASE}/api/exams`, {
+    title: 'Old Other Exam', subject_id: subjectId, class_id: classId,
+    scheduled_date: '2026-12-31', scheduled_time: '10:00', duration_minutes: 30, num_questions: 1,
+  }, { headers: H });
+  await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${deviceTokenA}` } });
+  await axios.post(`${BASE}/api/exams/${er.data.id}/publish-seating`, {}, { headers: H });
+  const login = await axios.post(`${BASE}/api/auth/student/login`, {
+    admissionNumber: 'VIS001', password: studentPassword, assignmentToken,
+  });
+  const avail = await axios.get(`${BASE}/api/exam-session/available`,
+    { headers: { Authorization: `Bearer ${login.data.token}` } });
+  assert.deepStrictEqual(avail.data.exams.map((e) => e.id), [examId]);
+});

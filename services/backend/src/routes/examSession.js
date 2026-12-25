@@ -68,6 +68,10 @@ router.get('/available', (req, res) => {
   const student = db.prepare('SELECT * FROM students WHERE id = ?').get(req.student.id);
   if (!student) return res.status(404).json({ error: 'Student not found.' });
 
+  // Kiosk lobby (device-bound session): show ONLY the current exam
+  // assigned to THIS PC. Class-wide listing showed old/other-PC exam
+  // cards (e.g. TEST on PC-001 beside the real exam on PC-002).
+  const binding = getDeviceBinding(req);
   const exams = db
     .prepare(
       `SELECT e.*, s.name as subject_name, c.name as class_name
@@ -77,15 +81,22 @@ router.get('/available', (req, res) => {
        WHERE e.is_published = 1 AND (e.class_id IS NULL OR e.class_id = ?)
        ORDER BY e.scheduled_date ASC, e.scheduled_time ASC`
     )
-    .all(student.class_id);
+    .all(student.class_id)
+    .filter((e) => !binding || e.id === binding.examId);
 
   const withStatus = exams.map((e) => {
     const attempt = db.prepare('SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id = ?').get(e.id, student.id);
     // Assigned system for the kiosk lobby identity screen (own seat only).
-    const seat = db.prepare(`SELECT kd.system_number, kd.hostname, kd.lab_row, kd.lab_seat
-      FROM seating_assignments sa JOIN seating_plans sp ON sp.id = sa.plan_id
-      LEFT JOIN kiosk_devices kd ON kd.device_id = sa.device_id
-      WHERE sp.exam_id = ? AND sa.student_id = ? ORDER BY sp.id DESC LIMIT 1`).get(e.id, student.id);
+    const seat = binding
+      ? db.prepare(`SELECT kd.system_number, kd.hostname, kd.lab_row, kd.lab_seat
+          FROM seating_assignments sa JOIN seating_plans sp ON sp.id = sa.plan_id AND sp.status = 'locked'
+          LEFT JOIN kiosk_devices kd ON kd.device_id = sa.device_id
+          WHERE sp.exam_id = ? AND sa.student_id = ? AND sa.device_id = ?
+          ORDER BY sp.id DESC LIMIT 1`).get(e.id, student.id, binding.deviceId)
+      : db.prepare(`SELECT kd.system_number, kd.hostname, kd.lab_row, kd.lab_seat
+          FROM seating_assignments sa JOIN seating_plans sp ON sp.id = sa.plan_id
+          LEFT JOIN kiosk_devices kd ON kd.device_id = sa.device_id
+          WHERE sp.exam_id = ? AND sa.student_id = ? ORDER BY sp.id DESC LIMIT 1`).get(e.id, student.id);
     let presence = getPresence(db, e.id, student.id);
     // Presence is automatic: the assigned PC showing this student's
     // lobby is the proof, no "I am present" tap. Only a valid device

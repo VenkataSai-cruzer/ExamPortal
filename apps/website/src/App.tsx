@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import Landing from './pages/Landing';
 import Guide from './pages/Guide';
 import Security from './pages/Security';
@@ -54,17 +54,47 @@ function CanonicalPath() {
 }
 
 function ScrollManager() {
-  const { pathname, hash } = useLocation();
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const { pathname, hash, key } = location;
+  // Save scroll position continuously for the current history entry, so
+  // Back/Forward returns to exactly where the user left the page.
   useEffect(() => {
     if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
-    if (!hash) { window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior }); requestAnimationFrame(() => window.scrollTo(0, 0)); return; }
-    let id = hash.slice(1);
-    try { id = decodeURIComponent(id); } catch { /* keep raw id */ }
-    const scroll = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const frame = requestAnimationFrame(scroll);
-    const timer = window.setTimeout(scroll, 120);
-    return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
-  }, [pathname, hash]);
+    let ticking = false;
+    const save = () => {
+      if (ticking) return; ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        try { sessionStorage.setItem(`proctify-scroll:${key}`, String(window.scrollY)); } catch { /* private mode */ }
+      });
+    };
+    window.addEventListener('scroll', save, { passive: true });
+    return () => window.removeEventListener('scroll', save);
+  }, [key]);
+  useEffect(() => {
+    if (hash) {
+      let id = hash.slice(1);
+      try { id = decodeURIComponent(id); } catch { /* keep raw id */ }
+      const scroll = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const frame = requestAnimationFrame(scroll);
+      const timer = window.setTimeout(scroll, 120);
+      return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
+    }
+    if (navigationType === 'POP') {
+      // Back/Forward: restore where the user left this page.
+      let y = 0;
+      try { y = Number(sessionStorage.getItem(`proctify-scroll:${key}`) ?? 0) || 0; } catch { y = 0; }
+      const restore = () => window.scrollTo({ top: y, left: 0, behavior: 'instant' as ScrollBehavior });
+      restore();
+      const frame = requestAnimationFrame(restore);
+      const timer = window.setTimeout(restore, 120);
+      return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
+    }
+    // New navigation starts at top.
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+    requestAnimationFrame(() => window.scrollTo(0, 0));
+  }, [pathname, hash, key, navigationType]);
   return null;
 }
 

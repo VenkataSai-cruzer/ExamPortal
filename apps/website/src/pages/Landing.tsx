@@ -3,7 +3,6 @@ import Downloads from '../components/Downloads';
 import Faq from '../components/Faq';
 import Reveal from '../components/Reveal';
 import { FacultyLoginButton } from '../components/SiteChrome';
-import { SUPPORT_EMAIL } from '../lib/site';
 
 // Front door. One story, in order: prepare in the Faculty Portal, publish
 // to the lab, students write offline in locked kiosks, results come back.
@@ -207,28 +206,6 @@ export default function Landing() {
           <p className="eyebrow">FAQ</p>
           <h2 className="section-title">Questions colleges ask first</h2>
           <Faq limit={4} />
-        </Reveal>
-      </section>
-
-      <section className="container wide section" aria-label="About Proctify">
-        <Reveal>
-          <div className="card">
-            <p className="eyebrow">About the project</p>
-            <h2>Proctify — Secure Adaptive Digital Assessment</h2>
-            <p className="muted">
-              Built at MVGR College of Engineering (Autonomous), Department
-              of Computer Science &amp; Engineering — B.Tech Batch 16A,
-              2023–2027 — to run real lab examinations end to end, and made
-              so other colleges can use it for their own labs.
-            </p>
-            <p><strong>Team:</strong> G. Sai Srujana · Abdul Hai · B. Sushma Sri ·
-              Ch. Venkata Sai Durga Prasad</p>
-            <p><strong>Project guide:</strong> Dr. Aruna Srinivas, HoD, Dept. of CSE</p>
-            <p className="muted">
-              Want Proctify in your college? <Link to="/contact">Contact us</Link> or
-              email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
-            </p>
-          </div>
         </Reveal>
       </section>
 

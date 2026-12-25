@@ -18,20 +18,20 @@ export interface ReleaseManifest {
   sha256Url: string;
 }
 
-const DL = 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.1/';
+const DL = 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.2/';
 
 export const RELEASE_MANIFEST: ReleaseManifest = {
-  version: '0.1.0-beta.1',
-  tag: 'v0.1.0-beta.1',
+  version: '0.1.0-beta.2',
+  tag: 'v0.1.0-beta.2',
   prerelease: true,
-  publishedAt: '2026-12-25T06:36:56Z',
+  publishedAt: '2026-12-25T10:56:41Z',
   sha256Url: `${DL}SHA256SUMS.txt`,
   assets: [
-    { name: 'Proctify-Teacher-0.1.0-beta.1-win-x64.exe', size: 164775076, url: `${DL}Proctify-Teacher-0.1.0-beta.1-win-x64.exe` },
-    { name: 'Proctify-Student-Kiosk-0.1.0-beta.1-win-x64.exe', size: 79346695, url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.1-win-x64.exe` },
-    { name: 'Proctify-Teacher-0.1.0-beta.1-linux-amd64.deb', size: 155524362, url: `${DL}Proctify-Teacher-0.1.0-beta.1-linux-amd64.deb` },
-    { name: 'Proctify-Student-Kiosk-0.1.0-beta.1-linux-amd64.deb', size: 74928750, url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.1-linux-amd64.deb` },
-    { name: 'Proctify-Teacher-0.1.0-beta.1-linux-x86_64.AppImage', size: 236619415, url: `${DL}Proctify-Teacher-0.1.0-beta.1-linux-x86_64.AppImage` },
-    { name: 'Proctify-Student-Kiosk-0.1.0-beta.1-linux-x86_64.AppImage', size: 108306371, url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.1-linux-x86_64.AppImage` },
+    { name: 'Proctify-Teacher-0.1.0-beta.2-win-x64.exe', size: 164777257, url: `${DL}Proctify-Teacher-0.1.0-beta.2-win-x64.exe` },
+    { name: 'Proctify-Student-Kiosk-0.1.0-beta.2-win-x64.exe', size: 79350508, url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.2-win-x64.exe` },
+    { name: 'Proctify-Teacher-0.1.0-beta.2-linux-amd64.deb', size: 157259848, url: `${DL}Proctify-Teacher-0.1.0-beta.2-linux-amd64.deb` },
+    { name: 'Proctify-Student-Kiosk-0.1.0-beta.2-linux-amd64.deb', size: 74758634, url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.2-linux-amd64.deb` },
+    { name: 'Proctify-Teacher-0.1.0-beta.2-linux-x86_64.AppImage', size: 236619399, url: `${DL}Proctify-Teacher-0.1.0-beta.2-linux-x86_64.AppImage` },
+    { name: 'Proctify-Student-Kiosk-0.1.0-beta.2-linux-x86_64.AppImage', size: 108310458, url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.2-linux-x86_64.AppImage` },
   ],
 };

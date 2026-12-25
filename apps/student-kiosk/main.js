@@ -31,6 +31,8 @@ const { ensureLinuxAutostart, launchPath } = require('./linux-autostart');
 // lab installs the new .deb like the first one.
 const CAN_AUTO_UPDATE = process.platform !== 'linux' || !!process.env.APPIMAGE;
 let updateDownloaded = false;
+let updateStatus = 'Not checked yet';
+function logUpdate(m){ updateStatus=m; try{fs.appendFileSync(path.join(app.getPath('userData'),'updater.log'),new Date().toISOString()+' '+m+'\n');}catch(_){} console.log('[updater]',m); if(typeof publishStatus==='function') publishStatus({}); }
 async function examActive() {
   if (!serverUrl || !deviceToken) return !!mainWindow;
   try {
@@ -40,23 +42,29 @@ async function examActive() {
   } catch (_) { return true; }
 }
 function setupAutoUpdater() {
-  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) return;
+  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) { updateStatus = CAN_AUTO_UPDATE ? 'Auto-update unavailable in this build' : 'Manual .deb update'; return; }
   autoUpdater.channel = 'student';
-  // Beta builds follow beta releases; stable builds never see them.
   autoUpdater.allowPrerelease = app.getVersion().includes('-');
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on('update-downloaded', async () => {
+  autoUpdater.on('checking-for-update', () => logUpdate('Checking for updates…'));
+  autoUpdater.on('update-available', (info) => logUpdate(`Downloading update v${info.version}…`));
+  autoUpdater.on('download-progress', (pr) => logUpdate(`Downloading update… ${Math.round(pr.percent)}%`));
+  autoUpdater.on('update-not-available', () => logUpdate(`Up to date (v${app.getVersion()})`));
+  autoUpdater.on('update-downloaded', async (info) => {
     updateDownloaded = true;
-    if (AGENT_MODE && !mainWindow && !(await examActive())) {
-      isQuitting = true; autoUpdater.quitAndInstall(true, true);
-    }
+    logUpdate(`Update v${info.version} ready — installs when idle / on quit`);
+    if (!mainWindow && !(await examActive())) { isQuitting = true; autoUpdater.quitAndInstall(true, true); }
   });
-  autoUpdater.on('error', (e) => console.error('[updater]', e.message));
+  autoUpdater.on('error', (e) => logUpdate(`Update check failed: ${e.message}`));
 }
 async function checkReleaseUpdate() {
-  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE || mainWindow || await examActive()) return;
-  await autoUpdater.checkForUpdates().catch(() => {});
+  // Checking/downloading must never be blocked by exam state (that made
+  // updates silently never happen); only installing waits for idle.
+  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) { logUpdate(updateStatus); return updateStatus; }
+  logUpdate('Checking for updates…');
+  try { await autoUpdater.checkForUpdates(); } catch (_) { /* error event reports */ }
+  return updateStatus;
 }
 function startBundledAgent() {
   if (agentProc) return;
@@ -330,7 +338,7 @@ function readAgentStatus() {
   catch (e) { return null; }
 }
 function publishStatus(patch) {
-  kioskStatus = { ...kioskStatus, ...patch, hostname: os.hostname() };
+  kioskStatus = { ...kioskStatus, ...patch, hostname: os.hostname(), version: app.getVersion(), updateStatus };
   if (setupWindow && !setupWindow.isDestroyed()) {
     setupWindow.webContents.send('kiosk-status', kioskStatus);
   }
@@ -607,7 +615,7 @@ function createKioskWindow(assignmentTokenOverride) {
     heartbeatTimer = setInterval(deviceHeartbeat, 30000);
     if (updateTimer) clearInterval(updateTimer);
     updateTimer = setInterval(() => { checkForUpdates(); checkReleaseUpdate(); }, 300000);
-    setTimeout(() => { checkForUpdates(); checkReleaseUpdate(); }, 60000);
+    setTimeout(() => { checkForUpdates(); checkReleaseUpdate(); }, 15000);
   })();
 
   // Periodically ensure kiosk mode stays active (not in dev windowed).
@@ -773,6 +781,7 @@ ipcMain.handle('save-config', async (_event, serverUrlInput) => {
 
 ipcMain.handle('get-status', async () => kioskStatus);
 ipcMain.handle('refresh-status', async () => refreshKioskStatus());
+ipcMain.handle('check-update', async () => { await checkReleaseUpdate(); return publishStatus({}); });
 ipcMain.handle('open-kiosk', async () => {
   if (!serverUrl) await refreshKioskStatus();
   if (!serverUrl) throw new Error('Teacher not found yet. Press Retry first.');

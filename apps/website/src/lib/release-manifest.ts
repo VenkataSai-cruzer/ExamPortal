@@ -18,20 +18,17 @@ export interface ReleaseManifest {
   sha256Url: string;
 }
 
-const DL = 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.2/';
-
 export const RELEASE_MANIFEST: ReleaseManifest = {
-  version: '0.1.0-beta.2',
-  tag: 'v0.1.0-beta.2',
+  version: '0.1.0-beta.4',
+  tag: 'v0.1.0-beta.4',
   prerelease: true,
-  publishedAt: '2026-12-25T10:56:41Z',
-  sha256Url: `${DL}SHA256SUMS.txt`,
+  publishedAt: '2026-12-25T11:44:25Z',
+  sha256Url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.4/SHA256SUMS.txt',
   assets: [
-    { name: 'Proctify-Teacher-0.1.0-beta.2-win-x64.exe', size: 164777257, url: `${DL}Proctify-Teacher-0.1.0-beta.2-win-x64.exe` },
-    { name: 'Proctify-Student-Kiosk-0.1.0-beta.2-win-x64.exe', size: 79350508, url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.2-win-x64.exe` },
-    { name: 'Proctify-Teacher-0.1.0-beta.2-linux-amd64.deb', size: 157259848, url: `${DL}Proctify-Teacher-0.1.0-beta.2-linux-amd64.deb` },
-    { name: 'Proctify-Student-Kiosk-0.1.0-beta.2-linux-amd64.deb', size: 74758634, url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.2-linux-amd64.deb` },
-    { name: 'Proctify-Teacher-0.1.0-beta.2-linux-x86_64.AppImage', size: 236619399, url: `${DL}Proctify-Teacher-0.1.0-beta.2-linux-x86_64.AppImage` },
-    { name: 'Proctify-Student-Kiosk-0.1.0-beta.2-linux-x86_64.AppImage', size: 108310458, url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.2-linux-x86_64.AppImage` },
+    { name: 'Proctify-Student-Kiosk-0.1.0-beta.4-win-x64.exe', size: 79351290, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.4/Proctify-Student-Kiosk-0.1.0-beta.4-win-x64.exe' },
+    { name: 'Proctify-Teacher-0.1.0-beta.4-win-x64.exe', size: 164779012, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.4/Proctify-Teacher-0.1.0-beta.4-win-x64.exe' },
+    { name: 'Proctify-Teacher-0.1.0-beta.4-linux-x86_64.AppImage', size: 236623458, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.4/Proctify-Teacher-0.1.0-beta.4-linux-x86_64.AppImage' },
+    { name: 'Proctify-Teacher-0.1.0-beta.4-linux-amd64.deb', size: 157171720, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.4/Proctify-Teacher-0.1.0-beta.4-linux-amd64.deb' },
+    { name: 'Proctify-Student-Kiosk-0.1.0-beta.4-linux-amd64.deb', size: 74737452, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.4/Proctify-Student-Kiosk-0.1.0-beta.4-linux-amd64.deb' },
   ],
 };

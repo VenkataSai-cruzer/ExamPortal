@@ -16,8 +16,9 @@ test('updater status visible in portal + laboratory',()=>{
  assert.match(read('apps/student-kiosk/main.js'),/CBT_AGENT_VERSION/);
  assert.match(read('services/kiosk-agent/agent.js'),/update_status: readUpdaterStatus\(\)/);
  assert.doesNotMatch(read('services/kiosk-agent/agent.js'),/agent-1\.0\.0/);});
-test('single bump script covers all 8 packages, validator aligns all',()=>{
+test('per-component bump script, validator aligns inside each group',()=>{
  const bump=read('scripts/bump-version.js');
- for(const p of ['package.json','apps/teacher/package.json','apps/teacher-installer/package.json','apps/student-kiosk/package.json','apps/faculty-portal/package.json','apps/website/package.json','services/backend/package.json','services/kiosk-agent/package.json'])
+ for(const p of ['apps/teacher/package.json','apps/teacher-installer/package.json','services/backend/package.json','apps/student-kiosk/package.json','services/kiosk-agent/package.json'])
    assert.ok(bump.includes(p),p);
- assert.match(read('scripts/validate-installers.js'),/All 8 package versions aligned/);});
+ assert.match(bump,/teacher-v/);assert.match(bump,/student-v/);
+ assert.match(read('scripts/validate-installers.js'),/package versions aligned/);});

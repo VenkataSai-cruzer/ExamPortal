@@ -58,32 +58,41 @@ check('Packaged teacher backend runtime', read('apps/teacher-installer/main.js')
 check('Website Windows Lab / Linux Lab groups', read('apps/website/src/components/Downloads.tsx').includes('Windows Lab')
   && read('apps/website/src/components/Downloads.tsx').includes('Linux Lab'));
 const wf = read('.github/workflows/release.yml');
-check('Release workflow tag + windows + linux + checksums', wf.includes("tags: ['v*']") && wf.includes('windows-latest') && wf.includes('ubuntu-latest') && wf.includes('SHA256SUMS'));
+check('Release workflow tag + windows + linux + checksums', (wf.includes('teacher-v*') && wf.includes('student-v*') || wf.includes("tags: ['v*']")) && wf.includes('windows-latest') && wf.includes('ubuntu-latest') && wf.includes('SHA256SUMS'));
 check('Teacher auto-update channel', teacher.build.publish[0].channel === 'teacher' && teacher.dependencies['electron-updater']);
 check('Student auto-update channel', student.build.publish[0].channel === 'student' && student.dependencies?.['electron-updater']);
 check('Updater code idle-safe', read('apps/student-kiosk/main.js').includes("autoUpdater.channel = 'student'") && read('apps/student-kiosk/main.js').includes('examActive'));
 check('Release publishes update metadata', wf.includes('*.yml') && wf.includes('*.blockmap'));
 check('Detector model staged verified', read('scripts/stage-installers.js').includes('MODEL_SHA256'));
 check('Automatic detector setup on Start', read('services/backend/src/routes/cctv.js').includes('/native/setup') && read('apps/teacher/src/pages/admin/CCTV.tsx').includes('Start detection'));
-// ALL packages must share one version. beta.5's tag build failed because
-// one package.json lagged; CI runs this on every push/PR to main, so a
-// mismatch now fails BEFORE any tag is created. Bump only via
-// scripts/bump-version.js.
-const ALL_PACKAGES = ['package.json', 'apps/teacher/package.json', 'apps/teacher-installer/package.json',
-  'apps/student-kiosk/package.json', 'apps/faculty-portal/package.json', 'apps/website/package.json',
-  'services/backend/package.json', 'services/kiosk-agent/package.json'];
-const alignedVersions = ALL_PACKAGES.map((p) => json(p).version);
-check('All 8 package versions aligned (' + alignedVersions[0] + ')',
-  alignedVersions.every((v) => v === alignedVersions[0]) && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(alignedVersions[0]));
-check('Bump script covers all packages', ALL_PACKAGES.every((p) => read('scripts/bump-version.js').includes(p)));
-// Website manifest points at PUBLISHED files: it may lag one release but
-// its assets must all carry its own version and its prerelease flag must
-// match the version shape, or Downloads shows dead/mislabelled links.
+// Teacher and Student release independently: versions must match
+// INSIDE each component group, never across groups. Bump only via
+// scripts/bump-version.js <teacher|student> <version>.
+const COMPONENT_PACKAGES = {
+  teacher: ['apps/teacher/package.json', 'apps/teacher-installer/package.json', 'services/backend/package.json'],
+  student: ['apps/student-kiosk/package.json', 'services/kiosk-agent/package.json'],
+};
+for (const [name, pkgs] of Object.entries(COMPONENT_PACKAGES)) {
+  const vs = pkgs.map((p) => json(p).version);
+  check(`[${name}] package versions aligned (${vs[0]})`,
+    vs.every((v) => v === vs[0]) && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(vs[0]));
+}
+check('Bump script is per-component', read('scripts/bump-version.js').includes('COMPONENTS')
+  && Object.values(COMPONENT_PACKAGES).flat().every((p) => read('scripts/bump-version.js').includes(p)));
+check('Compatibility handshake wired', read('services/kiosk-agent/agent.js').includes('PROTOCOL_VERSION')
+  && read('services/backend/src/routes/kioskDevice.js').includes('evaluateStudent')
+  && read('services/backend/src/utils/compatibility.js').includes('MAX_STUDENT_PROTOCOL'));
+// Website manifest is per component and points at PUBLISHED files: each
+// component may lag its own latest release, but its assets must carry
+// its own version or Downloads shows dead/mislabelled links.
 const manifest = read('apps/website/src/lib/release-manifest.ts');
-const manifestVersion = (manifest.match(/version:\s*'([^']+)'/) || [])[1];
-check('Website manifest consistent (' + manifestVersion + ')',
-  !!manifestVersion && manifest.includes('prerelease: ' + manifestVersion.includes('-'))
-  && [...manifest.matchAll(/Proctify-[A-Za-z-]+-([0-9][^'\/]*?)-(?:win|linux)-/g)].every((m) => m[1] === manifestVersion));
+for (const name of ['teacher', 'student']) {
+  const block = (manifest.match(new RegExp(name + ':\\s*\\{[\\s\\S]*?\\n  \\},')) || [''])[0];
+  const v = (block.match(/version:\s*'([^']+)'/) || [])[1];
+  check(`Website manifest [${name}] consistent (${v})`,
+    !!v && block.includes('prerelease: ' + v.includes('-'))
+    && [...block.matchAll(/Proctify-[A-Za-z-]+-([0-9][^'\/]*?)-(?:win|linux)-/g)].every((m) => m[1] === v));
+}
 check('Updater status visible in Teacher portal', read('apps/teacher-installer/main.js').includes('updater-status.json')
   && read('services/backend/src/routes/releases.js').includes('/updater-status')
   && read('apps/teacher/src/pages/admin/SystemUpdates.tsx').includes('updater-status'));

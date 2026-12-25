@@ -8,7 +8,7 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 test('website QA: downloads wording, canonical paths, cookie choices', () => {
   const downloads = read('apps/website/src/components/Downloads.tsx');
   assert.match(downloads, /Beta release/);
-  assert.match(downloads, /RELEASE_MANIFEST/);
+  assert.match(downloads, /COMPONENT_MANIFESTS/);
   assert.doesNotMatch(downloads, /early access/i);
   assert.match(read('apps/website/src/pages/Landing.tsx'), /Download for your lab/);
   assert.match(read('apps/website/src/pages/Landing.tsx'), /Windows Lab/);

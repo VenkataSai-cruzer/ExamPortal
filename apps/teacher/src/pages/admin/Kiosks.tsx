@@ -14,6 +14,8 @@ interface Device {
   ip_address: string | null;
   app_version: string | null;
   update_status?: string | null;
+  protocol_version?: number | null;
+  compatibility?: { status: string; allowed: boolean; message: string } | null;
   is_active: number;
   approved: number;
   registration_status: string;
@@ -355,7 +357,12 @@ export default function Kiosks() {
                       <td>{d.lab_row && d.lab_seat ? `Row ${d.lab_row}, Seat ${d.lab_seat}` : <span className="font-medium text-amber-700">Not assigned</span>}</td>
                       <td>{d.device_label || d.hostname || '—'}</td>
                       <td className="font-mono text-xs">{d.ip_address || '—'}</td>
-                      <td>{d.app_version || '—'}{d.update_status && <div className="text-xs text-gray-500">{d.update_status}</div>}</td>
+                      <td>{d.app_version || '—'}
+                        {d.compatibility && d.compatibility.status !== 'compatible' && (
+                          <div className={d.compatibility.allowed ? 'text-xs text-amber-700' : 'text-xs font-medium text-red-700'} title={d.compatibility.message}>
+                            {d.compatibility.status === 'update-needed' ? 'Update recommended' : d.compatibility.message}
+                          </div>)}
+                        {d.update_status && <div className="text-xs text-gray-500">{d.update_status}</div>}</td>
                       <td className="text-xs">{d.last_heartbeat ? formatDbDateTime(d.last_heartbeat) : 'never'}</td>
                       <td className="text-right">
                         <div className="flex justify-end gap-2">

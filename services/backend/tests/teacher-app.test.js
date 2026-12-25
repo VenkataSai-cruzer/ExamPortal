@@ -24,7 +24,7 @@ test('dashboard loads in a BrowserWindow, browser is advanced-only', () => {
   // The only shell.openExternal uses: external links + advanced fallback.
   assert.strictEqual((main.match(/shell\.openExternal/g) || []).length, 3);
   assert.ok(pkg.build.files.includes('loading.html'));
-  assert.ok(pkg.build.files.includes('icon.png'));
+  assert.ok(pkg.build.files.some((f) => f === 'icon.png' || (f && f.to === 'icon.png')));
   assert.ok(fs.existsSync(path.join(root, 'apps/teacher-installer/loading.html')));
 });
 
@@ -57,4 +57,21 @@ test('auto-update kept, with restart-to-update in tray', () => {
   assert.match(main, /label: 'Restart to update'/);
   assert.match(main, /quitAndInstall\(true, true\)/);
   assert.strictEqual(pkg.build.publish[0].channel, 'teacher');
+});
+
+test('dashboard waits for backend health, never blank white', () => {
+  // Navigating before the backend answers replaces the loading screen
+  // with Chromium's blank error page; load must be health-gated.
+  assert.match(main, /function checkBackendHealth\(done\)/);
+  assert.match(main, /\/api\/health/);
+  assert.match(main, /checkBackendHealth\(\(ok\) => \{[\s\S]*?if \(ok\) \{[\s\S]*?loadURL\(dashboardUrl\(\)\)/);
+  // Long wait becomes a visible error with the log path, still retrying.
+  assert.match(main, /waitedSec >= 45/);
+  assert.match(main, /taking too long to start/);
+  assert.match(main, /backend\.log/);
+  // A failed dashboard load returns to the loading screen, not white.
+  assert.match(main, /did-fail-load[\s\S]*?showLoadingScreen\(\)/);
+  const loading = fs.readFileSync(path.join(root, 'apps/teacher-installer/loading.html'), 'utf8');
+  assert.match(loading, /id="status"/);
+  assert.match(loading, /id="detail"/);
 });

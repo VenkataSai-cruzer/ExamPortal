@@ -213,6 +213,8 @@ let firstRunWin   = null;
 /** @type {BrowserWindow|null} */
 let dashboardWin  = null;
 let dashboardRetryTimer = null;
+let dashboardWaitStartedAt = 0;
+let dashboardLoaded = false;
 let pendingOpenDashboard = false;
 
 let healthPollTimer    = null;
@@ -294,13 +296,69 @@ function scheduleDashboardRetry() {
   if (dashboardRetryTimer || isQuitting) return;
   dashboardRetryTimer = setTimeout(() => {
     dashboardRetryTimer = null;
-    if (dashboardWin && !dashboardWin.isDestroyed() && dashboardWin.isVisible()) loadDashboard();
+    if (dashboardWin && !dashboardWin.isDestroyed()) loadDashboard();
   }, 1500);
   if (typeof dashboardRetryTimer.unref === 'function') dashboardRetryTimer.unref();
 }
-function loadDashboard() {
+// Never navigate to the dashboard until the backend answers /api/health:
+// navigating early replaces the loading screen with Chromium's blank
+// white error page, and every retry repeats it — the window looks dead
+// while the server is still starting (first launch, DB migration, cert
+// generation can take a while on a lab PC).
+function checkBackendHealth(done) {
+  const protocol = teacherProtocol();
+  const transport = protocol === 'https' ? https : http;
+  let settled = false;
+  const finish = (ok) => { if (!settled) { settled = true; done(ok); } };
+  try {
+    const req = transport.get(
+      `${protocol}://localhost:${serverPort}/api/health`,
+      { rejectUnauthorized: false, timeout: 3000 },
+      (res) => { res.resume(); res.on('end', () => finish(res.statusCode >= 200 && res.statusCode < 300)); }
+    );
+    req.on('error', () => finish(false));
+    req.on('timeout', () => { req.destroy(); finish(false); });
+  } catch (_) { finish(false); }
+}
+function setLoadingStatus(status, detail) {
   if (!dashboardWin || dashboardWin.isDestroyed()) return;
-  dashboardWin.loadURL(dashboardUrl()).catch(() => scheduleDashboardRetry());
+  if (!dashboardWin.webContents.getURL().startsWith('file:')) return;
+  const js = `(()=>{const s=document.getElementById('status');const d=document.getElementById('detail');`
+    + `if(s)s.textContent=${JSON.stringify(status)};if(d)d.textContent=${JSON.stringify(detail)};})()`;
+  dashboardWin.webContents.executeJavaScript(js).catch(() => {});
+}
+function loadDashboard() {
+  if (!dashboardWin || dashboardWin.isDestroyed() || dashboardLoaded) return;
+  if (!dashboardWaitStartedAt) dashboardWaitStartedAt = Date.now();
+  checkBackendHealth((ok) => {
+    if (!dashboardWin || dashboardWin.isDestroyed() || dashboardLoaded) return;
+    if (ok) {
+      dashboardWaitStartedAt = 0;
+      dashboardWin.loadURL(dashboardUrl())
+        .then(() => { dashboardLoaded = true; })
+        .catch(() => { dashboardLoaded = false; showLoadingScreen(); scheduleDashboardRetry(); });
+      return;
+    }
+    const waitedSec = Math.round((Date.now() - dashboardWaitStartedAt) / 1000);
+    if (waitedSec >= 45) {
+      // Visible failure, never a silent white window. Polling continues,
+      // so the dashboard still opens by itself if the server recovers.
+      setLoadingStatus(
+        'The lab server is taking too long to start.',
+        `Still retrying automatically (${waitedSec}s). If this stays, restart Proctify Teacher; `
+        + `details are in ${path.join(userData(), 'backend.log')}`
+      );
+    } else if (waitedSec >= 5) {
+      setLoadingStatus('Starting the lab server…', `Waiting for the server to answer (${waitedSec}s)…`);
+    }
+    scheduleDashboardRetry();
+  });
+}
+function showLoadingScreen() {
+  if (!dashboardWin || dashboardWin.isDestroyed()) return;
+  if (!dashboardWin.webContents.getURL().startsWith('file:')) {
+    dashboardWin.loadFile(path.join(__dirname, 'loading.html')).catch(() => {});
+  }
 }
 function openDashboard() {
   if (dashboardWin && !dashboardWin.isDestroyed()) {
@@ -335,7 +393,11 @@ function openDashboard() {
   dashboardWin.once('ready-to-show', () => { dashboardWin.show(); dashboardWin.focus(); });
   dashboardWin.webContents.once('did-finish-load', () => loadDashboard());
   dashboardWin.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
-    if (isMainFrame && code !== -3 && isTeacherOrigin(url)) scheduleDashboardRetry();
+    if (isMainFrame && code !== -3 && isTeacherOrigin(url)) {
+      dashboardLoaded = false;
+      showLoadingScreen(); // back to a visible status, never blank white
+      scheduleDashboardRetry();
+    }
   });
   // Stay inside the app for Teacher pages; real external links (support,
   // certificate verify) open in the default browser.
@@ -358,7 +420,7 @@ function openDashboard() {
     // invisible server with no way to quit it, so close means quit.
     if (!isQuitting && !tray) quitApp();
   });
-  dashboardWin.on('closed', () => { dashboardWin = null; });
+  dashboardWin.on('closed', () => { dashboardWin = null; dashboardLoaded = false; dashboardWaitStartedAt = 0; });
 }
 function openDashboardInBrowser() {
   shell.openExternal(dashboardUrl());

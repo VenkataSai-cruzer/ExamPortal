@@ -399,6 +399,15 @@ server.listen(PORT, '0.0.0.0', () => {
   }
   console.log('================================================================');
   console.log('');
+  // One-time CCTV setup: resume detection automatically if it was
+  // enabled before (deliberate Stop is respected). Delayed so the
+  // server is fully answering before the detector posts alerts.
+  setTimeout(() => {
+    if (cctvRoutes.resumeNativeDetection) {
+      cctvRoutes.resumeNativeDetection(PORT).catch((e) =>
+        console.error('CCTV auto-resume error:', e.message));
+    }
+  }, 2000);
 });
 
 module.exports = { app, server, io };

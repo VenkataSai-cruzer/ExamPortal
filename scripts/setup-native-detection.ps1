@@ -88,6 +88,7 @@ function Test-PythonCandidate {
   return @{ Exe = $Exe; Prefix = $Prefix; Executable = $executable; Version = $parts[1] }
 }
 
+Write-Host 'STEP 1/4: Finding Python'
 # --- 1. Find Python ---------------------------------------------------
 # NOTE: candidates are objects, not nested arrays: slicing a 1-element
 # array with [1..0] in PowerShell yields indices 1,0 and corrupts the
@@ -189,13 +190,33 @@ function Find-Python {
 $py = $null
 if (Test-Path $venvPython) { $py = Test-PythonCandidate -Exe $venvPython -Prefix @() }
 if (-not $py) { $py = Find-Python }
-if (-not $py -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+function Find-Winget {
+  # winget.exe lives in %LOCALAPPDATA%\Microsoft\WindowsApps, which a
+  # stale PATH (shell/backend opened before App Installer existed)
+  # may not contain. Search every profile by full path, like Python.
+  $cmd = Get-Command winget -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  $roots = @()
+  if ($env:LOCALAPPDATA) { $roots += $env:LOCALAPPDATA }
+  $usersRoot = if ($env:SystemDrive) { "$env:SystemDrive\Users" } else { 'C:\Users' }
+  foreach ($profile in (Get-ChildItem -LiteralPath $usersRoot -Directory -ErrorAction SilentlyContinue)) {
+    if ($profile.Name -match '^(Public|Default|Default User|All Users)$') { continue }
+    $roots += Join-Path $profile.FullName 'AppData\Local'
+  }
+  foreach ($rootDir in ($roots | Select-Object -Unique)) {
+    $candidate = Join-Path $rootDir 'Microsoft\WindowsApps\winget.exe'
+    if (Test-Path -LiteralPath $candidate) { return $candidate }
+  }
+  return $null
+}
+$winget = if (-not $py) { Find-Winget } else { $null }
+if (-not $py -and $winget) {
   Write-Host 'Python not found. Installing Python 3.12 automatically (one time)...'
   # Per-user scope first: no admin prompt, installs where the search
   # above looks. Fall back to default scope if that is refused.
-  & winget install --id Python.Python.3.12 -e --scope user --silent --accept-package-agreements --accept-source-agreements
+  & $winget install --id Python.Python.3.12 -e --scope user --silent --accept-package-agreements --accept-source-agreements
   if ($LASTEXITCODE -ne 0) {
-    & winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
+    & $winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
   }
   # winget may report "already installed" and change nothing, or may
   # have installed into %LOCALAPPDATA%\Programs\Python\Python312
@@ -220,12 +241,13 @@ if (-not $py) {
 }
 Write-Host "Using Python $($py.Version): $($py.Executable)"
 
+Write-Host 'STEP 2/4: Preparing detector environment'
 # --- 2. Virtual environment ------------------------------------------
-if (Test-Path $venvPython) {
-  $existing = Test-PythonCandidate -Exe $venvPython -Prefix @()
+if (Test-Path $venvDir) {
+  $existing = if (Test-Path $venvPython) { Test-PythonCandidate -Exe $venvPython -Prefix @() } else { $null }
   if (-not $existing) {
-    Write-Host 'Existing services\detector\.venv is broken; recreating it.'
-    # Guarded: only ever delete the exact venv folder under detector\.
+    Write-Host 'Existing detector environment is incomplete/broken; recreating it.'
+    # Guarded: only ever delete the exact venv folder under detector home.
     if ($venvDir -eq (Join-Path $detectorHome '.venv')) {
       Remove-Item -Recurse -Force $venvDir
     }
@@ -241,12 +263,46 @@ if (-not (Test-Path $venvPython)) {
 }
 
 # --- 3. Packages (into the venv only) ---------------------------------
-Write-Host 'Installing OpenCV + numpy into services\detector\.venv (one-time, ~110 MB download) ...'
-Invoke-Checked -Exe $venvPython -Arguments @('-m', 'ensurepip', '--upgrade') -What 'ensuring pip in services\detector\.venv'
-Invoke-Checked -Exe $venvPython -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', '-r', $requirements) -What 'pip install detector\requirements.txt'
+Write-Host 'STEP 3/4: Installing OpenCV + numpy (one-time, ~110 MB download)'
+& $venvPython -m pip --version 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) {
+  & $venvPython -m ensurepip --upgrade
+}
+& $venvPython -m pip --version 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) {
+  # pip cannot be healed in place (half-created venv): recreate once.
+  Write-Host 'pip missing in detector environment; recreating it.'
+  if ($venvDir -eq (Join-Path $detectorHome '.venv')) {
+    Remove-Item -Recurse -Force $venvDir
+  }
+  Invoke-Checked -Exe $py.Exe -Arguments (@($py.Prefix) + @('-m', 'venv', $venvDir)) -What 'recreating detector environment'
+  Invoke-Checked -Exe $venvPython -Arguments @('-m', 'ensurepip', '--upgrade') -What 'ensuring pip in detector environment'
+}
+function Install-Packages {
+  param([string[]]$Extra)
+  # Retry transient network/SSL/antivirus interruptions; pip resumes
+  # from cache so a retry is cheap.
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    & $venvPython -m pip install --disable-pip-version-check --retries 5 --timeout 60 @Extra -r $requirements
+    if ($LASTEXITCODE -eq 0) { return }
+    if ($attempt -lt 3) {
+      Write-Host "Download interrupted; retrying ($($attempt + 1)/3) ..."
+      Start-Sleep -Seconds 3
+    }
+  }
+  Write-Host 'FAILED: package download after 3 attempts. Check internet, then press Start detection again (it resumes safely).'
+  exit 1
+}
+Install-Packages -Extra @()
+& $venvPython -c 'import cv2, numpy' 2>$null
+if ($LASTEXITCODE -ne 0) {
+  # Half-installed wheel can look "satisfied" to pip: force once.
+  Write-Host 'OpenCV install incomplete; force-reinstalling once ...'
+  Install-Packages -Extra @('--force-reinstall')
+}
 
 # --- 4. Model + proof --------------------------------------------------
-Write-Host 'Downloading/verifying the detection model (~20 MB, resumes if interrupted) ...'
+Write-Host 'STEP 4/4: Downloading/verifying detection model (~20 MB, resumes if interrupted)'
 Invoke-Checked -Exe $venvPython -Arguments @($detectorScript, '--download-model') -What 'downloading the YOLOX-Tiny model'
 Write-Host 'Verifying the detector environment and that the model loads ...'
 Invoke-Checked -Exe $venvPython -Arguments @($detectorScript, '--check', '--load-model') -What 'detector --check --load-model'

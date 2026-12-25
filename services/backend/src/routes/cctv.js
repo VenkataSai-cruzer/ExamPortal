@@ -206,6 +206,8 @@ function getSettings() {
     popup_enabled: !!row.popup_enabled,
     expected_people_override: row.expected_people_override,
     native_fps: [2, 5, 10].includes(Number(row.native_fps)) ? Number(row.native_fps) : 5,
+    native_enabled: !!row.native_enabled,
+    native_auto_start: row.native_auto_start === undefined ? true : !!row.native_auto_start,
   };
 }
 
@@ -506,10 +508,13 @@ router.put('/settings', requireFacultyScope, (req, res) => {
   }
   const fps = [2, 5, 10].includes(Number(req.body.native_fps))
     ? Number(req.body.native_fps) : current.native_fps;
+  const autoStart = req.body.native_auto_start === undefined
+    ? current.native_auto_start : !!req.body.native_auto_start;
   db.prepare(
     `UPDATE cctv_settings SET sound_enabled=?, popup_enabled=?,
-     expected_people_override=?, native_fps=?, updated_at=datetime('now') WHERE id=1`
-  ).run(sound ? 1 : 0, popup ? 1 : 0, override, fps);
+     expected_people_override=?, native_fps=?, native_auto_start=?,
+     updated_at=datetime('now') WHERE id=1`
+  ).run(sound ? 1 : 0, popup ? 1 : 0, override, fps, autoStart ? 1 : 0);
   res.json({ settings: getSettings(), expectedPeople: expectedPeopleCount() });
 });
 
@@ -548,26 +553,75 @@ router.post('/native/setup', requireFacultyScope, async (req, res) => {
   logActivity('admin', 'CCTV_NATIVE_SETUP_STARTED', '', req.ip);
   res.json({ message: 'Setting up detection on this PC. This page updates itself.', native: nativeDetector.status() });
 });
-router.post('/native/start', requireFacultyScope, async (req, res) => {
-  const port = process.env.PORT || 3000;
-  // Match the server's actual scheme: with LAN TLS enabled the plain
-  // http:// loopback URL is refused and every alert would be lost.
-  // The detector accepts the self-signed cert on loopback only.
+function nativeApiBase(port) {
   const tlsOn = process.env.CBT_TLS !== '0'
     && process.env.CBT_TLS_CERT_FILE && process.env.CBT_TLS_KEY_FILE;
-  const result = await nativeDetector.start({
+  return `${tlsOn ? 'https' : 'http'}://127.0.0.1:${port}`;
+}
+async function startNativeDetection(port) {
+  return nativeDetector.start({
     cameras: nativeCameraList(),
     fps: getSettings().native_fps,
     expectedPeople: expectedPeopleCount(),
-    apiBase: `${tlsOn ? 'https' : 'http'}://127.0.0.1:${port}`,
+    apiBase: nativeApiBase(port),
   });
+}
+function setNativeEnabled(enabled) {
+  db.prepare(`UPDATE cctv_settings SET native_enabled=?,
+    updated_at=datetime('now') WHERE id=1`).run(enabled ? 1 : 0);
+}
+
+// One-time setup: after detection is enabled once, every backend/
+// Teacher start resumes it automatically (saved cameras reconnect in
+// the detector, which retries forever if a camera is offline at
+// boot). A deliberate Stop clears native_enabled and is respected.
+// If the environment broke since (Python removed, half venv), setup
+// re-runs automatically and detection starts after it; failures
+// retry every minute with the reason visible in native status/logs.
+let resumeTimer = null;
+async function resumeNativeDetection(port) {
+  const settings = getSettings();
+  if (!settings.native_enabled || !settings.native_auto_start) {
+    return { ok: false, skipped: true };
+  }
+  if (!nativeCameraList().length) return { ok: false, skipped: true };
+  if (nativeDetector.status().running) return { ok: true, alreadyRunning: true };
+  let result = await startNativeDetection(port);
+  if (!result.ok && !nativeDetector.status().setup.running) {
+    const setup = await nativeDetector.startSetup();
+    if (setup.ok) {
+      // Wait for setup (poll), then start.
+      for (let i = 0; i < 180; i++) {
+        await new Promise((r) => setTimeout(r, 5000));
+        if (!nativeDetector.status().setup.running) break;
+        if (!getSettings().native_enabled) return { ok: false, skipped: true };
+      }
+      result = await startNativeDetection(port);
+    }
+  }
+  if (!result.ok) {
+    console.error('CCTV auto-resume failed, retrying in 60s:', result.error);
+    if (resumeTimer) clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(() => resumeNativeDetection(port).catch(() => {}), 60000);
+    if (resumeTimer.unref) resumeTimer.unref();
+  } else {
+    console.log('CCTV detection auto-resumed (one-time setup).');
+  }
+  return result;
+}
+
+router.post('/native/start', requireFacultyScope, async (req, res) => {
+  const port = process.env.PORT || 3000;
+  const result = await startNativeDetection(port);
   if (!result.ok) return res.status(400).json({ error: result.error, native: result });
+  setNativeEnabled(true);
   logActivity('admin', 'CCTV_NATIVE_STARTED', `pid=${result.status.pid}`, req.ip);
-  res.json({ message: 'Detector started (no Docker) — waiting for first camera frames. The panel below shows fps/persons once frames flow.',
-    native: result });
+  res.json({ message: 'Detector started (no Docker) — waiting for first camera frames. It will now start automatically whenever Teacher opens.', native: result });
 });
 
 router.post('/native/stop', requireFacultyScope, (req, res) => {
+  setNativeEnabled(false); // deliberate stop: respected across restarts
+  if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
   const result = nativeDetector.stop();
   logActivity('admin', 'CCTV_NATIVE_STOPPED', '', req.ip);
   res.json({ message: 'Native detection stopped.', native: result });
@@ -791,4 +845,5 @@ router.get('/:id/stream', (req, res) => {
   });
 });
 
+router.resumeNativeDetection = resumeNativeDetection;
 module.exports = router;

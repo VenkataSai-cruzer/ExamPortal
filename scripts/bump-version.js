@@ -16,9 +16,11 @@
  * Component package groups (version must match INSIDE a group only):
  *   teacher: apps/teacher, apps/teacher-installer, services/backend
  *   student: apps/student-kiosk, services/kiosk-agent
- * Root/faculty-portal/website keep their own version and are not
- * bumped here (website downloads come from the per-component release
- * manifest, regenerated after a component publishes).
+ * Root/faculty-portal/website form the shared group: the legacy unified
+ * vX tag checks root package.json, so shared MUST move with every bump
+ * or the tag build fails after the tag exists (beta.6 lesson). Website
+ * downloads still come from the release manifest, regenerated after
+ * publish; manifest may lag, package versions may not.
  */
 const fs = require('fs');
 const path = require('path');
@@ -33,6 +35,11 @@ const COMPONENTS = {
   student: [
     'apps/student-kiosk/package.json',
     'services/kiosk-agent/package.json',
+  ],
+  shared: [
+    'package.json',
+    'apps/faculty-portal/package.json',
+    'apps/website/package.json',
   ],
 };
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
@@ -59,15 +66,16 @@ function check(tag) {
   const m = tag && tag.match(/^(teacher|student)-v(.+)$/);
   if (m) {
     bad += checkComponent(m[1], m[2]);
-  } else if (tag) { // legacy unified tag vX: both components must match
+  } else if (tag) { // legacy unified tag vX: ALL groups incl. root must match
     const v = tag.replace(/^v/, '');
-    bad += checkComponent('teacher', v) + checkComponent('student', v);
-  } else {
-    bad += checkComponent('teacher') + checkComponent('student');
+    bad += checkComponent('teacher', v) + checkComponent('student', v) + checkComponent('shared', v);
+  } else { // pre-tag on main: everything aligned to one version
+    const v = readVersion(COMPONENTS.teacher[0]);
+    bad += checkComponent('teacher', v) + checkComponent('student', v) + checkComponent('shared', v);
   }
   // Manifest may lag (previous published release) but never lead.
   const manifest = fs.readFileSync(path.join(root, 'apps/website/src/lib/release-manifest.ts'), 'utf8');
-  for (const name of Object.keys(COMPONENTS)) {
+  for (const name of ['teacher', 'student']) {
     const mm = manifest.match(new RegExp(`${name}:\\s*\\{[^}]*?version:\\s*'([^']+)'`, 's'));
     console.log(`INFO website manifest [${name}] = ${mm ? mm[1] : 'unknown'} (regenerated after publish; may lag, never lead)`);
   }
@@ -95,17 +103,19 @@ function bumpComponent(name, version) {
       fs.writeFileSync(lock, lt);
     }
   }
-  console.log(`\nNext: commit, wait for CI green on main, THEN create tag ${name}-v${version}.`);
-  console.log(`After it publishes: node apps/website/scripts/update-release-manifest.mjs ${name}-v${version}`);
+  if (name !== 'shared') {
+    console.log(`\nNext: commit, wait for CI green on main, THEN create tag ${name}-v${version} (or legacy v${version} for both).`);
+    console.log(`After it publishes: node apps/website/scripts/update-release-manifest.mjs ${name}-v${version}`);
+  }
   checkComponent(name, version);
 }
 
 const [a, b] = process.argv.slice(2);
 if (a === '--check') check(b || null);
-else if (a && COMPONENTS[a] && b) bumpComponent(a, b.replace(/^(teacher|student)-v/, '').replace(/^v/, ''));
+else if (a && COMPONENTS[a] && b) { const v = b.replace(/^(teacher|student)-v/, '').replace(/^v/, ''); bumpComponent(a, v); if (a !== 'shared') bumpComponent('shared', v); }
 else if (a && SEMVER.test(a.replace(/^v/, ''))) { // legacy unified bump
   const v = a.replace(/^v/, '');
-  bumpComponent('teacher', v); bumpComponent('student', v);
+  bumpComponent('teacher', v); bumpComponent('student', v); bumpComponent('shared', v);
 } else {
   console.error('Usage: node scripts/bump-version.js <teacher|student> <version> | --check [teacher-vX|student-vX]');
   process.exit(1);

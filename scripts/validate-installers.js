@@ -71,14 +71,22 @@ check('Automatic detector setup on Start', read('services/backend/src/routes/cct
 const COMPONENT_PACKAGES = {
   teacher: ['apps/teacher/package.json', 'apps/teacher-installer/package.json', 'services/backend/package.json'],
   student: ['apps/student-kiosk/package.json', 'services/kiosk-agent/package.json'],
+  // Shared group: legacy unified vX tag checks root package.json, so
+  // root/faculty/website must never lag (beta.6 tag-build failure).
+  shared: ['package.json', 'apps/faculty-portal/package.json', 'apps/website/package.json'],
 };
 for (const [name, pkgs] of Object.entries(COMPONENT_PACKAGES)) {
   const vs = pkgs.map((p) => json(p).version);
   check(`[${name}] package versions aligned (${vs[0]})`,
     vs.every((v) => v === vs[0]) && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(vs[0]));
 }
-check('Bump script is per-component', read('scripts/bump-version.js').includes('COMPONENTS')
+check('Bump script covers all version groups', read('scripts/bump-version.js').includes('COMPONENTS')
   && Object.values(COMPONENT_PACKAGES).flat().every((p) => read('scripts/bump-version.js').includes(p)));
+// Pre-tag guard on main (CI runs this every push): a legacy vX tag must
+// never be the first place a version mismatch is discovered.
+const allVersions = Object.values(COMPONENT_PACKAGES).flat().map((p) => json(p).version);
+check(`All package versions aligned for unified tag (${allVersions[0]})`,
+  allVersions.every((v) => v === allVersions[0]));
 check('Compatibility handshake wired', read('services/kiosk-agent/agent.js').includes('PROTOCOL_VERSION')
   && read('services/backend/src/routes/kioskDevice.js').includes('evaluateStudent')
   && read('services/backend/src/utils/compatibility.js').includes('MAX_STUDENT_PROTOCOL'));

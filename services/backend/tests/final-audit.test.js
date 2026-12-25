@@ -27,7 +27,7 @@ test('final audit: live UI behaviours present', () => {
   assert.match(read('apps/website/src/components/Faq.tsx'), /questions/);
   assert.match(read('apps/website/src/pages/Contact.tsx'), /Email subject/);
   assert.match(read('apps/website/src/pages/Contact.tsx'), /scrollIntoView/);
-  assert.match(read('apps/website/src/components/Downloads.tsx'), /Last checked/);
+  assert.match(read('apps/website/src/components/Downloads.tsx'), /Teacher \{teacher\.version\}/);
   assert.match(read('apps/faculty-portal/src/App.tsx'), /Need help signing in/);
   assert.match(read('apps/website/src/index.css'), /\.table-wrap \{ overflow-x: auto/);
   assert.match(read('apps/faculty-portal/src/index.css'), /prefers-reduced-motion/);

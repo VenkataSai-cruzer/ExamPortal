@@ -52,7 +52,7 @@ check('Automatic detector setup on Start', read('services/backend/src/routes/cct
 const alignedVersions = [teacher, student, json('package.json'), json('apps/website/package.json'), json('apps/faculty-portal/package.json')].map((x) => x.version);
 check('Versions aligned (' + alignedVersions[0] + ')', alignedVersions.every((v) => v === alignedVersions[0]) && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(alignedVersions[0]));
 check('Website shows beta prereleases', read('apps/website/src/components/Downloads.tsx').includes('Beta release')
-  && /RELEASE_API = '[^']*releases\?per_page=/.test(read('apps/website/src/components/Downloads.tsx')));
+  && read('apps/website/src/lib/release-manifest.ts').includes('prerelease: true'));
 check('Beta builds auto-update on prerelease channel', read('apps/teacher-installer/main.js').includes('allowPrerelease')
   && read('apps/student-kiosk/main.js').includes('allowPrerelease'));
 check('Website labels Teacher/Kiosk', read('apps/website/src/components/Downloads.tsx').includes('Proctify Teacher'));

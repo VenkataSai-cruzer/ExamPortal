@@ -224,6 +224,14 @@ async function recoverRegistration(reason) {
 
 // ---------------- registration ----------------
 
+// Wire protocol with Teacher backend. Bump only on incompatible
+// agent<->backend changes; Teacher decides compatibility from this,
+// not from matching app version numbers (separate releases).
+const PROTOCOL_VERSION = 1;
+function logCompatibility(data) {
+  const c = data && data.compatibility;
+  if (c && c.status !== 'compatible') log(`Compatibility: ${c.status} — ${c.message}`);
+}
 function readUpdaterStatus() {
   try { return JSON.parse(fs.readFileSync(path.join(CFG_DIR, 'updater-status.json'), 'utf8')).status || null; }
   catch (_) { return null; }
@@ -239,6 +247,7 @@ async function registerDevice() {
       device_label: os.hostname(),
       app_version: process.env.CBT_AGENT_VERSION || (cfg && cfg.agentVersion) || 'unknown',
       update_status: readUpdaterStatus(),
+      protocol_version: PROTOCOL_VERSION,
       os_info: `${process.platform} ${os.release()}`,
     }),
   });
@@ -255,6 +264,7 @@ async function registerDevice() {
   deviceToken = data.device_token;
   saveDeviceToken(deviceToken);
   adoptDeviceId(data.device_id);
+  logCompatibility(data);
   if (data.system_number) log(`This PC is ${data.system_number}${data.approved ? ' (approved)' : ''}`);
   writeStatus({ state: data.approved ? 'ready' : 'pending_approval', approved: !!data.approved,
     systemNumber: data.system_number || null, serverUrl,
@@ -566,7 +576,7 @@ async function heartbeatOnce() {
     const res = await fetchTeacher(`${serverUrl}/api/kiosk/heartbeat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
-      body: JSON.stringify({ app_version: process.env.CBT_AGENT_VERSION || (cfg && cfg.agentVersion) || 'unknown', update_status: readUpdaterStatus(), agent: true }),
+      body: JSON.stringify({ app_version: process.env.CBT_AGENT_VERSION || (cfg && cfg.agentVersion) || 'unknown', update_status: readUpdaterStatus(), protocol_version: PROTOCOL_VERSION, agent: true }),
     });
     if (res.status === 401 || res.status === 403) { recoverRegistration(`heartbeat ${res.status}`); return; }
     if (res.ok) {
@@ -578,6 +588,7 @@ async function heartbeatOnce() {
           message: data.approved ? 'Ready. Teacher can start the kiosk on this PC.'
             : 'Registered. Approve this PC in Teacher → Laboratory.' });
       }
+      logCompatibility(data);
       if (data && adoptDeviceId(data.device_id) && socket && socket.connected) {
         socket.emit('device:identify', { token: deviceToken });
       }

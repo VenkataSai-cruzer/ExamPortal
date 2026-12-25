@@ -13,6 +13,7 @@ const {
   findReusableDevice, mergeDuplicateDevices,
 } = require('../utils/labDevices');
 
+const { evaluateStudent } = require('../utils/compatibility');
 const router = express.Router();
 
 function hashToken(t) { return crypto.createHash('sha256').update(String(t)).digest('hex'); }
@@ -40,7 +41,7 @@ function requireDevice(req, res, next) {
 // (approval merges it into the canonical PC); it never inherits
 // approval, system number or the assigned student's kiosk session.
 router.post('/register', registerLimiter, (req, res) => {
-  const { device_id, hostname, device_label, app_version, os_info, update_status } = req.body || {};
+  const { device_id, hostname, device_label, app_version, os_info, update_status, protocol_version } = req.body || {};
   if (!device_id || typeof device_id !== 'string' || device_id.length < 8) {
     return res.status(400).json({ error: 'Valid device_id is required.' });
   }
@@ -51,11 +52,14 @@ router.post('/register', registerLimiter, (req, res) => {
     db.prepare(`UPDATE kiosk_devices SET hostname = COALESCE(?, hostname),
         device_label = COALESCE(?, device_label), ip_address = ?,
         app_version = COALESCE(?, app_version), os_info = COALESCE(?, os_info), update_status = COALESCE(?, update_status),
+        protocol_version = COALESCE(?, protocol_version),
         registration_status = 'registered', last_seen_ip = ?,
         last_heartbeat = datetime('now'), updated_at = datetime('now')
       WHERE device_id = ?`)
       .run(hostname || null, device_label || null, ip, app_version || null,
-        os_info || null, update_status || null, ip, canonical.device_id);
+        os_info || null, update_status || null,
+        Number.isFinite(Number(protocol_version)) && protocol_version != null ? Number(protocol_version) : null,
+        ip, canonical.device_id);
     return token;
   };
   const reply = (canonical, token, reused) => res.json({
@@ -65,6 +69,8 @@ router.post('/register', registerLimiter, (req, res) => {
     system_number: canonical.system_number || null,
     reused: !!reused,
     status: canonical.approved ? 'approved' : 'pending_approval',
+    compatibility: evaluateStudent({ app_version: app_version || canonical.app_version,
+      protocol_version: protocol_version != null ? protocol_version : canonical.protocol_version }),
   });
 
   const existing = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(device_id);
@@ -130,8 +136,9 @@ router.post('/register', registerLimiter, (req, res) => {
   }
 
   const token = genToken();
-  db.prepare(`INSERT INTO kiosk_devices (device_id, hostname, device_label, ip_address, app_version, os_info, device_token, registration_status, approved, last_seen_ip, last_heartbeat) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now'))`)
-    .run(device_id, hostname || null, device_label || null, ip, app_version || null, os_info || null, hashToken(token), 'registered', 0, ip);
+  db.prepare(`INSERT INTO kiosk_devices (device_id, hostname, device_label, ip_address, app_version, os_info, device_token, registration_status, approved, last_seen_ip, last_heartbeat, protocol_version) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now'),?)`)
+    .run(device_id, hostname || null, device_label || null, ip, app_version || null, os_info || null, hashToken(token), 'registered', 0, ip,
+      protocol_version != null && Number.isFinite(Number(protocol_version)) ? Number(protocol_version) : null);
   addDeviceToken(db, device_id, hashToken(token));
   logActivity('kiosk', 'DEVICE_REGISTERED', `${device_id} ${hostname || ''}`, ip);
   const created = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(device_id);
@@ -142,10 +149,12 @@ router.post('/register', registerLimiter, (req, res) => {
 // the duplicate merges into the approved PC (system number/layout kept)
 // and the caller adopts the returned canonical device_id.
 router.post('/heartbeat', requireDevice, (req, res) => {
-  const { app_version, agent, update_status } = req.body || {};
+  const { app_version, agent, update_status, protocol_version } = req.body || {};
   const ip = req.ip;
-  db.prepare(`UPDATE kiosk_devices SET last_heartbeat = datetime('now'), last_seen_ip = ?, app_version = COALESCE(?, app_version), update_status = COALESCE(?, update_status), updated_at = datetime('now') WHERE device_id = ?`)
-    .run(ip, app_version || null, update_status || null, req.device.device_id);
+  db.prepare(`UPDATE kiosk_devices SET last_heartbeat = datetime('now'), last_seen_ip = ?, app_version = COALESCE(?, app_version), update_status = COALESCE(?, update_status), protocol_version = COALESCE(?, protocol_version), updated_at = datetime('now') WHERE device_id = ?`)
+    .run(ip, app_version || null, update_status || null,
+      protocol_version != null && Number.isFinite(Number(protocol_version)) ? Number(protocol_version) : null,
+      req.device.device_id);
   const current = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(req.device.device_id);
   const canonical = mergeDuplicateDevices(db, current);
   if (canonical.device_id !== req.device.device_id) {
@@ -158,8 +167,9 @@ router.post('/heartbeat', requireDevice, (req, res) => {
   // latest un-acked command here too; it dedupes by commandId and
   // acks over HTTP. Only the agent asks (agent:true) so the kiosk
   // window's own heartbeat can never steal a launch command.
+  const compatibility = evaluateStudent(canonical);
   let command = null;
-  if (agent) {
+  if (agent && compatibility.allowed) {
     const cmd = db.prepare(`SELECT * FROM device_commands WHERE device_id = ? AND status = 'sent'
       ORDER BY id DESC LIMIT 1`).get(canonical.device_id);
     if (cmd) {
@@ -189,6 +199,7 @@ router.post('/heartbeat', requireDevice, (req, res) => {
     system_number: canonical.system_number || null,
     approved: !!canonical.approved,
     merged: canonical.device_id !== req.device.device_id,
+    compatibility,
     command,
   });
 });
@@ -210,8 +221,12 @@ router.get('/assignment', requireDevice, (req, res) => {
   const { mintAssignment, currentAssignment } = require('../utils/kioskLaunch');
   const current = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(req.device.device_id);
   const canonical = mergeDuplicateDevices(db, current);
+  const compatibility = evaluateStudent(canonical);
+  if (!compatibility.allowed) {
+    return res.status(409).json({ assignment: null, compatibility, error: compatibility.message });
+  }
   const cur = currentAssignment(canonical.device_id);
-  if (!cur) return res.json({ assignment: null });
+  if (!cur) return res.json({ assignment: null, compatibility });
   res.json({ assignment: { examId: cur.examId, examTitle: cur.examTitle,
     assignmentToken: mintAssignment({ deviceId: canonical.device_id,
       studentId: cur.studentId, examId: cur.examId }) } });

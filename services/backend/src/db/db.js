@@ -139,6 +139,7 @@ addColumnIfMissing('kiosk_devices', 'system_number', 'TEXT');
 addColumnIfMissing('kiosk_devices', 'lab_row', 'INTEGER');
 addColumnIfMissing('kiosk_devices', 'lab_seat', 'INTEGER');
 addColumnIfMissing('kiosk_devices', 'update_status', 'TEXT');
+addColumnIfMissing('kiosk_devices', 'protocol_version', 'INTEGER'); // compatibility handshake
 addColumnIfMissing('kiosk_devices', 'mac_address', 'TEXT'); // Wake-on-LAN
 try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_kiosk_devices_system_number ON kiosk_devices(system_number) WHERE system_number IS NOT NULL'); } catch (e) {}
 db.prepare(`UPDATE exams SET flow_state = CASE

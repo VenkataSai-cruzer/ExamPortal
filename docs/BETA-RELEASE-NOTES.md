@@ -1,4 +1,4 @@
-# Proctify 0.1.0-beta.1 — first beta installers
+# Proctify 0.1.0-beta.2 — first beta installers
 
 First public beta of Proctify, the offline LAN examination system for
 college computer labs. Faculty prepare exams anywhere in the Faculty

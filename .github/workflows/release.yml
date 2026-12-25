@@ -67,6 +67,11 @@ jobs:
           path: |
             dist-electron-server/*.exe
             dist-electron-student/*.exe
+            dist-electron-server/*.yml
+            dist-electron-server/*.blockmap
+            dist-electron-student/*.yml
+            dist-electron-student/*.blockmap
+            
 
   linux:
     needs: [test]
@@ -97,6 +102,10 @@ jobs:
             dist-electron-server/*.deb
             dist-electron-student/*.AppImage
             dist-electron-student/*.deb
+            dist-electron-server/*.yml
+            dist-electron-server/*.blockmap
+            dist-electron-student/*.yml
+            dist-electron-student/*.blockmap
 
   publish:
     permissions: { contents: write }

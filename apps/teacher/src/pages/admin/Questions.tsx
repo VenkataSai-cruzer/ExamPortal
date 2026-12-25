@@ -1,4 +1,4 @@
-import { useEffect, useState, FormEvent, useRef } from 'react';
+import { Fragment, useEffect, useState, FormEvent, useRef } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
 import { Question, ClassItem, Subject } from '../../types';
 import Modal from '../../components/Modal';
@@ -44,6 +44,9 @@ export default function Questions() {
   const [formError, setFormError] = useState('');
 
   const [importOpen, setImportOpen] = useState(false);
+  const [importSubjectId, setImportSubjectId] = useState('');
+  const subjectTouched = useRef(false);
+  const pickSubject = (id: string) => { subjectTouched.current = true; setSubjectFilter(id); setPage(1); };
 
   const [genOpen, setGenOpen] = useState(false);
   const [genMode, setGenMode] = useState<'cloze' | 'openai'>('cloze');
@@ -96,6 +99,10 @@ export default function Questions() {
   };
 
   useEffect(loadMeta, []);
+  // Subject-first: open on the first subject, not a mixed all-subjects list.
+  useEffect(() => {
+    if (!subjectTouched.current && subjects.length) setSubjectFilter(String(subjects[0].id));
+  }, [subjects]);
 
   useEffect(() => {
     const t = setTimeout(loadQuestions, 250);
@@ -198,8 +205,10 @@ export default function Questions() {
   // typed-new subject or class may have been created) with filters cleared
   // so the new questions show.
   const handleImportSaved = () => {
-    setSearch(''); setSubjectFilter(''); setClassFilter(''); setPage(1); setSelected(new Set());
-    loadQuestions({ search: '', subjectFilter: '', classFilter: '', page: 1 });
+    setSearch(''); setClassFilter(''); setPage(1); setSelected(new Set());
+    const target = importSubjectId || subjectFilter;
+    subjectTouched.current = true; setSubjectFilter(target);
+    loadQuestions({ search: '', subjectFilter: target, classFilter: '', page: 1 });
     loadMeta();
   };
 
@@ -226,27 +235,44 @@ export default function Questions() {
       </div>
 
       {/* Kept mounted while closed so an in-progress preview is not lost. */}
-      <div className={importOpen ? undefined : 'hidden'}>
-        <ImportPreview
-          kind="questions"
-          classNames={classes.map((c) => c.name)}
-          subjectNames={subjects.map((s) => s.name)}
-          onSaved={handleImportSaved}
-        />
-      </div>
+      {importOpen && (
+        <div className="card p-4 space-y-3">
+          <label className="label">Step 1 · Choose subject for this import</label>
+          <select className="input max-w-sm" value={importSubjectId || subjectFilter}
+            onChange={(e) => setImportSubjectId(e.target.value)}>
+            <option value="">Select subject first…</option>
+            {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          {subjects.length === 0 && <p className="text-sm text-gray-500">Add a subject in Settings first, then import its questions.</p>}
+          {(importSubjectId || subjectFilter) && (
+            <ImportPreview
+              kind="questions"
+              classNames={classes.map((c) => c.name)}
+              subjectNames={subjects.map((s) => s.name)}
+              targetName={subjects.find((s) => String(s.id) === (importSubjectId || subjectFilter))?.name || ''}
+              onSaved={handleImportSaved}
+            />
+          )}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         <input className="input max-w-xs" placeholder="Search questions…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-        <select className="input w-44" value={subjectFilter} onChange={(e) => { setSubjectFilter(e.target.value); setPage(1); }}>
-          <option value="">All subjects</option>
-          {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Subject">
+          <button type="button" aria-pressed={subjectFilter === ''} onClick={() => pickSubject('')}
+            className={subjectFilter === '' ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}>All subjects</button>
+          {subjects.map((s) => (
+            <button key={s.id} type="button" aria-pressed={subjectFilter === String(s.id)}
+              onClick={() => pickSubject(String(s.id))}
+              className={subjectFilter === String(s.id) ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}>{s.name}</button>
+          ))}
+        </div>
         <select className="input w-36" value={classFilter} onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}>
           <option value="">All sections</option>
           {classes.filter((c) => c.question_count === undefined || c.question_count > 0 || String(c.id) === classFilter).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         {(search || subjectFilter || classFilter) && (
-          <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); setSubjectFilter(''); setClassFilter(''); setPage(1); }}>Clear filters</button>
+          <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); pickSubject(''); setClassFilter(''); setPage(1); }}>Clear filters</button>
         )}
       </div>
       {loadError && (
@@ -277,8 +303,12 @@ export default function Questions() {
               <SkeletonTableRows rows={6} cols={6} />
             ) : questions.length === 0 ? (
               <tr><td colSpan={6} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Questions could not be loaded.' : (search || subjectFilter || classFilter) ? 'No questions match your filters. Clear filters to see all questions.' : 'No questions yet. Add a question or import a PDF/Excel/CSV file.'}</td></tr>
-            ) : questions.map((q) => (
-              <tr key={q.id} className={selected.has(q.id) ? 'bg-brand-50/40' : undefined}>
+            ) : [...questions].sort((a, b) => subjectFilter ? 0 : (a.subject_name || '').localeCompare(b.subject_name || '')).map((q, qi, arr) => (
+              <Fragment key={q.id}>
+              {!subjectFilter && (qi === 0 || arr[qi - 1].subject_name !== q.subject_name) && (
+                <tr className="bg-gray-50"><td colSpan={6} className="font-semibold text-gray-700">{q.subject_name || 'No subject'}</td></tr>
+              )}
+              <tr className={selected.has(q.id) ? 'bg-brand-50/40' : undefined}>
                 <td><input type="checkbox" checked={selected.has(q.id)} onChange={() => toggleSelect(q.id)} aria-label={`Select question ${q.id}`} className="rounded border-gray-300" /></td>
                 <td className="max-w-sm truncate text-gray-800">
                   {q.question_text}
@@ -298,6 +328,7 @@ export default function Questions() {
                   </div>
                 </td>
               </tr>
+              </Fragment>
             ))}
           </tbody>
         </table>

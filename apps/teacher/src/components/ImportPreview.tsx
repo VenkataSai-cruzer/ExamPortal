@@ -30,6 +30,8 @@ interface ImportPreviewProps {
   subjectNames?: string[];
   /** Called after a successful save so the parent can refresh its list (and class/subject meta). */
   onSaved: () => void;
+  /** Chosen BEFORE upload (subject for questions, class for students). Every preview row is saved there. */
+  targetName?: string;
 }
 
 interface PreviewRow {
@@ -235,7 +237,7 @@ function validateRows(kind: ImportKind, rows: PreviewRow[]): RowValidation[] {
   });
 }
 
-export default function ImportPreview({ kind, classNames, subjectNames = [], onSaved }: ImportPreviewProps) {
+export default function ImportPreview({ kind, classNames, subjectNames = [], onSaved, targetName = '' }: ImportPreviewProps) {
   const { showToast } = useToast();
   const isStudents = kind === 'students';
   const noun = isStudents ? 'students' : 'questions';
@@ -327,7 +329,9 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
       const data = res.data ?? {};
       const extracted: PreviewRow[] = (Array.isArray(data.rows) ? data.rows : []).map(
         (raw: any, i: number) => toPreviewRow(raw, i + 1),
-      );
+      ).map((row: PreviewRow) => targetName
+        ? { ...row, ...(isStudents ? { class_name: targetName } : { subject: targetName }), _serverErrors: [] }
+        : row);
       setMeta({
         fileName: str(data.fileName ?? data.file_name) || file.name,
         sheetNames: Array.isArray(data.sheetNames) ? data.sheetNames.map(str).filter(Boolean) : [],
@@ -341,9 +345,9 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
       // Pre-fill the apply-to-all helpers when the file has one obvious value.
       const distinct = (values: string[]) => Array.from(new Set(values.map((v) => v.trim()).filter(Boolean)));
       const classesInFile = distinct(extracted.map((r) => r.class_name));
-      setApplyClass(classesInFile.length === 1 ? classesInFile[0] : '');
+      setApplyClass(isStudents && targetName ? targetName : classesInFile.length === 1 ? classesInFile[0] : '');
       const subjectsInFile = distinct(extracted.map((r) => r.subject));
-      setApplySubject(subjectsInFile.length === 1 ? subjectsInFile[0] : '');
+      setApplySubject(!isStudents && targetName ? targetName : subjectsInFile.length === 1 ? subjectsInFile[0] : '');
       if (extracted.length === 0) {
         setError(`No ${noun} could be extracted from this file. Check the file, or add rows manually below.`);
       }
@@ -488,7 +492,7 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
   return (
     <section className="card p-4 space-y-3" aria-label={`Import ${noun}`}>
       <div>
-        <h2 className="section-title">Import {noun} from a file</h2>
+        <h2 className="section-title">Step 2 · Import {noun} from a file{targetName ? ` into ${targetName}` : ''}</h2>
         <p className="section-subtitle">
           Upload any PDF, Excel (.xlsx / .xls) or CSV file. The extracted {noun} appear below for
           checking and editing — <strong className="text-gray-700">nothing is saved until you press Save</strong>.

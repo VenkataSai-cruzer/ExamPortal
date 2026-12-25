@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, FormEvent } from 'react';
 import api, { apiErrorMessage } from '../../api/client';
 import { Student, ClassItem } from '../../types';
 import Modal from '../../components/Modal';
@@ -33,6 +33,9 @@ export default function Students() {
   const [logoutTarget, setLogoutTarget] = useState<Student | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [importClassId, setImportClassId] = useState('');
+  const classTouched = useRef(false);
+  const pickClass = (id: string) => { classTouched.current = true; setClassFilter(id); setPage(1); };
 
   // Server-side pagination (50/page): counts come from the API so the
   // header stays honest without downloading every student. A sequence
@@ -64,6 +67,10 @@ export default function Students() {
   };
 
   useEffect(loadClasses, []);
+  // Class-first: open on the first class, not a mixed all-classes list.
+  useEffect(() => {
+    if (!classTouched.current && classes.length) setClassFilter(String(classes[0].id));
+  }, [classes]);
 
   useEffect(() => {
     const t = setTimeout(loadStudents, 250);
@@ -129,8 +136,10 @@ export default function Students() {
   // After an import save: refresh the list (and classes, since a typed-new
   // class may have been created) with filters cleared so the new students show.
   const handleImportSaved = () => {
-    setSearch(''); setClassFilter(''); setPage(1);
-    loadStudents({ search: '', classFilter: '', page: 1 });
+    setSearch(''); setPage(1);
+    const target = importClassId || classFilter;
+    classTouched.current = true; setClassFilter(target);
+    loadStudents({ search: '', classFilter: target, page: 1 });
     loadClasses();
   };
 
@@ -154,27 +163,44 @@ export default function Students() {
       </div>
 
       {/* Kept mounted while closed so an in-progress preview is not lost. */}
-      <div className={importOpen ? undefined : 'hidden'}>
-        <ImportPreview kind="students" classNames={classes.map((c) => c.name)} onSaved={handleImportSaved} />
-      </div>
+      {importOpen && (
+        <div className="card p-4 space-y-3">
+          <label className="label">Step 1 · Choose class / section for this import</label>
+          <select className="input max-w-sm" value={importClassId || (classFilter !== 'none' ? classFilter : '')}
+            onChange={(e) => setImportClassId(e.target.value)}>
+            <option value="">Select class first…</option>
+            {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          {classes.length === 0 && <p className="text-sm text-gray-500">Add a class in Settings first, then import its students.</p>}
+          {(importClassId || (classFilter && classFilter !== 'none')) && (
+            <ImportPreview kind="students" classNames={classes.map((c) => c.name)}
+              targetName={classes.find((c) => String(c.id) === (importClassId || classFilter))?.name || ''}
+              onSaved={handleImportSaved} />
+          )}
+        </div>
+      )}
 
       {/* Filters */}
       <div className="flex flex-wrap gap-2">
         <input className="input max-w-xs" placeholder="Search name or registration no." value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-        <select className="input w-40" value={classFilter} onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}>
-          <option value="">All sections</option>
-          <option value="none">No section</option>
-          {classes.filter((c) => (c.total_student_count ?? c.student_count) === undefined || (c.total_student_count ?? c.student_count ?? 0) > 0 || String(c.id) === classFilter).map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}{typeof c.student_count === 'number' ? ` (${c.student_count} student${c.student_count !== 1 ? 's' : ''})` : ''}
-            </option>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Class">
+          <button type="button" aria-pressed={classFilter === ''} onClick={() => pickClass('')}
+            className={classFilter === '' ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}>All classes</button>
+          {classes.map((c) => (
+            <button key={c.id} type="button" aria-pressed={classFilter === String(c.id)}
+              onClick={() => pickClass(String(c.id))}
+              className={classFilter === String(c.id) ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}>
+              {c.name}{typeof c.student_count === 'number' ? ` (${c.student_count})` : ''}
+            </button>
           ))}
-        </select>
+          <button type="button" aria-pressed={classFilter === 'none'} onClick={() => pickClass('none')}
+            className={classFilter === 'none' ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}>No section</button>
+        </div>
         {classes.length === 0 && (
           <span className="text-xs text-gray-400 self-center">No sections yet — import a class list or add students without a section.</span>
         )}
         {(search || classFilter) && (
-          <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); setClassFilter(''); setPage(1); }}>Clear filters</button>
+          <button className="btn-ghost btn-sm" onClick={() => { setSearch(''); pickClass(''); setPage(1); }}>Clear filters</button>
         )}
       </div>
       {loadError && (
@@ -200,8 +226,12 @@ export default function Students() {
               <SkeletonTableRows rows={6} cols={4} />
             ) : pageStudents.length === 0 ? (
               <tr><td colSpan={4} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Students could not be loaded.' : classFilter === 'none' && !search ? 'Every student has a section. Clear filters to see all students.' : classFilter && !search ? 'This section has no students yet. Clear filters to see all students, or import this section.' : (search || classFilter) ? 'No students match your filters. Clear filters to see all students.' : 'No students yet. Add a student or import your class list.'}</td></tr>
-            ) : pageStudents.map((s) => (
-              <tr key={s.id}>
+            ) : [...pageStudents].sort((a, b) => classFilter ? 0 : (a.class_name || '').localeCompare(b.class_name || '')).map((s, si, arr) => (
+              <Fragment key={s.id}>
+              {!classFilter && (si === 0 || arr[si - 1].class_name !== s.class_name) && (
+                <tr className="bg-gray-50"><td colSpan={4} className="font-semibold text-gray-700">{s.class_name || 'No section'}</td></tr>
+              )}
+              <tr>
                 <td className="font-mono text-gray-700 text-xs">{s.admission_number}</td>
                 <td className="font-medium text-gray-900">
                   {s.surname} {s.first_name}{s.other_name ? ` ${s.other_name}` : ''}
@@ -216,6 +246,7 @@ export default function Students() {
                   </div>
                 </td>
               </tr>
+              </Fragment>
             ))}
           </tbody>
         </table>

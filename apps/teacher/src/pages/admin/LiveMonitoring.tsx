@@ -808,7 +808,7 @@ export default function LiveMonitoring() {
           if (!examId || endingExam) return;
           setEndingExam(true);
           try {
-            await api.post('/admin/kiosks/stop', { examId });
+            await api.post(`/exams/${examId}/end-exam`, {});
             showToast('Exam ended. All kiosks closed.');
             setEndExamOpen(false);
             loadSnapshot(examId);

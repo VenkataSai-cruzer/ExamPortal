@@ -737,8 +737,8 @@ if (!gotLock) {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
       mainWindow = null;
       kioskHasAssignment = false;
-      createStatusWindow(); // visibly back to Ready
-      return;
+      if (setupWindow && !setupWindow.isDestroyed()) setupWindow.hide();
+      return; // background only: agent Ready, no visible window
     }
     // Agent passes the Teacher URL as an arg: env vars do not cross the
     // single-instance boundary into this hidden host process.
@@ -820,6 +820,7 @@ app.whenReady().then(() => {
   }
 });
 
+try { const { ipcMain } = require('electron'); ipcMain.handle('close-kiosk', () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy(); mainWindow = null; kioskHasAssignment = false; if (setupWindow && !setupWindow.isDestroyed()) setupWindow.hide(); return true; }); } catch (e) {}
 app.on('window-all-closed', () => {
   // Hidden agent host (and a manual launch that started the agent) keeps
   // running between exams; double-clicking the app shows status again.

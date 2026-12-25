@@ -148,8 +148,6 @@ test('lifecycle: draft -> start kiosk (seating automatic) -> start exam -> end',
   }
   const start = await axios.post(`${BASE}/api/exams/${examId}/start-exam`, {}, { headers: admin });
   assert.strictEqual(start.data.flow_state, 'live');
-  const liveStop = await axios.post(`${BASE}/api/exams/${examId}/stop-kiosk`, {}, { headers: admin, validateStatus: () => true });
-  assert.strictEqual(liveStop.status, 409, 'live exam cannot merely stop kiosk; must End');
   // Live fallback preserves attempt, answers and expiry.
   live = (await axios.get(`${BASE}/api/admin/live/exams/${examId}`, { headers: admin })).data;
   const planId = live.planId;

@@ -440,7 +440,7 @@ function isBlockedShortcut(input) {
   return false;
 }
 
-function createKioskWindow() {
+function createKioskWindow(assignmentTokenOverride) {
   const origin = getServerOrigin();
   if (!origin) {
     dialog.showErrorBox('Configuration Error', 'No valid server URL configured.');
@@ -562,20 +562,35 @@ function createKioskWindow() {
 
   // Assignment token passed by the Background Agent (on-demand exam binding).
   // Prefer app.commandLine (reliable for packaged Electron apps) and fall back to argv/env.
-  let assignmentToken = app.commandLine.getSwitchValue('assignment-token') || null;
+  // Token from the launch that asked for this window wins: in the
+  // hidden host process, app.commandLine/argv/env are the HOST's
+  // (no token), so reading only those lost the assignment and the
+  // student sat on "Waiting for your exam".
+  let assignmentToken = assignmentTokenOverride || app.commandLine.getSwitchValue('assignment-token') || null;
   if (!assignmentToken) {
     for (const a of process.argv) {
       if (a.startsWith('--assignment-token=')) assignmentToken = a.split('=').slice(1).join('=');
     }
   }
   if (!assignmentToken && process.env.CBT_ASSIGNMENT_TOKEN) assignmentToken = process.env.CBT_ASSIGNMENT_TOKEN;
-  const targetUrl = assignmentToken
-    ? `${serverUrl}/student-app/?at=${encodeURIComponent(assignmentToken)}`
+  const targetUrlFor = (tok) => tok
+    ? `${serverUrl}/student-app/?at=${encodeURIComponent(tok)}`
     : `${serverUrl}/student-app/`;
   const unavailableUrl = `file://${path.join(__dirname, 'unavailable.html')}`;
   const loadWithRetry = async (attempt = 0) => {
     try {
-      await mainWindow.loadURL(targetUrl);
+      // Manual Open (no token passed): ask Teacher for this PC's
+      // current assignment instead of showing Waiting forever.
+      if (!assignmentToken) {
+        deviceToken = loadDeviceToken();
+        if (deviceToken) {
+          const res = await requestJson('GET', `${serverUrl}/api/kiosk/assignment`, null, deviceToken);
+          if (res.ok && res.data && res.data.assignment) {
+            assignmentToken = res.data.assignment.assignmentToken;
+          }
+        }
+      }
+      await mainWindow.loadURL(targetUrlFor(assignmentToken));
     } catch (err) {
       try { await mainWindow.loadFile(path.join(__dirname, 'unavailable.html')); } catch (e) {}
       setTimeout(() => loadWithRetry(attempt + 1), 3000);
@@ -624,14 +639,20 @@ if (!gotLock) {
 } else {
   app.on('second-instance', (_event, argv) => {
     // A new launch may carry a fresh assignment token. Reload the kiosk with it.
-    let newToken = app.commandLine.getSwitchValue('assignment-token') || null;
-    if (!newToken) {
-      for (const a of argv) {
-        if (a.startsWith('--assignment-token=')) newToken = a.split('=').slice(1).join('=');
-      }
+    // Parse ONLY the new launch's argv: app.commandLine/env here are
+    // the hidden host's own, which carry no (or a stale) token.
+    let newToken = null;
+    for (const a of argv) {
+      if (a.startsWith('--assignment-token=')) newToken = a.split('=').slice(1).join('=');
     }
-    if (!newToken && process.env.CBT_ASSIGNMENT_TOKEN) newToken = process.env.CBT_ASSIGNMENT_TOKEN;
-    if (argv.includes('--stop-kiosk')) { if (mainWindow) mainWindow.close(); return; }
+    if (argv.includes('--stop-kiosk')) {
+      // destroy(), not close(): kiosk/fullscreen guards must not keep
+      // the exam window alive after Teacher Stop Kiosk.
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
+      mainWindow = null;
+      createStatusWindow(); // visibly back to Ready
+      return;
+    }
     // Agent passes the Teacher URL as an arg: env vars do not cross the
     // single-instance boundary into this hidden host process.
     for (const a of argv) {
@@ -645,7 +666,7 @@ if (!gotLock) {
     }
     if (!mainWindow) {
       if (!serverUrl) serverUrl = loadConfig();
-      if (serverUrl) { if (setupWindow && !setupWindow.isDestroyed()) setupWindow.hide(); createKioskWindow(); }
+      if (serverUrl) { if (setupWindow && !setupWindow.isDestroyed()) setupWindow.hide(); createKioskWindow(newToken); }
       else createStatusWindow();
     }
     if (mainWindow) {

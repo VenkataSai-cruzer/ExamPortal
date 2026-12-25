@@ -26,3 +26,23 @@ test('kiosk lobby shows only bound exam/device assignment', () => {
   assert.match(s, /filter\(\(e\) => !binding \|\| e\.id === binding\.examId\)/);
   assert.match(s, /sa\.device_id = \?/);
 });
+
+test('options relabel A-D display, answer mapping preserved, legend simple', () => {
+  const t = read('apps/teacher/src/pages/student/ExamTaking.tsx');
+  assert.match(t, /String\.fromCharCode\(65 \+ optIdx\)/);
+  assert.match(t, /value=\{opt\.key\}/);
+  assert.match(t, /onChange=\{\(\) => selectOption\(q\.id, opt\.key\)\}/);
+  assert.match(t, /Green answered · ⚑ flagged · Outline current/);
+  assert.doesNotMatch(t, /Current question \(underlined\)/);
+});
+
+test('exam lockdown: shortcut capture attempt, blur reclaim + tab_switch report', () => {
+  const m = read('apps/student-kiosk/main.js');
+  assert.match(m, /globalShortcut\.register\(accel/);
+  assert.match(m, /'Alt\+Tab'/);
+  assert.match(m, /mainWindow\.on\('blur', reclaim\)/);
+  assert.match(m, /setKiosk\(true\)/);
+  const t = read('apps/teacher/src/pages/student/ExamTaking.tsx');
+  assert.match(t, /window\.addEventListener\('blur', handleLeave\)/);
+  assert.match(t, /tabSwitch: true/);
+});

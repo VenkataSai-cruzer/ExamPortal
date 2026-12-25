@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, ipcMain, dialog, session } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, dialog, session, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -571,12 +571,28 @@ function createKioskWindow(assignmentTokenOverride) {
   // fullscreen is lost, take it straight back. The 5s interval below is
   // the backstop.
   if (!WINDOWED) {
-    mainWindow.on('blur', () => {
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
-    });
-    mainWindow.on('leave-full-screen', () => {
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setFullScreen(true);
-    });
+    // Best-effort OS shortcut capture. Windows owns Alt+Tab/Win key at
+    // OS level and Electron globalShortcut may refuse them; then the
+    // blur handler below is the enforcement: immediate refocus +
+    // kiosk/fullscreen reapply, and the exam page reports tab_switch
+    // to Teacher Live Monitor. A signed low-level keyboard hook is
+    // the only way to fully suppress the Windows switcher.
+    for (const accel of ['Alt+Tab', 'Alt+Escape', 'Super+Tab', 'CommandOrControl+Escape']) {
+      try { globalShortcut.register(accel, () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus(); }); } catch (e) {}
+    }
+    const reclaim = () => {
+      if (!mainWindow || mainWindow.isDestroyed() || isQuitting) return;
+      try {
+        if (!mainWindow.isKiosk()) mainWindow.setKiosk(true);
+        if (!mainWindow.isFullScreen()) mainWindow.setFullScreen(true);
+        mainWindow.setAlwaysOnTop(true, 'screen-saver');
+        mainWindow.show(); mainWindow.focus(); mainWindow.moveTop();
+      } catch (e) {}
+    };
+    mainWindow.on('blur', reclaim);
+    mainWindow.on('leave-full-screen', reclaim);
+    mainWindow.on('minimize', reclaim);
+    mainWindow.on('closed', () => { try { globalShortcut.unregisterAll(); } catch (e) {} });
   }
 
   mainWindow.webContents.on('did-navigate', (_event, url) => {
@@ -742,7 +758,8 @@ if (!gotLock) {
     }
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
+      if (!WINDOWED) { try { mainWindow.setKiosk(true); mainWindow.setFullScreen(true); mainWindow.setAlwaysOnTop(true, 'screen-saver'); } catch (e) {} }
+      mainWindow.show(); mainWindow.focus();
       if (newToken && serverUrl) {
         kioskHasAssignment = true;
         const url = `${serverUrl}/student-app/?at=${encodeURIComponent(newToken)}`;
@@ -850,6 +867,6 @@ ipcMain.handle('open-kiosk', async () => {
   if (!serverUrl) throw new Error('Teacher not found yet. Press Retry first.');
   if (setupWindow && !setupWindow.isDestroyed()) setupWindow.hide();
   if (!mainWindow) createKioskWindow();
-  else { mainWindow.show(); mainWindow.focus(); }
+  else { if (!WINDOWED) { try { mainWindow.setKiosk(true); mainWindow.setFullScreen(true); } catch (e) {} } mainWindow.show(); mainWindow.focus(); }
   return { ok: true };
 });

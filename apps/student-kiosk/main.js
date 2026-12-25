@@ -78,14 +78,17 @@ function getConfigPath() {
 
 function loadConfig() {
   if (process.env.CBT_SERVER_URL) return process.env.CBT_SERVER_URL.replace(/\/+$/, '');
-  try {
-    const raw = fs.readFileSync(getConfigPath(), 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.serverUrl === 'string' && parsed.serverUrl.trim()) {
-      return parsed.serverUrl.trim().replace(/\/+$/, '');
-    }
-  } catch (err) {
-    
+  // Own saved config first, then the background agent's discovered-server
+  // config (shared cbt-agent folder): on a fresh PC the agent discovers
+  // the Teacher before anyone opens the kiosk, and the hidden host must
+  // use that instead of showing the setup window on Start Kiosk.
+  for (const file of [getConfigPath(), path.join(sharedIdentityDir(), 'config.json')]) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (parsed && typeof parsed.serverUrl === 'string' && parsed.serverUrl.trim()) {
+        return parsed.serverUrl.trim().replace(/\/+$/, '');
+      }
+    } catch (err) {}
   }
   return null;
 }
@@ -526,8 +529,13 @@ if (!gotLock) {
     }
     if (!newToken && process.env.CBT_ASSIGNMENT_TOKEN) newToken = process.env.CBT_ASSIGNMENT_TOKEN;
     if (argv.includes('--stop-kiosk')) { if (mainWindow) mainWindow.close(); return; }
+    // Agent passes the Teacher URL as an arg: env vars do not cross the
+    // single-instance boundary into this hidden host process.
+    for (const a of argv) {
+      if (a.startsWith('--server-url=')) serverUrl = a.slice('--server-url='.length).replace(/\/+$/, '');
+    }
     if (!mainWindow && !setupWindow) {
-      serverUrl = loadConfig();
+      if (!serverUrl) serverUrl = loadConfig();
       if (serverUrl) createKioskWindow(); else createSetupWindow();
     }
     if (mainWindow) {
@@ -544,20 +552,19 @@ if (!gotLock) {
 app.whenReady().then(() => {
   // Restrict permissions in the renderer.
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  // Lab TLS: when CBT_TLS_INSECURE=1 (set by the agent/installer only for a
-  // self-signed lab certificate), accept certificate errors for the
-  // configured server origin only. Prefer installing a trusted local CA
-  // (mkcert) and leaving this off.
-  if (process.env.CBT_TLS_INSECURE === '1') {
-    session.defaultSession.setCertificateVerifyProc((request, callback) => {
-      try {
-        const allowedHost = serverUrl ? new URL(serverUrl).hostname : null;
-        callback(request.hostname === allowedHost ? 0 : -2);
-      } catch (e) {
-        callback(-2);
-      }
-    });
-  }
+  // Lab TLS: the Teacher serves a self-signed lab certificate by design,
+  // so accept certificate errors for the configured Teacher origin only
+  // (pinned to that one host; every other origin uses normal CA checks).
+  // This must not depend on an env var: the hidden agent host never
+  // receives the launch env the agent sets for the second instance.
+  session.defaultSession.setCertificateVerifyProc((request, callback) => {
+    try {
+      const allowedHost = serverUrl ? new URL(serverUrl).hostname : null;
+      callback(allowedHost && request.hostname === allowedHost ? 0 : -2);
+    } catch (e) {
+      callback(-2);
+    }
+  });
 
   // Auto-start only the hidden agent at login; the kiosk window itself is
   // on-demand from the teacher. Windows: login item + installer scheduled

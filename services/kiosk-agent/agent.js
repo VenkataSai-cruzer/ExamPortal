@@ -224,7 +224,11 @@ let launchGeneration = 0;
 
 function connect() {
   const io = require('socket.io-client');
-  socket = io(serverUrl, { transports: ['websocket', 'polling'], reconnection: true });
+  // rejectUnauthorized: the Teacher's self-signed lab cert is not in any
+  // CA store, and socket.io-client's ws transport ignores
+  // NODE_TLS_REJECT_UNAUTHORIZED — without this the agent registers over
+  // HTTPS but its socket never connects, so Start Kiosk never arrives.
+  socket = io(serverUrl, { transports: ['websocket', 'polling'], reconnection: true, rejectUnauthorized: false });
   socket.on('connect', () => {
     log('Agent connected to server');
     if (deviceToken) socket.emit('device:identify', { token: deviceToken });
@@ -299,6 +303,9 @@ function launchKiosk(payload, isFallbackRetry) {
   }
   if (payload.serverUrl) launchEnv.CBT_SERVER_URL = payload.serverUrl;
   else if (serverUrl) launchEnv.CBT_SERVER_URL = serverUrl;
+  // Also as an arg: when the hidden agent host is already running, the
+  // launch env never reaches it (single-instance), but argv does.
+  if (launchEnv.CBT_SERVER_URL) args.push(`--server-url=${launchEnv.CBT_SERVER_URL}`);
   if (process.env.CBT_KIOSK_WINDOWED === '1') launchEnv.CBT_KIOSK_WINDOWED = '1';
   log(`Launching kiosk: ${launch.label}${launchEnv.CBT_KIOSK_WINDOWED === '1' ? ' (dev windowed, Alt+Tab to admin works)' : ''}`);
   kioskProcess = spawn(launch.cmd, [...launch.prefixArgs, ...args], { detached: true, stdio: 'ignore', env: launchEnv, shell: !!launch.shell });

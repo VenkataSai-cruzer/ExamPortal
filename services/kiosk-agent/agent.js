@@ -27,6 +27,7 @@ const DEVICE_ID_FILE = path.join(CFG_DIR, 'device-id.txt');
 const DEVICE_TOKEN_FILE = path.join(CFG_DIR, 'device-token.txt');
 const AGENT_LOCK_FILE = path.join(CFG_DIR, 'agent.lock');
 const LOG_FILE = path.join(CFG_DIR, 'agent.log');
+const STATUS_FILE = path.join(CFG_DIR, 'status.json');
 // Hosted mode passes the real path via CBT_KIOSK_EXE; this default only
 // matters for a standalone agent. Linux .deb installs to /opt/<Product>/
 // with linux.executableName from apps/student-kiosk/package.json.
@@ -41,6 +42,18 @@ function log() {
     const line = `[${new Date().toISOString()}] ${[...arguments].join(' ')}`;
     fs.appendFileSync(LOG_FILE, line + '\n');
   } catch (e) { /* never fail because logging failed */ }
+}
+
+// Visible status for the Student Kiosk window: double-clicking the app
+// must always show what this PC is doing (searching / waiting for
+// approval / ready), never a silent nothing.
+let agentStatus = { state: 'starting', message: 'Starting…', serverUrl: null, approved: null, systemNumber: null };
+function writeStatus(patch) {
+  agentStatus = { ...agentStatus, ...patch, hostname: os.hostname(), updatedAt: new Date().toISOString() };
+  try {
+    fs.mkdirSync(CFG_DIR, { recursive: true });
+    fs.writeFileSync(STATUS_FILE, JSON.stringify(agentStatus, null, 2), 'utf8');
+  } catch (e) {}
 }
 
 function loadConfig() {
@@ -58,7 +71,7 @@ function acquireLock() {
       }
       if (alive) {
         log(`Another agent instance is running (pid ${old}). Exiting.`);
-        process.exit(0);
+        process.exit(3); // 3 = another agent already runs; host must not respawn-loop
       }
     }
     fs.mkdirSync(CFG_DIR, { recursive: true });
@@ -112,18 +125,29 @@ function saveDiscoveredConfig(url) {
 // No configured server? Find it on the LAN automatically and remember it.
 // Keeps retrying so a PC switched on before the server still joins.
 async function ensureServerUrl() {
-  if (serverUrl) return serverUrl;
-  const { discoverServers } = require('./discover');
+  const { discoverServers, probeServerUrl } = require('./discover');
+  if (serverUrl) {
+    writeStatus({ state: 'connecting', message: 'Connecting to Teacher…', serverUrl });
+    const reachable = await probeServerUrl(serverUrl, { timeoutMs: 2000 });
+    if (reachable) return serverUrl;
+    // Stale saved address (Teacher moved / fresh install on this PC):
+    // do not stay silent forever — search again, same PC first.
+    log(`Saved Teacher address ${serverUrl} is not answering; searching again.`);
+    serverUrl = '';
+  }
   for (;;) {
+    writeStatus({ state: 'searching', message: 'Searching for Teacher on this PC and the lab network…', serverUrl: null });
     const found = await discoverServers();
     if (found.length) {
       serverUrl = found[0].url;
-      log(`Discovered ExamPortal server at ${serverUrl} (${found[0].name})`);
+      log(`Discovered Teacher at ${serverUrl} (${found[0].name})`);
       saveDiscoveredConfig(serverUrl);
+      writeStatus({ state: 'connecting', message: 'Teacher found. Registering this PC…', serverUrl });
       return serverUrl;
     }
-    log('No ExamPortal server found on the LAN yet; retrying discovery in 10s. ' +
-        'Check the server is running, or set serverUrl in the config file.');
+    log('No Teacher found yet; retrying discovery in 10s. ' +
+        'Check the Teacher app is running on the same network.');
+    writeStatus({ state: 'searching', message: 'Teacher not found yet. Make sure Proctify Teacher is open on the same network. Retrying…', serverUrl: null });
     await new Promise((r) => setTimeout(r, 10000));
   }
 }
@@ -195,6 +219,10 @@ async function registerDevice() {
   saveDeviceToken(deviceToken);
   adoptDeviceId(data.device_id);
   if (data.system_number) log(`This PC is ${data.system_number}${data.approved ? ' (approved)' : ''}`);
+  writeStatus({ state: data.approved ? 'ready' : 'pending_approval', approved: !!data.approved,
+    systemNumber: data.system_number || null, serverUrl,
+    message: data.approved ? 'Ready. Teacher can start the kiosk on this PC.'
+      : 'Registered. Approve this PC in Teacher → Laboratory.' });
   return true;
 }
 
@@ -394,6 +422,12 @@ async function heartbeatOnce() {
     if (res.status === 401 || res.status === 403) { recoverRegistration(`heartbeat ${res.status}`); return; }
     if (res.ok) {
       const data = await res.json().catch(() => null);
+      if (data) {
+        writeStatus({ state: data.approved ? 'ready' : 'pending_approval', approved: !!data.approved,
+          systemNumber: data.system_number || null, serverUrl,
+          message: data.approved ? 'Ready. Teacher can start the kiosk on this PC.'
+            : 'Registered. Approve this PC in Teacher → Laboratory.' });
+      }
       if (data && adoptDeviceId(data.device_id) && socket && socket.connected) {
         socket.emit('device:identify', { token: deviceToken });
       }
@@ -416,7 +450,9 @@ setInterval(heartbeatOnce, 15000);
       return false;
     }
   };
+  if (deviceToken) await heartbeatOnce();
   if (!(await tryRegister())) {
+    writeStatus({ state: 'error', message: 'Could not register with Teacher yet. Retrying automatically…', serverUrl });
     const timer = setInterval(async () => {
       if (await tryRegister()) { clearInterval(timer); connect(); }
     }, 10000);

@@ -3,101 +3,111 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>CBT Student Kiosk - Server Setup</title>
+  <title>Proctify Student Kiosk</title>
   <style>
     body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:#f8fafc; color:#0f172a; margin:0; display:flex; align-items:center; justify-content:center; min-height:100vh; }
     .card { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:28px; width:min(420px,92vw); box-shadow:0 4px 24px rgba(0,0,0,.06); }
     h1 { font-size:20px; margin:0 0 6px; }
     p { color:#475569; font-size:14px; margin:0 0 16px; }
+    .status { border:1px solid #e2e8f0; border-radius:10px; padding:14px; margin-bottom:14px; background:#f8fafc; }
+    .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:#f59e0b; margin-right:8px; }
+    .dot.ready { background:#16a34a; }
+    .dot.error { background:#dc2626; }
+    #statusMessage { font-size:15px; font-weight:600; }
+    .meta { color:#64748b; font-size:13px; margin-top:6px; word-break:break-all; }
     label { display:block; font-size:13px; font-weight:600; margin-bottom:6px; }
     input { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; }
     .row { display:grid; grid-template-columns: 1fr 110px; gap:12px; }
-    button { margin-top:14px; width:100%; padding:11px; background:#2563eb; color:#fff; border:none; border-radius:8px; font-size:15px; font-weight:600; cursor:pointer; }
-    button:disabled { opacity:.6; cursor:not-allowed; }
+    button { margin-top:12px; width:100%; padding:11px; background:#1d4e89; color:#fff; border:none; border-radius:8px; font-size:15px; font-weight:600; cursor:pointer; }
+    button.secondary { background:#fff; color:#1d4e89; border:1px solid #1d4e89; }
+    button:disabled { opacity:.55; cursor:not-allowed; }
     .err { color:#dc2626; font-size:13px; margin-top:10px; min-height:18px; }
+    details { margin-top:16px; }
+    summary { cursor:pointer; color:#475569; font-size:14px; font-weight:600; }
+    .note { color:#64748b; font-size:12px; margin-top:14px; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>CBT Student Kiosk</h1>
-    <p>Find the examination server automatically, or enter its LAN address manually.</p>
-    <button id="discover" type="button">Find Server Automatically</button>
-    <div class="err" id="discoverStatus" style="color:#475569"></div>
-    <div class="row">
-      <div>
-        <label for="ip">Server IP Address</label>
-        <input id="ip" type="text" placeholder="192.168.1.100" />
-      </div>
-      <div>
-        <label for="port">Port</label>
-        <input id="port" type="number" placeholder="3000" min="1" max="65535" />
-      </div>
+    <h1>Proctify Student Kiosk</h1>
+    <p>This PC connects to the Teacher automatically.</p>
+    <div class="status">
+      <div><span class="dot" id="dot"></span><span id="statusMessage">Starting…</span></div>
+      <div class="meta" id="statusMeta"></div>
     </div>
-    <button id="save">Save and Continue</button>
+    <button id="openKiosk" disabled>Open Exam Kiosk</button>
+    <button id="retry" class="secondary">Retry</button>
+    <details>
+      <summary>Advanced: enter Teacher address manually</summary>
+      <div class="row" style="margin-top:12px">
+        <div>
+          <label for="ip">Teacher IP Address</label>
+          <input id="ip" type="text" placeholder="192.168.1.100" />
+        </div>
+        <div>
+          <label for="port">Port</label>
+          <input id="port" type="number" placeholder="3000" min="1" max="65535" />
+        </div>
+      </div>
+      <button id="save" class="secondary">Save and Connect</button>
+    </details>
     <div class="err" id="err"></div>
+    <div class="note">Closing this window hides it. The agent keeps running so Teacher can open the kiosk; double-click Proctify Student Kiosk anytime to see this status again.</div>
   </div>
   <script>
-    const ipInput = document.getElementById('ip');
-    const portInput = document.getElementById('port');
-    const btn = document.getElementById('save');
-    const discoverBtn = document.getElementById('discover');
-    const discoverStatus = document.getElementById('discoverStatus');
-    let discoveredProtocol = 'http';
+    const dot = document.getElementById('dot');
+    const message = document.getElementById('statusMessage');
+    const meta = document.getElementById('statusMeta');
+    const openBtn = document.getElementById('openKiosk');
+    const retryBtn = document.getElementById('retry');
+    const err = document.getElementById('err');
+    let protocol = 'https';
 
-    async function discover() {
-      discoverBtn.disabled = true;
-      discoverStatus.textContent = 'Searching the network for the exam server…';
-      try {
-        const found = await window.kiosk.discoverServer();
-        if (found && found.length) {
-          const server = found[0];
-          const u = new URL(server.url);
-          discoveredProtocol = u.protocol.replace(':', '');
-          ipInput.value = u.hostname;
-          portInput.value = u.port || (u.protocol === 'https:' ? '443' : '80');
-          discoverStatus.textContent = `Found ${server.name} at ${server.url}. Press Save and Continue.`;
-        } else {
-          discoverStatus.textContent = 'No server found. Make sure the exam server is running on this network, or enter its address manually.';
-        }
-      } catch (e) {
-        discoverStatus.textContent = 'Discovery failed. Enter the server address manually.';
-      } finally {
-        discoverBtn.disabled = false;
+    function render(status) {
+      if (!status) return;
+      message.textContent = status.message || 'Checking…';
+      dot.className = 'dot' + (status.state === 'ready' ? ' ready' : status.state === 'error' ? ' error' : '');
+      const parts = [];
+      if (status.hostname) parts.push('PC: ' + status.hostname);
+      if (status.systemNumber) parts.push(status.systemNumber);
+      if (status.serverUrl) parts.push('Teacher: ' + status.serverUrl);
+      meta.textContent = parts.join(' · ');
+      openBtn.disabled = !status.serverUrl;
+      if (status.serverUrl) {
+        try {
+          const u = new URL(status.serverUrl);
+          protocol = u.protocol.replace(':', '');
+          document.getElementById('ip').value = u.hostname;
+          document.getElementById('port').value = u.port || '3000';
+        } catch (e) {}
       }
     }
-    discoverBtn.addEventListener('click', discover);
-    discover();
-    const err = document.getElementById('err');
+    window.kiosk.onStatus(render);
+    window.kiosk.getStatus().then(render).catch(() => {});
+    setInterval(() => window.kiosk.getStatus().then(render).catch(() => {}), 5000);
 
-    (async () => {
-      try {
-        const cfg = await window.kiosk.getConfig();
-        if (cfg && cfg.serverUrl) {
-          try {
-            const u = new URL(cfg.serverUrl);
-            ipInput.value = u.hostname;
-            portInput.value = u.port || (u.protocol === 'https:' ? '443' : '80');
-          } catch (e) {
-            ipInput.value = cfg.serverUrl;
-          }
-        }
-      } catch (e) {}
-    })();
-
-    btn.addEventListener('click', async () => {
+    retryBtn.addEventListener('click', async () => {
       err.textContent = '';
-      const ip = ipInput.value.trim();
-      const port = portInput.value.trim();
-      if (!ip) { err.textContent = 'Server IP address is required.'; return; }
-      if (!port || isNaN(port) || Number(port) < 1 || Number(port) > 65535) { err.textContent = 'A valid port number is required.'; return; }
-      btn.disabled = true;
+      retryBtn.disabled = true;
+      try { render(await window.kiosk.refreshStatus()); }
+      catch (e) { err.textContent = (e && e.message) || 'Retry failed.'; }
+      finally { retryBtn.disabled = false; }
+    });
+    openBtn.addEventListener('click', async () => {
+      err.textContent = '';
+      try { await window.kiosk.openKiosk(); }
+      catch (e) { err.textContent = (e && e.message) || 'Could not open kiosk.'; }
+    });
+    document.getElementById('save').addEventListener('click', async () => {
+      err.textContent = '';
+      const ip = document.getElementById('ip').value.trim();
+      const port = document.getElementById('port').value.trim();
+      if (!ip) { err.textContent = 'Teacher IP address is required.'; return; }
+      if (!port || Number(port) < 1 || Number(port) > 65535) { err.textContent = 'A valid port is required.'; return; }
       try {
-        await window.kiosk.saveConfig(`${discoveredProtocol}://${ip}:${port}`);
-        window.close();
-      } catch (e) {
-        err.textContent = (e && e.message) || 'Failed to save configuration.';
-        btn.disabled = false;
-      }
+        await window.kiosk.saveConfig(`${protocol}://${ip}:${port}`);
+        render(await window.kiosk.refreshStatus());
+      } catch (e) { err.textContent = (e && e.message) || 'Failed to save.'; }
     });
   </script>
 </body>

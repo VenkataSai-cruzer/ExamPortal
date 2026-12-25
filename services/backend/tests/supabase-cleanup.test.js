@@ -23,7 +23,10 @@ test('drops only old online student/SEB objects', () => {
   }
   assert.match(lower, /drop view if exists public\.faculty_storage_usage/);
   assert.match(lower, /drop function if exists public\.handle_new_faculty\(\)/);
-  assert.match(lower, /delete from storage\.buckets where id = 'faculty-files'/);
+  // Direct DELETE from storage.buckets is blocked by Supabase RLS; the
+  // migration must not attempt it and instead notes Dashboard deletion.
+  assert.doesNotMatch(lower, /delete from storage\.buckets/);
+  assert.match(cleanup, /Delete the faculty-files bucket via Dashboard/);
   for (const policy of ['faculty read own files', 'faculty upload own files',
     'faculty delete own files']) {
     assert.match(cleanup,

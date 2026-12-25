@@ -235,6 +235,26 @@ router.post('/check', requireFacultyScope, async (req, res) => {
   }
 });
 
+// Teacher auto-update diagnostics. The Electron shell writes
+// updater-status.json next to the data dir on every updater event; without
+// this the status was only in the tray menu and "auto-update not working"
+// was undiagnosable from the portal.
+router.get('/updater-status', (req, res) => {
+  const candidates = [
+    process.env.CBT_UPDATER_STATUS_FILE,
+    path.join(DATA_DIR, '..', 'updater-status.json'),
+    path.join(DATA_DIR, 'updater-status.json'),
+  ].filter(Boolean);
+  for (const file of candidates) {
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return res.json({ available: true, ...data });
+    } catch (_) { /* try next */ }
+  }
+  res.json({ available: false,
+    status: 'No updater status reported yet. On Windows/AppImage the Teacher checks 10 seconds after launch, then every 30 minutes; the .deb package updates manually. If this stays empty on Windows, restart the Teacher app once.' });
+});
+
 router.get('/:id', (req, res) => {
   try {
     const r = db.prepare('SELECT * FROM releases WHERE release_id = ?').get(req.params.id);

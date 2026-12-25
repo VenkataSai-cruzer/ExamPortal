@@ -224,6 +224,10 @@ async function recoverRegistration(reason) {
 
 // ---------------- registration ----------------
 
+function readUpdaterStatus() {
+  try { return JSON.parse(fs.readFileSync(path.join(CFG_DIR, 'updater-status.json'), 'utf8')).status || null; }
+  catch (_) { return null; }
+}
 async function registerDevice() {
   if (deviceToken) return true;
   const res = await fetchTeacher(`${serverUrl}/api/kiosk/register`, {
@@ -233,7 +237,8 @@ async function registerDevice() {
       device_id: deviceId,
       hostname: os.hostname(),
       device_label: os.hostname(),
-      app_version: (cfg && cfg.agentVersion) || 'agent-1.0.0',
+      app_version: process.env.CBT_AGENT_VERSION || (cfg && cfg.agentVersion) || 'unknown',
+      update_status: readUpdaterStatus(),
       os_info: `${process.platform} ${os.release()}`,
     }),
   });
@@ -561,7 +566,7 @@ async function heartbeatOnce() {
     const res = await fetchTeacher(`${serverUrl}/api/kiosk/heartbeat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
-      body: JSON.stringify({ app_version: (cfg && cfg.agentVersion) || 'agent-1.0.0', agent: true }),
+      body: JSON.stringify({ app_version: process.env.CBT_AGENT_VERSION || (cfg && cfg.agentVersion) || 'unknown', update_status: readUpdaterStatus(), agent: true }),
     });
     if (res.status === 401 || res.status === 403) { recoverRegistration(`heartbeat ${res.status}`); return; }
     if (res.ok) {

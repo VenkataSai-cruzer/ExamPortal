@@ -9,6 +9,7 @@ export default function SystemUpdates() {
   const [history, setHistory] = useState<any[]>([]);
   const [jobs, setJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [updater, setUpdater] = useState<any>(null);
 
   const load = () => {
     setLoading(true);
@@ -16,6 +17,7 @@ export default function SystemUpdates() {
       api.get('/admin/releases').then((r) => setReleases(r.data.releases)),
       api.get('/admin/releases/history').then((r) => setHistory(r.data.history)),
       api.get('/admin/releases/device-jobs').then((r) => setJobs(r.data.jobs)),
+      api.get('/admin/releases/updater-status').then((r) => setUpdater(r.data)).catch(() => setUpdater(null)),
     ]).finally(() => setLoading(false));
   };
 
@@ -49,6 +51,19 @@ export default function SystemUpdates() {
           <p className="page-subtitle">Updates install automatically when idle. Check manually only if needed.</p>
         </div>
         <button className="btn-secondary" onClick={checkUpdates}>Check now</button>
+      </div>
+
+      <div className="card p-2">
+        <h2 className="font-semibold px-2 pt-2 pb-2">Teacher auto-update</h2>
+        {updater ? (
+          <div className="px-2 pb-2 text-sm space-y-1">
+            <div>{updater.available ? <>Installed <strong>v{updater.version}</strong> · channel {updater.channel}{updater.allowPrerelease ? ' (beta)' : ''}</> : 'Not reported yet'}</div>
+            <div className="text-gray-600">{updater.status}</div>
+            {updater.lastError && <div className="text-red-700">{updater.lastError}</div>}
+            {updater.updatedAt && <div className="text-xs text-gray-500">Last updater event: {new Date(updater.updatedAt).toLocaleString()}</div>}
+            <div className="text-xs text-gray-500">Checks 10 seconds after launch, then every 30 minutes. Student PCs show their update status in Laboratory. Linux .deb updates manually — data is kept.</div>
+          </div>
+        ) : <div className="text-gray-400 text-sm px-2 pb-2">Loading…</div>}
       </div>
 
       <div className="card p-2">

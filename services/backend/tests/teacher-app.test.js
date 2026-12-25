@@ -66,7 +66,7 @@ test('dashboard waits for backend health, never blank white', () => {
   assert.match(main, /\/api\/health/);
   assert.match(main, /checkBackendHealth\(\(ok\) => \{[\s\S]*?if \(ok\) \{[\s\S]*?loadURL\(dashboardUrl\(\)\)/);
   // Long wait becomes a visible error with the log path, still retrying.
-  assert.match(main, /waitedSec >= 45/);
+  assert.match(main, /waitedSec >= 20/);
   assert.match(main, /taking too long to start/);
   assert.match(main, /backend\.log/);
   // A failed dashboard load returns to the loading screen, not white.

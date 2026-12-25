@@ -267,7 +267,7 @@ export default function StudentDashboard() {
         message="Your saved answers will be kept, but you will need your teacher's help to sign in again on this system."
         confirmLabel="Log out"
         cancelLabel="Stay signed in"
-        onConfirm={() => { setLogoutConfirmOpen(false); logout(); }}
+        onConfirm={() => { setLogoutConfirmOpen(false); logout(); (window as any).kiosk?.closeKiosk?.(); }}
         onCancel={() => setLogoutConfirmOpen(false)}
       />
     </div>

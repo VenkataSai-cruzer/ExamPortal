@@ -13,10 +13,16 @@ const navItems = [
   { to: '/admin/sync',      label: 'Receive Exam',   icon: 'refresh-cw',     group: 'main' },
   { to: '/admin/exams',     label: 'Exams',          icon: 'calendar',       group: 'main' },
   { to: '/admin/live',      label: 'Live Monitor',   icon: 'activity',       group: 'main' },
+  { to: '/admin/cctv',      label: 'CCTV',           icon: 'camera',         group: 'main' },
   { to: '/admin/results',   label: 'Results',        icon: 'check-circle',   group: 'main' },
   { to: '/admin/students',  label: 'Students',       icon: 'users',          group: 'prepare' },
   { to: '/admin/questions', label: 'Questions',      icon: 'file-text',      group: 'prepare' },
   { to: '/admin/kiosks',    label: 'Laboratory',     icon: 'monitor',        group: 'prepare' },
+  { to: '/admin/certificates', label: 'Certificates', icon: 'award',        group: 'prepare' },
+  { to: '/admin/reports',   label: 'Reports',        icon: 'bar-chart-2',    group: 'prepare' },
+  { to: '/admin/lab-companion', label: 'Lab Companion', icon: 'smartphone', group: 'prepare' },
+  { to: '/admin/system-updates', label: 'System Updates', icon: 'refresh-cw', group: 'prepare' },
+  { to: '/admin/retention', label: 'Data Retention', icon: 'archive',        group: 'prepare' },
   { to: '/admin/settings',  label: 'Settings',       icon: 'settings',       group: 'prepare' },
 ];
 

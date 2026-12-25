@@ -344,3 +344,11 @@
   }
 }
 
+
+/* Professional motion: page fade, button press, skeleton shimmer */
+@keyframes page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.page-section, main { animation: page-in .18s ease-out; }
+button, a.btn-primary, a.btn-secondary { transition: transform .08s ease, background-color .15s ease, opacity .15s ease; }
+button:active:not(:disabled) { transform: scale(.98); }
+button:disabled { opacity: .6; cursor: wait; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

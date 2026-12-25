@@ -46,7 +46,7 @@ function logoBuffer(logo) {
 
 async function buildCertificatePdf({ cert, student, exam, admin, verifyUrl, template }) {
   const tpl = template || {};
-  const docOpts = { size: 'A4', margin: 50 };
+  const docOpts = { size: 'A4', layout: 'landscape', margin: 36 };
   const doc = new PDFDocument(docOpts);
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));
@@ -97,7 +97,7 @@ async function buildCertificatePdf({ cert, student, exam, admin, verifyUrl, temp
   };
 
   const titleText = substitute(tpl.title_text || 'CERTIFICATE OF ACHIEVEMENT', vars);
-  const bodyTemplate = tpl.body_template || 'This is to certify that {{recipient_name}} has successfully passed {{exam_name}} ({{subject_name}}) with {{marks}} marks. Issued on {{issue_date}}.';
+  const bodyTemplate = tpl.body_template || 'This is to certify that {{recipient_name}} has successfully passed {{exam_name}} with {{marks}} marks. Issued on {{issue_date}}.';
   const bodyText = substitute(bodyTemplate, vars);
   const footerText = substitute(tpl.footer_text || 'This certificate is digitally verifiable on the local network. No internet access is required.', vars);
 
@@ -139,7 +139,6 @@ async function buildCertificatePdf({ cert, student, exam, admin, verifyUrl, temp
 
   // Details table
   const details = [
-    ['Examination', exam.title],
     ['Subject', exam.subject_name || '-'],
     ['Examination Date', exam.scheduled_date],
     ['Score', marks],
@@ -184,7 +183,7 @@ async function buildCertificatePdf({ cert, student, exam, admin, verifyUrl, temp
   try {
     const qrBuffer = await QRCode.toBuffer(verifyUrl, { width: 110, margin: 1 });
     const qrX = doc.page.width - 160;
-    const qrY = doc.page.height - 200;
+    const qrY = doc.page.height - 150;
     doc.image(qrBuffer, qrX, qrY, { width: 110 });
     doc.font(fontName).fontSize(8).fillColor('#475569').text('Scan to verify', qrX, qrY + 112, { width: 110, align: 'center' });
   } catch (err) {
@@ -193,7 +192,7 @@ async function buildCertificatePdf({ cert, student, exam, admin, verifyUrl, temp
 
   // Signature
   const sigImg = logoBuffer(tpl.signature_image);
-  const sigY = doc.page.height - 160;
+  const sigY = doc.page.height - 110;
   if (sigImg) {
     try {
       doc.image(sigImg, 80, sigY - 40, { width: 120 });
@@ -208,8 +207,8 @@ async function buildCertificatePdf({ cert, student, exam, admin, verifyUrl, temp
   doc.font(fontName).fontSize(8).fillColor('#94a3b8').text(
     footerText,
     50,
-    doc.page.height - 40,
-    { align: 'center', width: doc.page.width - 100 }
+    doc.page.height - 28,
+    { align: 'center', width: doc.page.width - 72, lineBreak: false }
   );
 
   doc.end();

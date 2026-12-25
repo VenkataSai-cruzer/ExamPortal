@@ -160,6 +160,8 @@ export default function Exams() {
   const SECONDARY: Record<string, { label: string; endpoint: string; confirm: string; tooltip: string; busyLabel: string }> = {
     seating_published: { label: 'Back to Draft', endpoint: 'unpublish-seating', tooltip: 'Back to Draft so exam/seating can be edited.', busyLabel: 'Returning…', confirm: 'Return to Draft? You can edit the exam/seating, then Start Kiosk again.' },
     kiosk_lobby: { label: 'Stop Kiosk', endpoint: 'stop-kiosk', tooltip: 'Close the lobby on all PCs. Seating stays ready.', busyLabel: 'Stopping kiosks…', confirm: 'Stop kiosk on all systems? Students leave the lobby; no answers exist yet. Start Kiosk again when ready.' },
+    live: { label: 'Stop Kiosk', endpoint: 'stop-kiosk', tooltip: 'Finalize answers and close kiosk on all PCs. Students return to Ready.', busyLabel: 'Stopping kiosks…', confirm: 'Stop kiosk on all systems? Writing answers are finalized, results saved, kiosks close and PCs return to Ready.' },
+    ended: { label: 'Stop Kiosk', endpoint: 'stop-kiosk', tooltip: 'Close any kiosk still open. Results stay saved.', busyLabel: 'Stopping kiosks…', confirm: 'Stop kiosk on all systems? Results stay saved and PCs return to Ready.' },
   };
   const runFlow = async () => {
     if (!flowTarget || busyAction) return;

@@ -11,7 +11,7 @@ test('teacher sidebar is one simple flow, advanced features kept via links/palet
     'Students', 'Questions', 'Laboratory', 'Settings']) {
     assert.match(layout, new RegExp(`label: '${label}'`), label);
   }
-  for (const clutter of ['Lab Companion', 'Seating Plans', 'Hybrid Sync', 'Certificates']) {
+  for (const clutter of ['Seating Plans', 'Hybrid Sync']) {
     assert.doesNotMatch(layout, new RegExp(`label: '${clutter}'`), clutter);
   }
   // Every nav group must actually render: a group/filter name mismatch

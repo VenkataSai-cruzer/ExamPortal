@@ -42,6 +42,19 @@ const { ensureLinuxAutostart } = require('./linux-autostart');
 // install (the recommended Linux lab package) cannot self-update without
 // admin rights, so never start the updater there — no error loop; the
 // lab installs the new .deb like the first one.
+// Local crash capture (no upload): append to crash.log in userData so
+// support can read it via the diagnostics export.
+function recordCrash(kind, err) {
+  try {
+    const dir = app.getPath('userData');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'crash.log');
+    if (fs.existsSync(file) && fs.statSync(file).size > 1024 * 1024) fs.renameSync(file, file + '.old');
+    fs.appendFileSync(file, `\n--- ${kind} ${new Date().toISOString()} v${app.getVersion()} ---\n${(err && err.stack) || err}\n`);
+  } catch (_) {}
+}
+process.on('uncaughtException', (err) => { recordCrash('uncaughtException', err); console.error('[crash]', err); });
+process.on('unhandledRejection', (err) => { recordCrash('unhandledRejection', err); console.error('[crash]', err); });
 const CAN_AUTO_UPDATE = process.platform !== 'linux' || !!process.env.APPIMAGE;
 // Autostart launches pass --hidden so login stays quiet; a manual launch
 // on Linux opens the dashboard (many Linux desktops show no tray icon,

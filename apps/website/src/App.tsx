@@ -10,6 +10,8 @@ import Contact from './pages/Contact';
 import FacultyPlaceholder from './pages/FacultyPlaceholder';
 import NotFound from './pages/NotFound';
 import ThankYou from './pages/ThankYou';
+import Changelog from './pages/Changelog';
+import Status from './pages/Status';
 import { Privacy, Terms, Cookies, Licence, AcceptableUse, DataRetention } from './pages/Legal';
 import { BackToTop, SiteFooter, SiteHeader } from './components/SiteChrome';
 import CookieConsent from './components/CookieConsent';
@@ -27,6 +29,8 @@ const ROUTE_META: Array<[RegExp, PageMeta]> = [
   [/^\/downloads/, { title: 'Downloads', description: 'Proctify Teacher and Student Kiosk installer availability for college labs, including first-release status.' }],
   [/^\/setup/, { title: 'Lab Setup Guide', description: 'Install Proctify in a Windows or Ubuntu college lab: Teacher on the teacher PC, Student Kiosk on student PCs, pair once, run a practice exam.' }],
   [/^\/support/, { title: 'Support & FAQ', description: 'Help for faculty and lab staff: package pulls, seating, readiness, offline exams, results sync, and frequently asked questions.' }],
+  [/^\/changelog/, { title: 'Changelog', description: 'What is new in each Proctify release for Windows and Ubuntu labs.' }],
+  [/^\/status/, { title: 'Service Status', description: 'Proctify service status. Lab exams run fully offline; online services prepare, publish and sync.' }],
   [/^\/contact/, { title: 'Contact', description: 'Contact the Proctify team about using Proctify for lab examinations in your college.' }],
   [/^\/faculty/, { title: 'Faculty Portal', description: 'The Faculty Portal is a separate secure workspace for faculty.', noindex: true }],
   [/^\/thank-you/, { title: 'Thank You', description: 'Thank you — your message is ready to send.', noindex: true }],
@@ -115,6 +119,8 @@ export default function App() {
         <Route path="/setup" element={<Setup />} />
         <Route path="/support" element={<Support />} />
         <Route path="/contact" element={<Contact />} />
+        <Route path="/changelog" element={<Changelog />} />
+        <Route path="/status" element={<Status />} />
         <Route path="/faculty" element={<FacultyPlaceholder />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />

@@ -10,6 +10,7 @@ export default function SystemUpdates() {
   const [jobs, setJobs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [updater, setUpdater] = useState<any>(null);
+  const [about, setAbout] = useState<any>(null);
 
   const load = () => {
     setLoading(true);
@@ -21,7 +22,20 @@ export default function SystemUpdates() {
     ]).finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); api.get('/health').then((r) => setAbout(r.data)).catch(() => {}); }, []);
+
+  const downloadDiagnostics = async () => {
+    try {
+      const res = await api.get('/admin/diagnostics', { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `proctify-diagnostics-${about?.version || 'unknown'}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Diagnostics downloaded. Attach it when asking for support.');
+    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
 
   const checkUpdates = async () => {
     try {
@@ -51,6 +65,19 @@ export default function SystemUpdates() {
           <p className="page-subtitle">Updates install automatically when idle. Check manually only if needed.</p>
         </div>
         <button className="btn-secondary" onClick={checkUpdates}>Check now</button>
+      </div>
+
+      <div className="card p-4 mb-4">
+        <h2 className="font-semibold pb-2">About Proctify</h2>
+        <p className="text-sm text-gray-600">
+          Version {about?.version || '—'}{about?.version?.includes('-') ? ' (beta channel)' : ''} · Server {about?.status || '—'} · Database {about?.db || '—'}
+        </p>
+        <div className="flex flex-wrap gap-2 pt-3">
+          <button className="btn-secondary" onClick={downloadDiagnostics}>Download diagnostics</button>
+          <a className="btn-secondary" href="https://proctify.pages.dev/changelog" target="_blank" rel="noreferrer">What's new</a>
+          <a className="btn-secondary" href="https://proctify.pages.dev/support" target="_blank" rel="noreferrer">Support</a>
+        </div>
+        <p className="text-xs text-gray-400 pt-2">Diagnostics stay on this computer until you share the file. No passwords or student answers are included.</p>
       </div>
 
       <div className="card p-2">

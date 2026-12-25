@@ -1,0 +1,60 @@
+// Proctify Teacher is a real desktop app: double-click opens its own
+// dashboard window; the browser is only an advanced fallback and the
+// phone/LAN companion keeps using the same backend address.
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..', '..', '..');
+const main = fs.readFileSync(path.join(root, 'apps/teacher-installer/main.js'), 'utf8');
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'apps/teacher-installer/package.json'), 'utf8'));
+
+test('manual launch and second double-click open the app window', () => {
+  assert.match(main, /if \(!HIDDEN_LAUNCH \|\| pendingOpenDashboard\) openDashboard\(\)/);
+  assert.match(main, /app\.on\('second-instance'[\s\S]*?openDashboard\(\)/);
+  assert.match(main, /tray\.on\('double-click'[\s\S]*?openDashboard\(\)/);
+  assert.match(main, /label: 'Open Proctify Teacher'/);
+});
+
+test('dashboard loads in a BrowserWindow, browser is advanced-only', () => {
+  assert.match(main, /dashboardWin = new BrowserWindow\(\{/);
+  assert.match(main, /loadURL\(dashboardUrl\(\)\)/);
+  assert.match(main, /\/admin\/dashboard/);
+  assert.match(main, /label: 'Open in browser \(advanced\)'/);
+  // The only shell.openExternal uses: external links + advanced fallback.
+  assert.strictEqual((main.match(/shell\.openExternal/g) || []).length, 3);
+  assert.ok(pkg.build.files.includes('loading.html'));
+  assert.ok(pkg.build.files.includes('icon.png'));
+  assert.ok(fs.existsSync(path.join(root, 'apps/teacher-installer/loading.html')));
+});
+
+test('close hides to tray, server keeps running; quit stops it', () => {
+  assert.match(main, /dashboardWin\.on\('close'[\s\S]*?if \(!isQuitting\) \{ e\.preventDefault\(\); dashboardWin\.hide\(\); \}/);
+  assert.match(main, /window-all-closed/);
+  assert.match(main, /label: 'Quit'/);
+});
+
+test('first-run setup goes straight into the app window', () => {
+  assert.match(main, /startBackend\(\);\s*\n\s*startHealthPoll\(\);\s*\n\s*openDashboard\(\); \/\/ straight into the app window/);
+});
+
+test('self-signed cert trusted only for local Teacher origin + exact fingerprint', () => {
+  assert.match(main, /app\.on\('certificate-error'/);
+  assert.match(main, /isTeacherOrigin\(url\)/);
+  assert.match(main, /fingerprint256/);
+  assert.match(main, /return callback\(false\)/);
+});
+
+test('mobile LAN companion unchanged: copy address + backend still LAN-served', () => {
+  assert.match(main, /label: 'Copy mobile address'/);
+  assert.match(main, /clipboard\.writeText\(`\$\{teacherProtocol\(\)\}:\/\/\$\{primaryIP\}:\$\{serverPort\}`\)/);
+  const server = fs.readFileSync(path.join(root, 'services/backend/src/server.js'), 'utf8');
+  assert.match(server, /0\.0\.0\.0|listen\(PORT/);
+});
+
+test('auto-update kept, with restart-to-update in tray', () => {
+  assert.match(main, /autoUpdater\.channel = 'teacher'/);
+  assert.match(main, /label: 'Restart to update'/);
+  assert.match(main, /quitAndInstall\(\)/);
+  assert.strictEqual(pkg.build.publish[0].channel, 'teacher');
+});

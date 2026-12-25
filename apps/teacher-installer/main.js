@@ -2,9 +2,10 @@
 
 // ---------------------------------------------------------------------------
 // Proctify Teacher — Electron main process
-// Wraps the Node.js backend as a system-tray application (Windows and
-// Linux labs). No terminal is ever needed; everything is managed
-// through the tray icon / dashboard.
+// Real desktop app: double-click opens the Teacher dashboard in its own
+// window (not the browser). Closing the window hides it to the tray and
+// the lab server keeps running for kiosks / mobile companion; Quit in
+// the tray stops everything. No terminal is ever needed.
 // ---------------------------------------------------------------------------
 
 const {
@@ -16,6 +17,7 @@ const {
   ipcMain,
   dialog,
   shell,
+  clipboard,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -43,6 +45,8 @@ const CAN_AUTO_UPDATE = process.platform !== 'linux' || !!process.env.APPIMAGE;
 // on Linux opens the dashboard (many Linux desktops show no tray icon,
 // so a double-click must visibly do something).
 const HIDDEN_LAUNCH = process.argv.includes('--hidden');
+// A manual double-click (any platform) opens the app window; only the
+// login-autostart launch (--hidden) stays quiet in the tray.
 
 function ensureAutostart() {
   if (!app.isPackaged) return;
@@ -71,8 +75,10 @@ if (!gotLock) {
   process.exit(0);
 }
 app.on('second-instance', () => {
-  // A second instance was launched — open the dashboard instead.
-  openDashboard();
+  // Double-clicking the desktop/Start-menu shortcut while the server is
+  // already running in the tray brings the app window forward.
+  if (!app.isReady()) { pendingOpenDashboard = true; return; }
+  if (needsFirstRun()) showFirstRunWindow(); else openDashboard();
 });
 
 // ---------------------------------------------------------------------------
@@ -189,6 +195,10 @@ let tray          = null;
 
 /** @type {BrowserWindow|null} */
 let firstRunWin   = null;
+/** @type {BrowserWindow|null} */
+let dashboardWin  = null;
+let dashboardRetryTimer = null;
+let pendingOpenDashboard = false;
 
 let healthPollTimer    = null;
 let updateCheckTimer   = null;
@@ -215,11 +225,107 @@ function getLocalIPs() {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers: open the dashboard in the default browser
+// Teacher app window (the dashboard, in the app — not the browser)
+// The backend still serves the same pages on the LAN, so the mobile
+// companion / Lab Companion on a phone keeps working unchanged.
 // ---------------------------------------------------------------------------
+function teacherProtocol() {
+  return (fs.existsSync(certFile()) && fs.existsSync(keyFile())) ? 'https' : 'http';
+}
+function dashboardUrl() {
+  return `${teacherProtocol()}://localhost:${serverPort}/admin/dashboard`;
+}
+function isTeacherOrigin(url) {
+  try {
+    const u = new URL(url);
+    return (u.hostname === 'localhost' || u.hostname === '127.0.0.1')
+      && Number(u.port || (u.protocol === 'https:' ? 443 : 80)) === Number(serverPort);
+  } catch (_) { return false; }
+}
+function windowStateFile() { return path.join(userData(), 'teacher-window.json'); }
+function loadWindowState() {
+  try {
+    const st = JSON.parse(fs.readFileSync(windowStateFile(), 'utf8'));
+    if (st.width >= 900 && st.height >= 600) return st;
+  } catch (_) {}
+  return { width: 1280, height: 820, maximized: false };
+}
+function saveWindowState() {
+  if (!dashboardWin || dashboardWin.isDestroyed()) return;
+  try {
+    const b = dashboardWin.getNormalBounds();
+    fs.mkdirSync(userData(), { recursive: true });
+    fs.writeFileSync(windowStateFile(), JSON.stringify({ ...b, maximized: dashboardWin.isMaximized() }));
+  } catch (_) {}
+}
+function scheduleDashboardRetry() {
+  if (dashboardRetryTimer || isQuitting) return;
+  dashboardRetryTimer = setTimeout(() => {
+    dashboardRetryTimer = null;
+    if (dashboardWin && !dashboardWin.isDestroyed() && dashboardWin.isVisible()) loadDashboard();
+  }, 1500);
+  if (typeof dashboardRetryTimer.unref === 'function') dashboardRetryTimer.unref();
+}
+function loadDashboard() {
+  if (!dashboardWin || dashboardWin.isDestroyed()) return;
+  dashboardWin.loadURL(dashboardUrl()).catch(() => scheduleDashboardRetry());
+}
 function openDashboard() {
-  const protocol = (fs.existsSync(certFile()) && fs.existsSync(keyFile())) ? 'https' : 'http';
-  shell.openExternal(`${protocol}://localhost:${serverPort}`);
+  if (dashboardWin && !dashboardWin.isDestroyed()) {
+    if (dashboardWin.isMinimized()) dashboardWin.restore();
+    dashboardWin.show();
+    dashboardWin.focus();
+    // If it is still on the starting screen, try the dashboard again.
+    if (dashboardWin.webContents.getURL().startsWith('file:')) loadDashboard();
+    return;
+  }
+  const st = loadWindowState();
+  dashboardWin = new BrowserWindow({
+    width: st.width, height: st.height, x: st.x, y: st.y,
+    minWidth: 900, minHeight: 600,
+    title: 'Proctify Teacher',
+    icon: path.join(__dirname, 'icon.png'),
+    autoHideMenuBar: true,
+    backgroundColor: '#ffffff',
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  if (st.maximized) dashboardWin.maximize();
+  dashboardWin.setMenuBarVisibility(false);
+  // Starting screen first; swaps to the dashboard as soon as the local
+  // server answers (first launch / restart), retrying meanwhile.
+  dashboardWin.loadFile(path.join(__dirname, 'loading.html')).catch(() => {});
+  dashboardWin.once('ready-to-show', () => { dashboardWin.show(); dashboardWin.focus(); });
+  dashboardWin.webContents.once('did-finish-load', () => loadDashboard());
+  dashboardWin.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
+    if (isMainFrame && code !== -3 && isTeacherOrigin(url)) scheduleDashboardRetry();
+  });
+  // Stay inside the app for Teacher pages; real external links (support,
+  // certificate verify) open in the default browser.
+  dashboardWin.webContents.on('will-navigate', (e, url) => {
+    if (isTeacherOrigin(url) || url.startsWith('file:')) return;
+    e.preventDefault();
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+  });
+  dashboardWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('blob:') || url.startsWith('data:')) return { action: 'allow' };
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  // Close = hide to tray; the lab server (kiosks, mobile) keeps running.
+  // Only tray Quit (or an update restart) actually stops it.
+  dashboardWin.on('close', (e) => {
+    saveWindowState();
+    if (!isQuitting) { e.preventDefault(); dashboardWin.hide(); }
+  });
+  dashboardWin.on('closed', () => { dashboardWin = null; });
+}
+function openDashboardInBrowser() {
+  shell.openExternal(dashboardUrl());
 }
 
 // ---------------------------------------------------------------------------
@@ -247,8 +353,16 @@ function updateTray() {
 
   const menu = Menu.buildFromTemplate([
     {
-      label: 'Open Dashboard',
-      click() { openDashboard(); },
+      label: 'Open Proctify Teacher',
+      click() { if (needsFirstRun()) showFirstRunWindow(); else openDashboard(); },
+    },
+    {
+      label: 'Copy mobile address',
+      click() { clipboard.writeText(`${teacherProtocol()}://${primaryIP}:${serverPort}`); },
+    },
+    {
+      label: 'Open in browser (advanced)',
+      click() { openDashboardInBrowser(); },
     },
     { type: 'separator' },
     {
@@ -268,6 +382,14 @@ function updateTray() {
       },
     },
     { type: 'separator' },
+    ...(updateReady ? [{
+      label: 'Restart to update',
+      async click() {
+        isQuitting = true;
+        await stopBackend(true);
+        autoUpdater.quitAndInstall();
+      },
+    }] : []),
     {
       label: 'Check for Updates',
       click() { checkForUpdates(true); },
@@ -800,8 +922,8 @@ function showFirstRunWindow() {
     resizable:       false,
     maximizable:     false,
     fullscreenable:  false,
-    title:           'ExamPortal — Initial Setup',
-    icon:            IMG_GREEN,
+    title:           'Proctify Teacher — Initial Setup',
+    icon:            path.join(__dirname, 'icon.png'),
     webPreferences: {
       preload:          path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -861,6 +983,7 @@ ipcMain.handle('first-run-submit', async (_event, data) => {
 
     startBackend();
     startHealthPoll();
+    openDashboard(); // straight into the app window, no browser step
 
     return { ok: true };
   } catch (err) {
@@ -880,22 +1003,43 @@ async function quitApp() {
   app.quit();
 }
 
+// The dashboard window loads https://localhost with our own self-signed
+// lab certificate. Trust it only when it is exactly the cert this install
+// generated (fingerprint match) and only for the local Teacher origin —
+// every other certificate error stays rejected.
+app.on('certificate-error', (event, _webContents, url, _error, certificate, callback) => {
+  try {
+    if (!isTeacherOrigin(url)) return callback(false);
+    const ours = new crypto.X509Certificate(fs.readFileSync(certFile(), 'utf8'));
+    const norm = (fp) => String(fp || '').replace(/[^0-9a-f]/gi, '').toUpperCase();
+    // Electron reports "sha256/<base64 hash of the whole cert DER>".
+    // Accept that, or a plain cert fingerprint, only for OUR cert.
+    const spkiPin = 'sha256/' + crypto.createHash('sha256').update(ours.raw).digest('base64');
+    const oursFps = [ours.fingerprint, ours.fingerprint256, ours.fingerprint512].map(norm);
+    if (certificate.fingerprint === spkiPin || oursFps.includes(norm(certificate.fingerprint))) {
+      event.preventDefault();
+      return callback(true);
+    }
+  } catch (e) { console.error('[cert] dashboard trust check failed:', e.message); }
+  console.error('[cert] rejected certificate for', url);
+  return callback(false);
+});
+
 // ---------------------------------------------------------------------------
 // App lifecycle
 // ---------------------------------------------------------------------------
 app.whenReady().then(() => {
   migrateLegacyUserData();
-  // Suppress the default macOS dock icon — this is a tray-only app.
-  if (app.dock) app.dock.hide();
-
-  // Prevent the app from quitting when all windows are closed.
-  // The tray icon is the only persistent UI.
+  // Real app window + tray server: closing the window hides it (see
+  // openDashboard), so window-all-closed must never quit the server.
   app.on('window-all-closed', (e) => { e.preventDefault?.(); });
+  app.on('activate', () => { if (!needsFirstRun()) openDashboard(); });
 
   // ---- Create the tray (best-effort: some Linux desktops have none) ----
   try {
     tray = new Tray(IMG_YELLOW);
-    tray.on('click', () => openDashboard());
+    tray.on('click', () => { if (needsFirstRun()) showFirstRunWindow(); else openDashboard(); });
+    tray.on('double-click', () => { if (needsFirstRun()) showFirstRunWindow(); else openDashboard(); });
   } catch (e) {
     console.error('[tray] unavailable on this desktop:', e.message);
     tray = null;
@@ -913,11 +1057,9 @@ app.whenReady().then(() => {
     primaryIP  = getLocalIPs()[0] || '—';
     startBackend();
     startHealthPoll();
-    // Manual launch on Linux: show the dashboard (tray may not exist).
-    // Autostart passes --hidden and stays quiet.
-    if (process.platform === 'linux' && !HIDDEN_LAUNCH) {
-      setTimeout(openDashboard, 2500);
-    }
+    // Manual double-click opens the app window on every platform;
+    // login autostart passes --hidden and stays in the tray.
+    if (!HIDDEN_LAUNCH || pendingOpenDashboard) openDashboard();
   }
 
   // ---- Auto-updater ----

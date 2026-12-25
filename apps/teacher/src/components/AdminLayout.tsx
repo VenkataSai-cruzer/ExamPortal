@@ -13,6 +13,7 @@ const navItems = [
   { to: '/admin/sync',      label: 'Receive Exam',   icon: 'refresh-cw',     group: 'main' },
   { to: '/admin/exams',     label: 'Exams',          icon: 'calendar',       group: 'main' },
   { to: '/admin/live',      label: 'Live Monitor',   icon: 'activity',       group: 'main' },
+  { to: '/admin/cctv',      label: 'CCTV',           icon: 'camera',         group: 'main' },
   { to: '/admin/results',   label: 'Results',        icon: 'check-circle',   group: 'main' },
   { to: '/admin/students',  label: 'Students',       icon: 'users',          group: 'prepare' },
   { to: '/admin/questions', label: 'Questions',      icon: 'file-text',      group: 'prepare' },

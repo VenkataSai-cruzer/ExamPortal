@@ -1,5 +1,5 @@
 import { SUPPORT_EMAIL } from '../lib/site';
-import { RELEASE_MANIFEST, type ReleaseAsset } from '../lib/release-manifest';
+import { COMPONENT_MANIFESTS, type ReleaseAsset } from '../lib/release-manifest';
 
 // Downloads render instantly from the static release manifest — no
 // client-side API fetch, no loading state, no rate-limit dead end.
@@ -66,8 +66,10 @@ function AssetList({ assets, groupTitle, secondary }: {
 }
 
 export default function Downloads() {
-  const release = RELEASE_MANIFEST;
-  if (!release || release.assets.length === 0) {
+  const teacher = COMPONENT_MANIFESTS.teacher;
+  const student = COMPONENT_MANIFESTS.student;
+  const release = { ...teacher, assets: [...teacher.assets, ...student.assets] };
+  if (release.assets.length === 0) {
     return (
       <div className="download-empty">
         <p><strong>Installer release pending.</strong></p>
@@ -90,8 +92,8 @@ export default function Downloads() {
   return (
     <div>
       <p className="download-version">
-        <span className="badge badge-live">{release.prerelease ? 'Beta release' : 'Latest release'}</span>{' '}
-        <strong>Proctify {release.version}</strong>{' '}
+        <span className="badge badge-live">{teacher.prerelease || student.prerelease ? 'Beta release' : 'Latest release'}</span>{' '}
+        <strong>Teacher {teacher.version} · Student Kiosk {student.version}</strong>{' '}
         <span className="muted">
           · {new Date(release.publishedAt).toLocaleDateString(undefined,
             { day: 'numeric', month: 'long', year: 'numeric' })}
@@ -114,7 +116,7 @@ export default function Downloads() {
       {release.sha256Url && (
         <details>
           <summary className="muted">Advanced — verify download</summary>
-          <p className="muted"><a href={release.sha256Url} rel="noopener noreferrer">SHA256 checksums</a>. Windows may show a warning for a new installer: More info → Run anyway.</p>
+          <p className="muted"><a href={teacher.sha256Url} rel="noopener noreferrer">Teacher SHA256 checksums</a>{' · '}<a href={student.sha256Url} rel="noopener noreferrer">Student SHA256 checksums</a>. Windows may show a warning for a new installer: More info → Run anyway.</p>
         </details>
       )}
       <p className="muted">Trouble downloading? Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>

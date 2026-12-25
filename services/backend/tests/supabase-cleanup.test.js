@@ -7,7 +7,9 @@ const migrationsDir = path.join(__dirname, '../../../supabase/migrations');
 const cleanupName = '20261223500000_remove_old_online_system.sql';
 const portalName = '20261224000000_faculty_portal.sql';
 const cleanup = fs.readFileSync(path.join(migrationsDir, cleanupName), 'utf8');
-const lower = cleanup.toLowerCase();
+// Strip SQL comments so assertions check actual statements, not prose:
+// the migration comment mentions the blocked DELETE phrase by name.
+const lower = cleanup.replace(/--.*$/gm, '').toLowerCase();
 
 test('cleanup migration sorts before the Faculty Portal migration', () => {
   assert.ok(cleanupName < portalName,
@@ -25,7 +27,7 @@ test('drops only old online student/SEB objects', () => {
   assert.match(lower, /drop function if exists public\.handle_new_faculty\(\)/);
   // Direct DELETE from storage.buckets is blocked by Supabase RLS; the
   // migration must not attempt it and instead notes Dashboard deletion.
-  assert.doesNotMatch(lower, /delete from storage\.buckets/);
+  assert.doesNotMatch(lower, /^\s*delete\s+from\s+storage\.buckets/m);
   assert.match(cleanup, /Delete the faculty-files bucket via Dashboard/);
   for (const policy of ['faculty read own files', 'faculty upload own files',
     'faculty delete own files']) {

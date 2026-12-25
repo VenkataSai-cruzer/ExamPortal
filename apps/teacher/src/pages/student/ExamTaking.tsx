@@ -395,19 +395,22 @@ export default function ExamTaking() {
     const blockCopyPaste = (e: ClipboardEvent) => e.preventDefault();
     const blockContextMenu = (e: MouseEvent) => e.preventDefault();
 
-    const handleVisibility = () => {
-      if (document.hidden && !submittedRef.current) {
-        setTabWarning(true);
-        setTabSwitchCount((c) => c + 1);
-        api.post(`/exam-session/attempt/${session.attemptId}/heartbeat`, { tabSwitch: true }).catch(() => {});
-      }
+    let lastLeaveAt = 0;
+    const handleLeave = () => {
+      if (submittedRef.current || Date.now() - lastLeaveAt < 2000) return;
+      lastLeaveAt = Date.now();
+      setTabWarning(true);
+      setTabSwitchCount((c) => c + 1);
+      api.post(`/exam-session/attempt/${session.attemptId}/heartbeat`, { tabSwitch: true }).catch(() => {});
     };
+    const handleVisibility = () => { if (document.hidden) handleLeave(); };
 
     document.addEventListener('copy', blockCopyPaste);
     document.addEventListener('paste', blockCopyPaste);
     document.addEventListener('cut', blockCopyPaste);
     document.addEventListener('contextmenu', blockContextMenu);
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('blur', handleLeave);
 
     return () => {
       document.removeEventListener('copy', blockCopyPaste);
@@ -415,6 +418,7 @@ export default function ExamTaking() {
       document.removeEventListener('cut', blockCopyPaste);
       document.removeEventListener('contextmenu', blockContextMenu);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('blur', handleLeave);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, result]);
@@ -820,7 +824,7 @@ export default function ExamTaking() {
           <fieldset aria-labelledby={`q-text-${q.id}`}>
             <legend className="sr-only">Choose an answer</legend>
             <div className="space-y-2.5">
-              {q.options.map((opt) => (
+              {q.options.map((opt, optIdx) => (
                 <label
                   key={opt.key}
                   className={`w-full px-4 py-3 min-h-[52px] rounded-lg border transition-colors flex items-center gap-3 cursor-pointer focus-within:ring-2 focus-within:ring-brand-500 focus-within:ring-offset-2 ${
@@ -836,7 +840,7 @@ export default function ExamTaking() {
                     className="sr-only"
                   />
                   <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${ans.selected === opt.key ? 'bg-brand-600 text-white' : 'bg-gray-100 text-gray-700'}`} aria-hidden="true">
-                    {opt.key}
+                    {String.fromCharCode(65 + optIdx)}
                   </span>
                   <span className="text-sm text-gray-900">{opt.text}</span>
                   {ans.selected === opt.key && <span className="ml-auto text-xs font-semibold text-brand-800">Selected</span>}
@@ -901,10 +905,7 @@ export default function ExamTaking() {
           </div>
           {session.adaptive && (
             <div className="text-sm text-gray-600 mb-5">
-              Adaptive exam: questions get harder as you answer correctly.
-              Current level: <span className="font-semibold capitalize">{session.currentDifficulty}</span>
-              {' '}· Highest reached: <span className="font-semibold capitalize">{session.difficultyReached}</span>.
-              Answers lock once you move on.
+              Level: <span className="font-semibold capitalize">{session.currentDifficulty}</span> · Answers lock when you move on.
             </div>
           )}
           <div className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-5 gap-2 mb-5">
@@ -926,12 +927,7 @@ export default function ExamTaking() {
               </button>
             ))}
           </div>
-          <ul className="space-y-1.5 text-xs text-gray-700 mb-5" aria-label="Question colour key">
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-emerald-100 ring-1 ring-emerald-300" /> Answered</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-amber-100 ring-1 ring-amber-400" /> Flagged for review (⚑; amber ring if also answered)</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-gray-100 ring-1 ring-gray-300" /> Unanswered</li>
-            <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3.5 h-3.5 rounded bg-white ring-2 ring-brand-600" /> Current question (underlined)</li>
-          </ul>
+          <p className="text-xs text-gray-600 mb-5">Green answered · ⚑ flagged · Outline current</p>
           <button className="btn-primary w-full min-h-[48px]" onClick={() => setSubmitConfirmOpen(true)}>
             Review &amp; finish exam
           </button>

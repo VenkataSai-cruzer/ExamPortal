@@ -24,7 +24,7 @@ jobs:
       - name: Version matches tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          TAG="${GITHUB_REF_NAME#v}"; TAG="${TAG%%-*}"
+          TAG="${GITHUB_REF_NAME#v}"
           for f in package.json apps/teacher-installer/package.json apps/student-kiosk/package.json; do
             V=$(node -p "require('./$f').version"); [ "$V" = "$TAG" ] || { echo "$f version $V != tag $TAG"; exit 1; }
           done

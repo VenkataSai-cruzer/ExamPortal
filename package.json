@@ -19,6 +19,8 @@
     "release:publish": "node scripts/release-publish.js",
     "installers:stage": "node scripts/stage-installers.js",
     "installers:validate": "node scripts/validate-installers.js",
+    "version:bump": "node scripts/bump-version.js",
+    "version:check": "node scripts/bump-version.js --check",
     "dist:teacher": "npm run installers:stage && cd apps/teacher-installer && npx electron-builder",
     "dist:student": "npm run installers:stage && cd apps/student-kiosk && npx electron-builder"
   },

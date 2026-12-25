@@ -47,7 +47,8 @@ const { ensureLinuxAutostart, launchPath } = require('./linux-autostart');
 const CAN_AUTO_UPDATE = process.platform !== 'linux' || !!process.env.APPIMAGE;
 let updateDownloaded = false;
 let updateStatus = 'Not checked yet';
-function logUpdate(m){ updateStatus=m; try{fs.appendFileSync(path.join(app.getPath('userData'),'updater.log'),new Date().toISOString()+' '+m+'\n');}catch(_){} console.log('[updater]',m); if(typeof publishStatus==='function') publishStatus({}); }
+function logUpdate(m){ updateStatus=m; try{ fs.writeFileSync(path.join(sharedIdentityDir(),'updater-status.json'),
+  JSON.stringify({ version: app.getVersion(), channel: 'student', status: m, updatedAt: new Date().toISOString() })); }catch(_){} try{fs.appendFileSync(path.join(app.getPath('userData'),'updater.log'),new Date().toISOString()+' '+m+'\n');}catch(_){} console.log('[updater]',m); if(typeof publishStatus==='function') publishStatus({}); }
 async function examActive() {
   deviceToken = loadDeviceToken() || deviceToken; // agent may have rotated it
   if (!serverUrl || !deviceToken) return !!mainWindow;
@@ -93,7 +94,7 @@ function startBundledAgent() {
     : path.join(__dirname, '..', '..', 'services', 'kiosk-agent', 'agent.js');
   if (!fs.existsSync(agentScript)) { console.error('[agent] bundled agent not found:', agentScript); return; }
   agentProc = spawn(process.execPath, [agentScript], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CBT_KIOSK_EXE: launchPath(), CBT_KIOSK_HOSTED: '1' },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CBT_KIOSK_EXE: launchPath(), CBT_KIOSK_HOSTED: '1', CBT_AGENT_VERSION: app.getVersion() },
     stdio: 'ignore', windowsHide: true,
   });
   agentProc.on('error', (e) => console.error('[agent] spawn failed:', e.message));

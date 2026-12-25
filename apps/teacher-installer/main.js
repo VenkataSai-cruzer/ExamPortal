@@ -207,7 +207,13 @@ let updateCheckTimer   = null;
 let updateReady        = false;
 let updateStatus       = 'Not checked yet';
 let manualUpdateCheck  = false;
-function logUpdate(m){ updateStatus=m; try{fs.mkdirSync(app.getPath('userData'),{recursive:true}); fs.appendFileSync(path.join(app.getPath('userData'),'updater.log'),new Date().toISOString()+' '+m+'\n');}catch(_){} console.log('[updater]',m); updateTray(); }
+function writeUpdaterStatus(extra){ try{ fs.mkdirSync(app.getPath('userData'),{recursive:true});
+  fs.writeFileSync(path.join(app.getPath('userData'),'updater-status.json'), JSON.stringify({
+    version: app.getVersion(), channel: 'teacher',
+    allowPrerelease: app.getVersion().includes('-'),
+    canAutoUpdate: !!CAN_AUTO_UPDATE, packaged: !!app.isPackaged,
+    status: updateStatus, updateReady, updatedAt: new Date().toISOString(), ...extra }, null, 2)); }catch(_){} }
+function logUpdate(m){ updateStatus=m; writeUpdaterStatus(/failed/i.test(m) ? { lastError: m } : {}); try{fs.mkdirSync(app.getPath('userData'),{recursive:true}); fs.appendFileSync(path.join(app.getPath('userData'),'updater.log'),new Date().toISOString()+' '+m+'\n');}catch(_){} console.log('[updater]',m); updateTray(); }
 
 // ---------------------------------------------------------------------------
 // Helpers: LAN IP list
@@ -936,7 +942,7 @@ function pollHealth() {
 // Auto-updater
 // ---------------------------------------------------------------------------
 function setupAutoUpdater() {
-  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) { updateStatus = CAN_AUTO_UPDATE ? 'Auto-update unavailable in this build' : 'Manual .deb update'; return; }
+  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) { updateStatus = CAN_AUTO_UPDATE ? 'Auto-update unavailable in this build' : 'Manual .deb update'; writeUpdaterStatus({}); return; }
   autoUpdater.channel = 'teacher';
   autoUpdater.allowPrerelease = app.getVersion().includes('-');
   autoUpdater.autoDownload = true;

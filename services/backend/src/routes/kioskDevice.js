@@ -40,7 +40,7 @@ function requireDevice(req, res, next) {
 // (approval merges it into the canonical PC); it never inherits
 // approval, system number or the assigned student's kiosk session.
 router.post('/register', registerLimiter, (req, res) => {
-  const { device_id, hostname, device_label, app_version, os_info } = req.body || {};
+  const { device_id, hostname, device_label, app_version, os_info, update_status } = req.body || {};
   if (!device_id || typeof device_id !== 'string' || device_id.length < 8) {
     return res.status(400).json({ error: 'Valid device_id is required.' });
   }
@@ -50,12 +50,12 @@ router.post('/register', registerLimiter, (req, res) => {
     addDeviceToken(db, canonical.device_id, hashToken(token));
     db.prepare(`UPDATE kiosk_devices SET hostname = COALESCE(?, hostname),
         device_label = COALESCE(?, device_label), ip_address = ?,
-        app_version = COALESCE(?, app_version), os_info = COALESCE(?, os_info),
+        app_version = COALESCE(?, app_version), os_info = COALESCE(?, os_info), update_status = COALESCE(?, update_status),
         registration_status = 'registered', last_seen_ip = ?,
         last_heartbeat = datetime('now'), updated_at = datetime('now')
       WHERE device_id = ?`)
       .run(hostname || null, device_label || null, ip, app_version || null,
-        os_info || null, ip, canonical.device_id);
+        os_info || null, update_status || null, ip, canonical.device_id);
     return token;
   };
   const reply = (canonical, token, reused) => res.json({
@@ -142,10 +142,10 @@ router.post('/register', registerLimiter, (req, res) => {
 // the duplicate merges into the approved PC (system number/layout kept)
 // and the caller adopts the returned canonical device_id.
 router.post('/heartbeat', requireDevice, (req, res) => {
-  const { app_version, agent } = req.body || {};
+  const { app_version, agent, update_status } = req.body || {};
   const ip = req.ip;
-  db.prepare(`UPDATE kiosk_devices SET last_heartbeat = datetime('now'), last_seen_ip = ?, app_version = COALESCE(?, app_version), updated_at = datetime('now') WHERE device_id = ?`)
-    .run(ip, app_version || null, req.device.device_id);
+  db.prepare(`UPDATE kiosk_devices SET last_heartbeat = datetime('now'), last_seen_ip = ?, app_version = COALESCE(?, app_version), update_status = COALESCE(?, update_status), updated_at = datetime('now') WHERE device_id = ?`)
+    .run(ip, app_version || null, update_status || null, req.device.device_id);
   const current = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(req.device.device_id);
   const canonical = mergeDuplicateDevices(db, current);
   if (canonical.device_id !== req.device.device_id) {

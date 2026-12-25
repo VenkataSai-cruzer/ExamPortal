@@ -65,8 +65,30 @@ check('Updater code idle-safe', read('apps/student-kiosk/main.js').includes("aut
 check('Release publishes update metadata', wf.includes('*.yml') && wf.includes('*.blockmap'));
 check('Detector model staged verified', read('scripts/stage-installers.js').includes('MODEL_SHA256'));
 check('Automatic detector setup on Start', read('services/backend/src/routes/cctv.js').includes('/native/setup') && read('apps/teacher/src/pages/admin/CCTV.tsx').includes('Start detection'));
-const alignedVersions = [teacher, student, json('package.json'), json('apps/website/package.json'), json('apps/faculty-portal/package.json')].map((x) => x.version);
-check('Versions aligned (' + alignedVersions[0] + ')', alignedVersions.every((v) => v === alignedVersions[0]) && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(alignedVersions[0]));
+// ALL packages must share one version. beta.5's tag build failed because
+// one package.json lagged; CI runs this on every push/PR to main, so a
+// mismatch now fails BEFORE any tag is created. Bump only via
+// scripts/bump-version.js.
+const ALL_PACKAGES = ['package.json', 'apps/teacher/package.json', 'apps/teacher-installer/package.json',
+  'apps/student-kiosk/package.json', 'apps/faculty-portal/package.json', 'apps/website/package.json',
+  'services/backend/package.json', 'services/kiosk-agent/package.json'];
+const alignedVersions = ALL_PACKAGES.map((p) => json(p).version);
+check('All 8 package versions aligned (' + alignedVersions[0] + ')',
+  alignedVersions.every((v) => v === alignedVersions[0]) && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(alignedVersions[0]));
+check('Bump script covers all packages', ALL_PACKAGES.every((p) => read('scripts/bump-version.js').includes(p)));
+// Website manifest points at PUBLISHED files: it may lag one release but
+// its assets must all carry its own version and its prerelease flag must
+// match the version shape, or Downloads shows dead/mislabelled links.
+const manifest = read('apps/website/src/lib/release-manifest.ts');
+const manifestVersion = (manifest.match(/version:\s*'([^']+)'/) || [])[1];
+check('Website manifest consistent (' + manifestVersion + ')',
+  !!manifestVersion && manifest.includes('prerelease: ' + manifestVersion.includes('-'))
+  && [...manifest.matchAll(/Proctify-[A-Za-z-]+-([0-9][^'\/]*?)-(?:win|linux)-/g)].every((m) => m[1] === manifestVersion));
+check('Updater status visible in Teacher portal', read('apps/teacher-installer/main.js').includes('updater-status.json')
+  && read('services/backend/src/routes/releases.js').includes('/updater-status')
+  && read('apps/teacher/src/pages/admin/SystemUpdates.tsx').includes('updater-status'));
+check('Student reports real version + update status', read('apps/student-kiosk/main.js').includes('CBT_AGENT_VERSION')
+  && read('services/kiosk-agent/agent.js').includes('update_status'));
 check('Website shows beta prereleases', read('apps/website/src/components/Downloads.tsx').includes('Beta release')
   && read('apps/website/src/lib/release-manifest.ts').includes('prerelease: true'));
 check('Beta builds auto-update on prerelease channel', read('apps/teacher-installer/main.js').includes('allowPrerelease')

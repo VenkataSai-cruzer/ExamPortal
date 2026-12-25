@@ -317,7 +317,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
       setCreatedExamId(id);
       // The exam is saved as a draft here; publishing is a separate explicit action.
       onCreated(id, false);
-      showToast('Exam saved as draft. Set up seating or publish when ready.');
+      showToast('Exam saved as draft. Next: Start Kiosk — seating is automatic.');
     } catch (e) {
       setError(apiErrorMessage(e));
     } finally {
@@ -367,7 +367,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="label">Class / Section</label>
+              <label className="label">Step 1 · Class / Section</label>
               <select className="input" value={class_id} onChange={(e) => { setClass_id(e.target.value); suggestTitle(subject_id, e.target.value); }}>
                 <option value="">Choose class</option>
                 {classes.map((c) => (
@@ -377,7 +377,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
               <p className="text-xs text-gray-500 mt-1">Students list is already set up per class (one-time setup).</p>
             </div>
             <div>
-              <label className="label">Subject (canonical registry)</label>
+              <label className="label">Step 2 · Subject</label>
               <select className="input" value={subject_id} onChange={(e) => { const m = subjects.find((x) => String(x.id) === e.target.value); setSubject_id(e.target.value); setSubject_name(m?.name || ''); suggestTitle(e.target.value, class_id); }}>
                 <option value="">Choose subject</option>
                 {subjects.map((x) => <option key={x.id} value={x.id}>{x.name}{x.canonical_code || x.code ? ` · ${x.canonical_code || x.code}` : ''}</option>)}
@@ -386,7 +386,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
             </div>
           </div>
           <div>
-            <label className="label">Questions for students</label>
+            <label className="label">Step 3 · Questions per student</label>
             <div className="flex flex-wrap gap-4">
               <label className="flex items-center gap-2 text-sm text-gray-700"><input type="radio" checked={question_delivery === 'same'} onChange={() => setQuestion_delivery('same')} /> Same questions for all students</label>
               <label className="flex items-center gap-2 text-sm text-gray-700"><input type="radio" checked={question_delivery === 'random'} onChange={() => { setQuestion_delivery('random'); setAdaptive(false); }} /> Random questions per student</label>
@@ -556,7 +556,7 @@ export default function ExamCreationWizard({ open, onClose, onCreated, showToast
             {createdExamId ? (
               <div className="flex gap-3">
                 <button className="btn-ghost" onClick={onClose}>Done</button>
-                {onSetupSeating && <button className="btn-primary" onClick={() => { onSetupSeating(createdExamId); onClose(); }}>Set up seating</button>}
+                {onSetupSeating && <button className="btn-primary" onClick={() => { onSetupSeating(createdExamId); onClose(); }}>Advanced: seating (optional)</button>}
               </div>
             ) : (
               <button className="btn-primary" disabled={saving} onClick={handleSubmit}>{saving ? 'Saving…' : question_delivery === 'random' ? `Save draft (pool ${selected.length}, ${questions_per_student} per student)` : `Save draft (${selected.length} questions, ${totalMarks} marks)`}</button>

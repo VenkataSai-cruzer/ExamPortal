@@ -102,7 +102,7 @@ export default function Exams() {
         showToast('Exam updated.');
       } else {
         await api.post('/exams', payload);
-        showToast('Exam saved as draft. Next: Seating Plans.');
+        showToast('Exam saved as draft. Next: Start Kiosk — seating is automatic.');
       }
       setModalOpen(false);
       loadExams();
@@ -250,7 +250,7 @@ export default function Exams() {
               <div className="flex flex-wrap gap-2 shrink-0">
                 {/* Exact flow: one primary + necessary secondary per state. */}
                 {flowOf(exam) === 'draft' && <>
-                  <Link to={`/admin/seating?examId=${exam.id}`} className="btn-ghost btn-sm">Seating</Link>
+                  <Link to={`/admin/seating?examId=${exam.id}`} className="btn-ghost btn-sm">Advanced · Seating</Link>
                   <button className="btn-ghost btn-sm" disabled={busyAction} onClick={() => openEdit(exam)}>Edit</button>
                   <button className="btn-ghost btn-sm text-red-700" disabled={busyAction} onClick={() => setDeleteTarget(exam)}>Delete</button>
                 </>}
@@ -424,7 +424,7 @@ export default function Exams() {
               ))}
             </div>
             <div className="px-4 py-3 border-t border-gray-100 flex justify-end gap-3">
-              <Link to={`/admin/seating`} className="btn-ghost">Open Seating</Link>
+              <Link to={`/admin/seating`} className="btn-ghost">Advanced · Seating</Link>
               <button className="btn-primary" onClick={() => setLaunchResult(null)}>Done</button>
             </div>
           </div>

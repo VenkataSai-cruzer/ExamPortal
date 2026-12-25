@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import ImportPanel from './components/ImportPanel';
 import type { ImportKind, PreviewRow } from './lib/imports';
@@ -798,6 +798,12 @@ function StudentsSection({ ctx }: { ctx: Ctx }) {
   const [importing, setImporting] = useState(false);
   const [filterClass, setFilterClass] = useState('');
   const [search, setSearch] = useState('');
+  const [importClass, setImportClass] = useState('');
+  const classTouched = useRef(false);
+  useEffect(() => { // class-first: open on first class, not mixed
+    if (!classTouched.current && data.classes.length) setFilterClass(data.classes[0].code);
+  }, [data.classes]);
+  const pickClass = (code: string) => { classTouched.current = true; setFilterClass(code); };
 
   const save = async () => {
     const cls = byCode(data.classes, form.class_code);
@@ -820,7 +826,8 @@ function StudentsSection({ ctx }: { ctx: Ctx }) {
   const shown = data.students
     .filter((s) => !filterClass || s.class_code === filterClass)
     .filter((s) => `${s.registration_number} ${s.name}`.toLowerCase().includes(search.toLowerCase()))
-    .sort((a, b) => a.registration_number.localeCompare(b.registration_number, undefined, { numeric: true }));
+    .sort((a, b) => (filterClass ? 0 : a.class_code.localeCompare(b.class_code))
+      || a.registration_number.localeCompare(b.registration_number, undefined, { numeric: true }));
 
   return (
     <>
@@ -830,26 +837,30 @@ function StudentsSection({ ctx }: { ctx: Ctx }) {
           <button className="btn secondary" onClick={() => setImporting(!importing)}>Import CSV / Excel / PDF</button>
         </div>
         <div className="form-grid">
+          <label className="field"><span>Step 1 · Class *</span>
+            <select value={form.class_code} onChange={(e) => setForm({ ...form, class_code: e.target.value })}>
+              <option value="">Select class…</option>
+              {data.classes.map((c) => <option key={c.id} value={c.code}>{c.name} ({c.code})</option>)}
+            </select></label>
           <label className="field"><span>Registration number *</span>
             <input value={form.registration_number}
               onChange={(e) => setForm({ ...form, registration_number: e.target.value })} /></label>
           <label className="field"><span>Student name *</span>
             <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-          <label className="field"><span>Class *</span>
-            <select value={form.class_code} onChange={(e) => setForm({ ...form, class_code: e.target.value })}>
-              <option value="">Select class…</option>
-              {data.classes.map((c) => <option key={c.id} value={c.code}>{c.name} ({c.code})</option>)}
-            </select></label>
           <div className="row gap align-end">
             <button className="btn" onClick={save}>{editing ? 'Save changes' : 'Add student'}</button>
             {editing && <button className="btn ghost" onClick={() => setEditing(null)}>Cancel</button>}
           </div>
         </div>
-        <div className="row gap wrap">
-          <select value={filterClass} onChange={(e) => setFilterClass(e.target.value)}>
-            <option value="">All classes</option>
-            {data.classes.map((c) => <option key={c.id} value={c.code}>{c.code}</option>)}
-          </select>
+        <div className="row gap wrap" role="group" aria-label="Class">
+          <button type="button" aria-pressed={filterClass === ''} onClick={() => pickClass('')}
+            className={`btn small ${filterClass === '' ? '' : 'secondary'}`}>All classes ({data.students.length})</button>
+          {data.classes.map((c) => (
+            <button key={c.id} type="button" aria-pressed={filterClass === c.code} onClick={() => pickClass(c.code)}
+              className={`btn small ${filterClass === c.code ? '' : 'secondary'}`}>
+              {c.name} ({data.students.filter((s) => s.class_code === c.code).length})
+            </button>
+          ))}
           <input className="search grow" placeholder="Search registration number or name…"
             value={search} onChange={(e) => setSearch(e.target.value)} />
           <span className="muted small">Showing {shown.length}</span>
@@ -858,8 +869,12 @@ function StudentsSection({ ctx }: { ctx: Ctx }) {
           <table>
             <thead><tr><th>Registration no.</th><th>Name</th><th>Class</th><th /></tr></thead>
             <tbody>
-              {shown.map((s) => (
-                <tr key={s.id}>
+              {shown.map((s, si) => (
+                <Fragment key={s.id}>
+                {!filterClass && (si === 0 || shown[si - 1].class_code !== s.class_code) && (
+                  <tr><td colSpan={4}><strong>{s.class_code}</strong></td></tr>
+                )}
+                <tr>
                   <td><code>{s.registration_number}</code></td><td>{s.name}</td><td>{s.class_code}</td>
                   <td className="row gap">
                     <button className="btn ghost small" onClick={() => {
@@ -873,6 +888,7 @@ function StudentsSection({ ctx }: { ctx: Ctx }) {
                     }}>Delete</button>
                   </td>
                 </tr>
+                </Fragment>
               ))}
               {!shown.length && <tr><td colSpan={4} className="muted">No students match.</td></tr>}
             </tbody>
@@ -880,7 +896,19 @@ function StudentsSection({ ctx }: { ctx: Ctx }) {
         </div>
       </section>
       {importing && (
-        <ImportPanel kind="students" onSave={importSaver(ctx, 'students')} onClose={() => setImporting(false)} />
+        <section className="card">
+          <label className="field"><span>Step 1 · Choose class for this import</span>
+            <select value={importClass || filterClass} onChange={(e) => setImportClass(e.target.value)}>
+              <option value="">Select class first…</option>
+              {data.classes.map((c) => <option key={c.id} value={c.code}>{c.name} ({c.code})</option>)}
+            </select></label>
+          {data.classes.length === 0 && <p className="muted small">Add a class in Classes first, then import its students.</p>}
+          {(importClass || filterClass) && (
+            <ImportPanel kind="students" targetCode={importClass || filterClass}
+              targetLabel={byCode(data.classes, importClass || filterClass)?.name || importClass || filterClass}
+              onSave={importSaver(ctx, 'students')} onClose={() => setImporting(false)} />
+          )}
+        </section>
       )}
     </>
   );
@@ -902,6 +930,12 @@ function QuestionsSection({ ctx }: { ctx: Ctx }) {
   const [importing, setImporting] = useState(false);
   const [filterSubject, setFilterSubject] = useState('');
   const [search, setSearch] = useState('');
+  const [importSubject, setImportSubject] = useState('');
+  const subjectTouched = useRef(false);
+  useEffect(() => { // subject-first: open on first subject, not mixed
+    if (!subjectTouched.current && data.subjects.length) setFilterSubject(data.subjects[0].code);
+  }, [data.subjects]);
+  const pickSubject = (code: string) => { subjectTouched.current = true; setFilterSubject(code); };
   const set = (k: string, v: any) => setForm((f) => ({ ...f, [k]: v }));
 
   const save = async () => {
@@ -927,7 +961,8 @@ function QuestionsSection({ ctx }: { ctx: Ctx }) {
 
   const shown = data.questions
     .filter((q) => !filterSubject || q.subject_code === filterSubject)
-    .filter((q) => q.question_text.toLowerCase().includes(search.toLowerCase()));
+    .filter((q) => q.question_text.toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => filterSubject ? 0 : a.subject_code.localeCompare(b.subject_code));
 
   return (
     <>
@@ -937,6 +972,11 @@ function QuestionsSection({ ctx }: { ctx: Ctx }) {
           <button className="btn secondary" onClick={() => setImporting(!importing)}>Import CSV / Excel / PDF</button>
         </div>
         <p className="muted small">Correct answers stay in your account here and are encrypted inside the published package — never shown to students.</p>
+        <label className="field"><span>Step 1 · Subject *</span>
+            <select value={form.subject_code} onChange={(e) => set('subject_code', e.target.value)}>
+              <option value="">Select subject…</option>
+              {data.subjects.map((s) => <option key={s.id} value={s.code}>{s.name} ({s.code})</option>)}
+            </select></label>
         <label className="field"><span>Question *</span>
           <textarea rows={2} value={form.question_text} onChange={(e) => set('question_text', e.target.value)} /></label>
         <div className="form-grid">
@@ -947,11 +987,6 @@ function QuestionsSection({ ctx }: { ctx: Ctx }) {
           <label className="field"><span>Correct answer *</span>
             <select value={form.correct_answer} onChange={(e) => set('correct_answer', e.target.value)}>
               {['A', 'B', 'C', 'D'].map((o) => <option key={o}>{o}</option>)}
-            </select></label>
-          <label className="field"><span>Subject *</span>
-            <select value={form.subject_code} onChange={(e) => set('subject_code', e.target.value)}>
-              <option value="">Select subject…</option>
-              {data.subjects.map((s) => <option key={s.id} value={s.code}>{s.name} ({s.code})</option>)}
             </select></label>
           <label className="field"><span>Class (optional)</span>
             <select value={form.class_code} onChange={(e) => set('class_code', e.target.value)}>
@@ -969,11 +1004,15 @@ function QuestionsSection({ ctx }: { ctx: Ctx }) {
             {editing && <button className="btn ghost" onClick={() => { setEditing(null); setForm({ ...blankQuestion }); }}>Cancel</button>}
           </div>
         </div>
-        <div className="row gap wrap">
-          <select value={filterSubject} onChange={(e) => setFilterSubject(e.target.value)}>
-            <option value="">All subjects</option>
-            {data.subjects.map((s) => <option key={s.id} value={s.code}>{s.code}</option>)}
-          </select>
+        <div className="row gap wrap" role="group" aria-label="Subject">
+          <button type="button" aria-pressed={filterSubject === ''} onClick={() => pickSubject('')}
+            className={`btn small ${filterSubject === '' ? '' : 'secondary'}`}>All subjects ({data.questions.length})</button>
+          {data.subjects.map((s) => (
+            <button key={s.id} type="button" aria-pressed={filterSubject === s.code} onClick={() => pickSubject(s.code)}
+              className={`btn small ${filterSubject === s.code ? '' : 'secondary'}`}>
+              {s.name} ({data.questions.filter((q) => q.subject_code === s.code).length})
+            </button>
+          ))}
           <input className="search grow" placeholder="Search questions…" value={search}
             onChange={(e) => setSearch(e.target.value)} />
           <span className="muted small">Showing {shown.length}</span>
@@ -982,8 +1021,12 @@ function QuestionsSection({ ctx }: { ctx: Ctx }) {
           <table>
             <thead><tr><th>Question</th><th>Subject</th><th>Class</th><th>Answer</th><th>Level</th><th /></tr></thead>
             <tbody>
-              {shown.map((q) => (
-                <tr key={q.id}>
+              {shown.map((q, qi) => (
+                <Fragment key={q.id}>
+                {!filterSubject && (qi === 0 || shown[qi - 1].subject_code !== q.subject_code) && (
+                  <tr><td colSpan={6}><strong>{q.subject_code}</strong></td></tr>
+                )}
+                <tr>
                   <td className="q-cell">{q.question_text}
                     <div className="muted small">A. {q.option_a} · B. {q.option_b} · C. {q.option_c} · D. {q.option_d}</div>
                   </td>
@@ -1007,6 +1050,7 @@ function QuestionsSection({ ctx }: { ctx: Ctx }) {
                     }}>Delete</button>
                   </td>
                 </tr>
+                </Fragment>
               ))}
               {!shown.length && <tr><td colSpan={6} className="muted">No questions match.</td></tr>}
             </tbody>
@@ -1014,7 +1058,19 @@ function QuestionsSection({ ctx }: { ctx: Ctx }) {
         </div>
       </section>
       {importing && (
-        <ImportPanel kind="questions" onSave={importSaver(ctx, 'questions')} onClose={() => setImporting(false)} />
+        <section className="card">
+          <label className="field"><span>Step 1 · Choose subject for this import</span>
+            <select value={importSubject || filterSubject} onChange={(e) => setImportSubject(e.target.value)}>
+              <option value="">Select subject first…</option>
+              {data.subjects.map((s) => <option key={s.id} value={s.code}>{s.name} ({s.code})</option>)}
+            </select></label>
+          {data.subjects.length === 0 && <p className="muted small">Add a subject in Subjects first, then import its questions.</p>}
+          {(importSubject || filterSubject) && (
+            <ImportPanel kind="questions" targetCode={importSubject || filterSubject}
+              targetLabel={byCode(data.subjects, importSubject || filterSubject)?.name || importSubject || filterSubject}
+              onSave={importSaver(ctx, 'questions')} onClose={() => setImporting(false)} />
+          )}
+        </section>
       )}
     </>
   );
@@ -1083,25 +1139,25 @@ function ExamsSection({ ctx }: { ctx: Ctx }) {
     <section className="card">
       <h2>Exam drafts <span className="muted">({data.exam_drafts.length})</span></h2>
       <div className="form-grid">
-        <label className="field span2"><span>Exam title *</span>
-          <input value={form.title} onChange={(e) => set('title', e.target.value)}
-            placeholder="DSA Unit Test 1" /></label>
-        <label className="field"><span>Subject *</span>
-          <select value={form.subject_code} onChange={(e) => { set('subject_code', e.target.value); set('question_ids', []); }}>
-            <option value="">Select subject…</option>
-            {data.subjects.map((s) => <option key={s.id} value={s.code}>{s.name} ({s.code})</option>)}
-          </select></label>
-        <label className="field"><span>Class *</span>
+        <label className="field"><span>Step 1 · Class *</span>
           <select value={form.class_code} onChange={(e) => { set('class_code', e.target.value); set('question_ids', []); }}>
             <option value="">Select class…</option>
             {data.classes.map((c) => <option key={c.id} value={c.code}>{c.name} ({c.code})</option>)}
           </select></label>
+        <label className="field"><span>Step 2 · Subject *</span>
+          <select value={form.subject_code} onChange={(e) => { set('subject_code', e.target.value); set('question_ids', []); }}>
+            <option value="">Select subject…</option>
+            {data.subjects.map((s) => <option key={s.id} value={s.code}>{s.name} ({s.code})</option>)}
+          </select></label>
+        <label className="field"><span>Step 3 · Questions per student</span>
+          <input type="number" min={1} value={form.questions_per_student}
+            onChange={(e) => set('questions_per_student', e.target.value)} /></label>
+        <label className="field span2"><span>Exam title *</span>
+          <input value={form.title} onChange={(e) => set('title', e.target.value)}
+            placeholder="DSA Unit Test 1" /></label>
         <label className="field"><span>Duration (minutes)</span>
           <input type="number" min={1} value={form.duration_minutes}
             onChange={(e) => set('duration_minutes', e.target.value)} /></label>
-        <label className="field"><span>Questions per student</span>
-          <input type="number" min={1} value={form.questions_per_student}
-            onChange={(e) => set('questions_per_student', e.target.value)} /></label>
         <label className="field"><span>Question delivery</span>
           <select value={form.question_delivery} onChange={(e) => set('question_delivery', e.target.value)}>
             <option value="same">Same set for all</option>

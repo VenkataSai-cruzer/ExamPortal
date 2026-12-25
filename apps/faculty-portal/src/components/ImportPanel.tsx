@@ -9,6 +9,9 @@ interface Props {
   /** Called only after faculty reviews the editable preview and saves. */
   onSave: (rows: PreviewRow[]) => Promise<string>;
   onClose: () => void;
+  /** Chosen BEFORE upload (subject code for questions, class code for students). */
+  targetCode?: string;
+  targetLabel?: string;
 }
 
 const TITLES: Record<ImportKind, string> = {
@@ -20,7 +23,7 @@ const TITLES: Record<ImportKind, string> = {
  * Upload CSV/Excel/PDF or paste rows -> editable preview below -> save only
  * after review. Nothing is written while previewing.
  */
-export default function ImportPanel({ kind, onSave, onClose }: Props) {
+export default function ImportPanel({ kind, onSave, onClose, targetCode = '', targetLabel = '' }: Props) {
   const [paste, setPaste] = useState('');
   const [rows, setRows] = useState<PreviewRow[] | null>(null);
   const [source, setSource] = useState('');
@@ -44,7 +47,10 @@ export default function ImportPanel({ kind, onSave, onClose }: Props) {
     return n;
   }, [rows, kind]);
 
-  const showPreview = (preview: PreviewRow[], from: string) => {
+  const showPreview = (rawPreview: PreviewRow[], from: string) => {
+    const preview = targetCode
+      ? rawPreview.map((r) => ({ ...r, [kind === 'students' ? 'class_code' : 'subject_code']: targetCode }))
+      : rawPreview;
     if (!preview.length) { setError('No rows found. Check the file/paste and column headers.'); return; }
     setError(''); setRows(preview); setSource(from);
   };
@@ -69,7 +75,7 @@ export default function ImportPanel({ kind, onSave, onClose }: Props) {
   return (
     <section className="card import-panel">
       <div className="row between">
-        <h3>{TITLES[kind]}</h3>
+        <h3>Step 2 · {TITLES[kind]}{targetLabel ? ` into ${targetLabel}` : ''}</h3>
         <button className="btn ghost small" onClick={onClose}>Close</button>
       </div>
       <p className="muted small">

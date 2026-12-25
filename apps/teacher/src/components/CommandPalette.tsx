@@ -17,7 +17,7 @@ const ITEMS = [
   { label: 'CCTV', to: '/admin/cctv', hint: 'Cameras & AI alerts' },
   { label: 'Lab Companion', to: '/admin/lab-companion', hint: 'Mobile lab control & readiness' },
   { label: 'Laboratory', to: '/admin/kiosks', hint: 'Student PCs, CCTV, seating' },
-  { label: 'Seating', to: '/admin/seating', hint: 'Seat plans' },
+  { label: 'Advanced · Seating', to: '/admin/seating', hint: 'Optional Normal/Toast seat plans — Start Kiosk seats automatically' },
   { label: 'System Updates', to: '/admin/system-updates', hint: 'Fleet updates' },
   { label: 'Retention', to: '/admin/retention', hint: 'Data retention' },
   { label: 'Settings', to: '/admin/settings', hint: 'Profile, 2FA, backup' },

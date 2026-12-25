@@ -137,9 +137,11 @@ function autoLaunchKiosks({ exam, io, serverUrl, actorId, ip }) {
   ).get(exam.id);
 
   if (!plan) {
-    const students = exam.class_id
-      ? db.prepare('SELECT id, admission_number FROM students WHERE class_id = ? AND active = 1 ORDER BY admission_number').all(exam.class_id)
-      : db.prepare('SELECT id, admission_number FROM students WHERE active = 1 ORDER BY admission_number').all();
+    const students = (exam.class_id
+      ? db.prepare('SELECT id, admission_number FROM students WHERE class_id = ? AND active = 1').all(exam.class_id)
+      : db.prepare('SELECT id, admission_number FROM students WHERE active = 1').all())
+      .sort((a, b) => String(a.admission_number).localeCompare(
+        String(b.admission_number), undefined, { numeric: true }));
     // Seating only on approved PCs with a system number that are online.
     const { eligible: devices, offlineAssigned } = seatingDevices(db);
     if (!students.length || !devices.length) {

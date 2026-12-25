@@ -416,7 +416,14 @@ function importExamPackage(db, pkg) {
       const studentClassId = classIdForStudent(s);
       let row = db.prepare('SELECT id FROM students WHERE admission_number=?').get(s.admission_number);
       if (row) {
-        db.prepare('UPDATE students SET surname=?,first_name=?,other_name=? WHERE id=?').run(s.surname, s.first_name, s.other_name || null, row.id);
+        // Sync class/active too: a student who moved section (or was
+        // deactivated in the lab) must match the package, otherwise they
+        // are seated below but login/exam-start reject them (inactive /
+        // wrong class). Deactivation clears any live student token.
+        const active = s.active ?? 1;
+        db.prepare(`UPDATE students SET surname=?,first_name=?,other_name=?,class_id=?,active=?,
+          active_token=CASE WHEN ?=0 THEN NULL ELSE active_token END WHERE id=?`)
+          .run(s.surname, s.first_name, s.other_name || null, studentClassId, active, active, row.id);
       } else {
         row = {
           id: db.prepare(`INSERT INTO students

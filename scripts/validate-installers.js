@@ -28,8 +28,23 @@ check('Student NSIS autostart include', student.build.nsis.include === 'installe
 check('Student hidden agent mode', read('apps/student-kiosk/main.js').includes("'--agent'") && read('apps/student-kiosk/main.js').includes('startBundledAgent'));
 check('Agent hosted stop (no taskkill host)', read('services/kiosk-agent/agent.js').includes('CBT_KIOSK_HOSTED'));
 check('Teacher first-run + login item', read('apps/teacher-installer/main.js').includes('showFirstRunWindow') && read('apps/teacher-installer/main.js').includes('setLoginItemSettings'));
-check('Teacher is a real app window (not browser)', read('apps/teacher-installer/main.js').includes('new BrowserWindow({') && read('apps/teacher-installer/main.js').includes("loadURL(dashboardUrl())") && read('apps/teacher-installer/main.js').includes('Close = hide to tray') && teacher.build.files.includes('loading.html') && teacher.build.files.includes('icon.png'));
+check('Teacher is a real app window (not browser)', read('apps/teacher-installer/main.js').includes('new BrowserWindow({') && read('apps/teacher-installer/main.js').includes("loadURL(dashboardUrl())") && read('apps/teacher-installer/main.js').includes('Close = hide to tray') && teacher.build.files.includes('loading.html') && JSON.stringify(teacher.build.files).includes('icon.png'));
 check('Teacher legacy data migration', read('apps/teacher-installer/main.js').includes('migrateLegacyUserData'));
+// Window/loading icon is referenced by name in files+main+loading.html:
+// it must actually exist in the package, not just be listed.
+check('Teacher icon.png present', fs.existsSync(path.join(root, 'apps/website/public/icon-512.png'))
+  && read('apps/teacher-installer/loading.html').includes('icon.png'));
+// NSIS: firewall rules for the LAN server + uninstall cleanup of rules and
+// the login-autostart Run entry, while app data is preserved.
+const teacherNsh = fs.existsSync(path.join(root, 'apps/teacher-installer/installer.nsh'))
+  ? read('apps/teacher-installer/installer.nsh') : '';
+check('Teacher NSIS include + firewall + uninstall cleanup', teacher.build.nsis.include === 'installer.nsh'
+  && teacherNsh.includes('advfirewall firewall add rule') && teacherNsh.includes('node-bin\\node.exe')
+  && teacherNsh.includes('customUnInstall') && teacherNsh.includes('CurrentVersion\\Run'));
+check('Teacher deb pulls libasound (Electron audio dep)', teacher.build.deb.depends.some((d) => d.includes('libasound2')));
+check('Teacher update installs silent + relaunches', (read('apps/teacher-installer/main.js').match(/quitAndInstall\(true, true\)/g) || []).length >= 2);
+check('Teacher first-run port probe + corrupt-env wizard', read('apps/teacher-installer/main.js').includes('checkPortAvailable')
+  && read('apps/teacher-installer/main.js').includes("get('JWT_SECRET')"));
 check('Linux targets both', teacher.build.linux.target.includes('AppImage') && student.build.linux.target.includes('AppImage'));
 check('Linux deb primary both', teacher.build.linux.target[0] === 'deb' && student.build.linux.target[0] === 'deb');
 check('Linux executable names', teacher.build.linux.executableName === 'proctify-teacher' && student.build.linux.executableName === 'proctify-student-kiosk');

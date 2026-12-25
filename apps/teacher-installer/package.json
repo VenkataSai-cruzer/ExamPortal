@@ -1,6 +1,6 @@
 {
   "name": "proctify-teacher",
-  "version": "0.1.0-beta.5",
+  "version": "0.1.0-beta.4",
   "description": "Proctify Teacher \u2014 offline LAN examination server",
   "author": {
     "name": "Proctify",
@@ -32,7 +32,10 @@
       "first-run.html",
       "package.json",
       "loading.html",
-      "icon.png"
+      {
+        "from": "../website/public/icon-512.png",
+        "to": "icon.png"
+      }
     ],
     "extraResources": [
       {
@@ -108,6 +111,7 @@
       "createStartMenuShortcut": true,
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
+      "include": "installer.nsh",
       "shortcutName": "Proctify Teacher"
     },
     "publish": [
@@ -142,6 +146,7 @@
         "libatspi2.0-0",
         "libuuid1",
         "libsecret-1-0",
+        "libasound2 | libasound2t64",
         "python3 (>= 3.10)",
         "python3-venv"
       ]

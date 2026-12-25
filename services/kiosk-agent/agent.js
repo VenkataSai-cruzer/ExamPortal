@@ -44,16 +44,31 @@ function log() {
   } catch (e) { /* never fail because logging failed */ }
 }
 
+// Identity/config/status writes must survive a lab power cut mid-write:
+// write a temp file and rename over the target, never truncate in place
+// (a torn device-token.txt silently un-registers an approved PC).
+function writeFileAtomic(file, content, mode) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, content, mode ? { encoding: 'utf8', mode } : 'utf8');
+  fs.renameSync(tmp, file);
+  if (mode) { try { fs.chmodSync(file, mode); } catch (e) {} }
+}
+
+// Every Teacher request gets a hard timeout: a hung fetch (Teacher PC
+// off, IP now black-holed) otherwise stalls registration/heartbeat for
+// minutes and Start/Stop commands never arrive.
+function fetchTeacher(url, options = {}) {
+  return fetch(url, { ...options, signal: AbortSignal.timeout(8000) });
+}
+
 // Visible status for the Student Kiosk window: double-clicking the app
 // must always show what this PC is doing (searching / waiting for
 // approval / ready), never a silent nothing.
 let agentStatus = { state: 'starting', message: 'Starting…', serverUrl: null, approved: null, systemNumber: null };
 function writeStatus(patch) {
   agentStatus = { ...agentStatus, ...patch, hostname: os.hostname(), updatedAt: new Date().toISOString() };
-  try {
-    fs.mkdirSync(CFG_DIR, { recursive: true });
-    fs.writeFileSync(STATUS_FILE, JSON.stringify(agentStatus, null, 2), 'utf8');
-  } catch (e) {}
+  try { writeFileAtomic(STATUS_FILE, JSON.stringify(agentStatus, null, 2)); } catch (e) {}
 }
 
 function loadConfig() {
@@ -61,25 +76,47 @@ function loadConfig() {
 }
 
 // Single-instance lock: refuse to run a second agent on the same PC.
+// The lock file survives reboots, so a bare PID check can be fooled by
+// PID reuse (an unrelated process now owns the old PID and the agent
+// exits 3 forever). A live agent refreshes the lock mtime; only a
+// fresh lock with a live PID counts as running.
 function acquireLock() {
-  try {
-    if (fs.existsSync(AGENT_LOCK_FILE)) {
-      const old = parseInt(fs.readFileSync(AGENT_LOCK_FILE, 'utf8').trim(), 10);
-      let alive = false;
-      if (!isNaN(old) && old !== process.pid) {
-        try { process.kill(old, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; }
-      }
-      if (alive) {
-        log(`Another agent instance is running (pid ${old}). Exiting.`);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      fs.mkdirSync(CFG_DIR, { recursive: true });
+      const fd = fs.openSync(AGENT_LOCK_FILE, 'wx');
+      fs.writeSync(fd, String(process.pid));
+      fs.closeSync(fd);
+      const touch = setInterval(() => {
+        try { const now = new Date(); fs.utimesSync(AGENT_LOCK_FILE, now, now); } catch (e) {}
+      }, 30000);
+      if (touch.unref) touch.unref();
+      return;
+    } catch (e) {
+      if (e.code !== 'EEXIST') { log('lock acquisition failed:', e.message); return; }
+      let alive = false; let fresh = false;
+      try {
+        const old = parseInt(fs.readFileSync(AGENT_LOCK_FILE, 'utf8').trim(), 10);
+        fresh = Date.now() - fs.statSync(AGENT_LOCK_FILE).mtimeMs < 120000;
+        if (!isNaN(old) && old !== process.pid) {
+          try { process.kill(old, 0); alive = true; } catch (err) { alive = err.code === 'EPERM'; }
+        }
+      } catch (err) {}
+      if (alive && fresh) {
+        log('Another agent instance is running. Exiting.');
         process.exit(3); // 3 = another agent already runs; host must not respawn-loop
       }
+      try { fs.unlinkSync(AGENT_LOCK_FILE); } catch (err) {} // stale lock: take over
     }
-    fs.mkdirSync(CFG_DIR, { recursive: true });
-    fs.writeFileSync(AGENT_LOCK_FILE, String(process.pid), 'utf8');
-  } catch (e) { log('lock acquisition failed:', e.message); }
+  }
 }
 acquireLock();
-process.on('exit', () => { try { fs.unlinkSync(AGENT_LOCK_FILE); } catch (e) {} });
+process.on('exit', () => {
+  // Only remove our own lock, never a successor agent's.
+  try {
+    if (fs.readFileSync(AGENT_LOCK_FILE, 'utf8').trim() === String(process.pid)) fs.unlinkSync(AGENT_LOCK_FILE);
+  } catch (e) {}
+});
 process.on('SIGINT', () => process.exit(0));
 process.on('SIGTERM', () => process.exit(0));
 
@@ -89,10 +126,7 @@ function loadOrCreateDeviceId() {
     if (v && v.length >= 8) return v;
   } catch (e) {}
   const id = (crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex'));
-  try {
-    fs.mkdirSync(CFG_DIR, { recursive: true });
-    fs.writeFileSync(DEVICE_ID_FILE, id, 'utf8');
-  } catch (e) {}
+  try { writeFileAtomic(DEVICE_ID_FILE, id, 0o600); } catch (e) {}
   return id;
 }
 
@@ -105,10 +139,7 @@ function loadDeviceToken() {
 }
 
 function saveDeviceToken(token) {
-  try {
-    fs.mkdirSync(CFG_DIR, { recursive: true });
-    fs.writeFileSync(DEVICE_TOKEN_FILE, token, 'utf8');
-  } catch (e) {}
+  try { writeFileAtomic(DEVICE_TOKEN_FILE, token, 0o600); } catch (e) {}
 }
 
 const cfg = loadConfig();
@@ -118,7 +149,7 @@ function saveDiscoveredConfig(url) {
   try {
     fs.mkdirSync(CFG_DIR, { recursive: true });
     const existing = loadConfig() || {};
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify({ ...existing, serverUrl: url }, null, 2), 'utf8');
+    writeFileAtomic(CONFIG_FILE, JSON.stringify({ ...existing, serverUrl: url }, null, 2));
   } catch (e) { log('Could not save discovered server config: ' + e.message); }
 }
 
@@ -137,7 +168,7 @@ async function ensureServerUrl() {
   }
   for (;;) {
     writeStatus({ state: 'searching', message: 'Searching for Teacher on this PC and the lab network…', serverUrl: null });
-    const found = await discoverServers();
+    const found = await discoverServers({ verify: true });
     if (found.length) {
       serverUrl = found[0].url;
       log(`Discovered Teacher at ${serverUrl} (${found[0].name})`);
@@ -165,36 +196,37 @@ function adoptDeviceId(id) {
   if (!id || id === deviceId) return false;
   log(`Adopting canonical device identity ${id} (was ${deviceId})`);
   deviceId = id;
-  try { fs.mkdirSync(CFG_DIR, { recursive: true }); fs.writeFileSync(DEVICE_ID_FILE, deviceId, 'utf8'); } catch (e) {}
+  try { writeFileAtomic(DEVICE_ID_FILE, deviceId, 0o600); } catch (e) {}
   return true;
 }
 function clearCredentials(newId) {
   deviceToken = null;
   try { fs.unlinkSync(DEVICE_TOKEN_FILE); } catch (e) {}
-  if (newId) { deviceId = crypto.randomUUID(); try { fs.mkdirSync(CFG_DIR,{recursive:true}); fs.writeFileSync(DEVICE_ID_FILE, deviceId); } catch(e){} }
+  if (newId) { deviceId = crypto.randomUUID(); try { writeFileAtomic(DEVICE_ID_FILE, deviceId, 0o600); } catch(e){} }
 }
 let recovering = false;
 async function recoverRegistration(reason) {
   if (recovering) return; recovering = true;
-  log(`Server does not recognise this PC (${reason}). Clearing old token and re-registering; teacher must approve this PC in Kiosks page.`);
-  clearCredentials(false);
-  try { await ensureRegistered(); }
-  catch (e) {
-    // Device id exists server-side with a different token: start fresh identity.
-    log('Re-register with same id failed ('+e.message+'); creating new device identity.');
-    clearCredentials(true);
-    try { await ensureRegistered(); } catch (e2) { log('Re-registration failed: '+e2.message); recovering=false; return; }
-  }
-  recovering = false;
-  if (socket && socket.connected) socket.emit('device:identify', { token: deviceToken });
-  heartbeatOnce();
+  try {
+    log(`Server does not recognise this PC (${reason}). Clearing old token and re-registering; teacher must approve this PC in Kiosks page.`);
+    clearCredentials(false);
+    try { await ensureRegistered(); }
+    catch (e) {
+      // Device id exists server-side with a different token: start fresh identity.
+      log('Re-register with same id failed ('+e.message+'); creating new device identity.');
+      clearCredentials(true);
+      try { await ensureRegistered(); } catch (e2) { log('Re-registration failed: '+e2.message); return; }
+    }
+    if (socket && socket.connected) socket.emit('device:identify', { token: deviceToken });
+    heartbeatOnce();
+  } finally { recovering = false; }
 }
 
 // ---------------- registration ----------------
 
 async function registerDevice() {
   if (deviceToken) return true;
-  const res = await fetch(`${serverUrl}/api/kiosk/register`, {
+  const res = await fetchTeacher(`${serverUrl}/api/kiosk/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -226,17 +258,27 @@ async function registerDevice() {
   return true;
 }
 
-async function ensureRegistered() {
-  // Retry briefly (server may still be starting) so the agent does not exit.
-  for (let i = 0; i < 30 && !deviceToken; i++) {
-    try {
-      await registerDevice();
-    } catch (e) {
-      log(`Registration attempt ${i + 1} failed: ${e.message}`);
-      await new Promise((r) => setTimeout(r, 2000));
+let registerPromise = null;
+function ensureRegistered() {
+  if (deviceToken) return Promise.resolve(true);
+  // Single-flight: bootstrap, heartbeat-401 recovery and socket
+  // identify-failed can all ask at once; parallel registrations race
+  // two tokens for one PC and whichever writes last wins by luck.
+  if (registerPromise) return registerPromise;
+  registerPromise = (async () => {
+    // Retry briefly (server may still be starting) so the agent does not exit.
+    for (let i = 0; i < 30 && !deviceToken; i++) {
+      try {
+        await registerDevice();
+      } catch (e) {
+        log(`Registration attempt ${i + 1} failed: ${e.message}`);
+        await new Promise((r) => setTimeout(r, 2000));
+      }
     }
-  }
-  if (!deviceToken) throw new Error('Could not obtain a device token.');
+    if (!deviceToken) throw new Error('Could not obtain a device token.');
+    return true;
+  })().finally(() => { registerPromise = null; });
+  return registerPromise;
 }
 
 // ---------------- socket connection ----------------
@@ -252,6 +294,7 @@ let launchGeneration = 0;
 
 function connect() {
   const io = require('socket.io-client');
+  if (socket) { try { socket.removeAllListeners(); socket.disconnect(); } catch (e) {} socket = null; }
   // rejectUnauthorized: the Teacher's self-signed lab cert is not in any
   // CA store, and socket.io-client's ws transport ignores
   // NODE_TLS_REJECT_UNAUTHORIZED — without this the agent registers over
@@ -271,14 +314,38 @@ function connect() {
   socket.on('device:ack', (payload) => log('device:ack ' + JSON.stringify(payload || {})));
 }
 
-const handledCommands = new Set();
+// commandId -> { at, ack }. Socket + heartbeat both deliver the same
+// command; duplicates must be RE-acked (the first ack may be the thing
+// that was lost — without a re-ack the Teacher re-delivers on every
+// heartbeat forever, minting a fresh assignment token each time).
+// Entries expire: command ids restart if the Teacher database is
+// reset, and a forever-remembered id would swallow the new Start.
+const handledCommands = new Map();
+function claimCommand(payload, defaultAck) {
+  if (!payload || !payload.commandId) return true;
+  const prev = handledCommands.get(payload.commandId);
+  if (prev && Date.now() - prev.at < 10 * 60 * 1000) {
+    deviceAck(payload.commandId, prev.ack || defaultAck);
+    return false;
+  }
+  handledCommands.set(payload.commandId, { at: Date.now(), ack: null });
+  if (handledCommands.size > 200) {
+    for (const [id, v] of handledCommands) {
+      if (Date.now() - v.at >= 10 * 60 * 1000) handledCommands.delete(id);
+    }
+    while (handledCommands.size > 200) handledCommands.delete(handledCommands.keys().next().value);
+  }
+  return true;
+}
 function deviceAck(commandId, status) {
   if (!commandId) return;
+  const entry = handledCommands.get(commandId);
+  if (entry) entry.ack = status;
   if (socket && socket.connected) socket.emit('device:ack', { commandId, status });
   // HTTP ack too: if the socket is the thing that is broken, the
   // command must still stop being re-delivered on every heartbeat.
   if (serverUrl && deviceToken) {
-    fetch(`${serverUrl}/api/kiosk/command-ack`, {
+    fetchTeacher(`${serverUrl}/api/kiosk/command-ack`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
       body: JSON.stringify({ commandId, status }),
@@ -352,6 +419,12 @@ function launchKiosk(payload, isFallbackRetry) {
   if (process.env.CBT_KIOSK_WINDOWED === '1') launchEnv.CBT_KIOSK_WINDOWED = '1';
   log(`Launching kiosk: ${launch.label}${launchEnv.CBT_KIOSK_WINDOWED === '1' ? ' (dev windowed, Alt+Tab to admin works)' : ''}`);
   kioskProcess = spawn(launch.cmd, [...launch.prefixArgs, ...args], { detached: true, stdio: 'ignore', env: launchEnv, shell: !!launch.shell });
+  kioskProcess.on('spawn', () => {
+    // Ack only once the OS actually started the kiosk: acking
+    // 'started' synchronously and 'failed' on a later ENOENT raced,
+    // and the Teacher could keep 'started' for a kiosk that never opened.
+    if (payload && payload.commandId) deviceAck(payload.commandId, 'started');
+  });
   kioskProcess.on('error', (err) => {
     log('Failed to launch kiosk: ' + (err && err.message));
     kioskProcess = null;
@@ -387,45 +460,63 @@ function launchKiosk(payload, isFallbackRetry) {
   log(`Kiosk launched (pid ${kioskProcess.pid})`);
 }
 
+let pendingLaunchTimer = null;
+let lastStopAt = 0;
 function handleStart(payload) {
-  if (payload && payload.commandId) {
-    if (handledCommands.has(payload.commandId)) return; // socket + heartbeat both delivered
-    handledCommands.add(payload.commandId);
-  }
+  if (!claimCommand(payload, 'started')) return; // socket + heartbeat both delivered
   intentionalStop = false;
   restartCount = 0;
   activePayload = payload || {};
-  // If a kiosk is already running, stop it first so the new assignment token
-  // is actually delivered (otherwise the existing window keeps the old token).
+  const mine = activePayload;
+  // Session watchdog: expire after 4h (same as the backend session).
+  if (sessionTimer) clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(() => handleStop({ examId: payload && payload.examId }), 4 * 60 * 60 * 1000);
+  const launchNow = () => {
+    pendingLaunchTimer = null;
+    if (intentionalStop || activePayload !== mine) return;
+    try { launchKiosk(activePayload); }
+    catch (e) {
+      log('Failed to launch kiosk: ' + e.message);
+      if (payload && payload.commandId) deviceAck(payload.commandId, 'failed');
+    }
+  };
+  // A Stop just before this Start is still in flight (hosted: the
+  // --stop-kiosk process; standalone Windows: async taskkill by image
+  // name). Launching immediately races it — the stop can land after
+  // the start and destroy/kill the NEW kiosk. Give it time to finish.
+  const stopDelay = Math.max(0, 1500 - (Date.now() - lastStopAt));
   if (kioskProcess) {
-    log('Kiosk already running; stopping it to relaunch with the new assignment');
+    // Kiosk (or its hosted launcher) still running: wait for it to exit
+    // before launching, so the new assignment token is delivered to a
+    // fresh window instead of a dying one. Never image-name taskkill
+    // here — it can execute after the relaunch and kill the new kiosk.
+    log('Kiosk already running; waiting for it to exit before relaunch with the new assignment');
     const old = kioskProcess;
     kioskProcess = null;
-    // Suppress the supervision relaunch for this deliberate restart: the
-    // exit handler checks kioskProcess identity via activePayload swap below.
-    try { old.kill(); } catch (e) {}
-    stopKioskProcess();
+    launchGeneration += 1; // suppress the old exit handler's supervision relaunch
+    if (!HOSTED) {
+      try {
+        if (process.platform !== 'win32' && old.pid) process.kill(-old.pid, 'SIGTERM');
+        else old.kill();
+      } catch (e) { try { old.kill(); } catch (_) {} }
+    }
+    let launched = false;
+    const go = () => { if (!launched) { launched = true; pendingLaunchTimer = setTimeout(launchNow, stopDelay); } };
+    old.once('exit', go);
+    setTimeout(go, 3000); // never wait forever on a wedged process
+    return;
   }
-  try {
-    launchKiosk(activePayload);
-    if (payload && payload.commandId) deviceAck(payload.commandId, 'started');
-    // Session watchdog: expire after 4h (same as the backend session).
-    if (sessionTimer) clearTimeout(sessionTimer);
-    sessionTimer = setTimeout(() => handleStop({ examId: payload && payload.examId }), 4 * 60 * 60 * 1000);
-  } catch (e) {
-    log('Failed to launch kiosk: ' + e.message);
-    if (payload && payload.commandId) deviceAck(payload.commandId, 'failed');
-  }
+  if (stopDelay > 0) pendingLaunchTimer = setTimeout(launchNow, stopDelay);
+  else launchNow();
 }
 
 function handleStop(payload) {
-  if (payload && payload.commandId) {
-    if (handledCommands.has(payload.commandId)) return;
-    handledCommands.add(payload.commandId);
-  }
+  if (!claimCommand(payload, 'stopped')) return;
   intentionalStop = true;
   activePayload = null;
   restartCount = 0;
+  lastStopAt = Date.now();
+  if (pendingLaunchTimer) { clearTimeout(pendingLaunchTimer); pendingLaunchTimer = null; }
   if (sessionTimer) { clearTimeout(sessionTimer); sessionTimer = null; }
   stopKioskProcess();
   log('Kiosk stop requested');
@@ -434,16 +525,47 @@ function handleStop(payload) {
 
 // ---------------- heartbeat ----------------
 
-async function heartbeatOnce() {
-  if (!deviceToken || !serverUrl) return;
+// Teacher IP changes (DHCP, Teacher PC swapped) while student PCs stay
+// on: the socket/heartbeat would retry the stale address forever and
+// every PC stays offline until reboot. If heartbeats have failed for a
+// minute, search the LAN again and move to the Teacher's new address.
+let lastHeartbeatOkAt = Date.now();
+let lastRediscoverAt = 0;
+let rediscovering = false;
+async function maybeRediscover() {
+  if (rediscovering || Date.now() - lastHeartbeatOkAt < 60000) return;
+  if (Date.now() - lastRediscoverAt < 30000) return;
+  rediscovering = true;
+  lastRediscoverAt = Date.now();
   try {
-    const res = await fetch(`${serverUrl}/api/kiosk/heartbeat`, {
+    const { discoverServers } = require('./discover');
+    const found = await discoverServers({ verify: true });
+    const next = found.find((f) => f.url !== serverUrl);
+    if (!next) return;
+    log(`Teacher address changed: ${serverUrl} -> ${next.url}; reconnecting.`);
+    serverUrl = next.url;
+    saveDiscoveredConfig(serverUrl);
+    writeStatus({ state: 'connecting', message: 'Teacher found at a new address. Reconnecting…', serverUrl });
+    lastHeartbeatOkAt = Date.now(); // give the new address a minute before searching again
+    connect();
+    heartbeatOnce(); // 401 here (different Teacher DB) triggers re-registration
+  } catch (e) { /* keep retrying the old address */ }
+  finally { rediscovering = false; }
+}
+
+let heartbeatInFlight = false;
+async function heartbeatOnce() {
+  if (!deviceToken || !serverUrl || heartbeatInFlight) return;
+  heartbeatInFlight = true;
+  try {
+    const res = await fetchTeacher(`${serverUrl}/api/kiosk/heartbeat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
       body: JSON.stringify({ app_version: (cfg && cfg.agentVersion) || 'agent-1.0.0', agent: true }),
     });
     if (res.status === 401 || res.status === 403) { recoverRegistration(`heartbeat ${res.status}`); return; }
     if (res.ok) {
+      lastHeartbeatOkAt = Date.now();
       const data = await res.json().catch(() => null);
       if (data) {
         writeStatus({ state: data.approved ? 'ready' : 'pending_approval', approved: !!data.approved,
@@ -462,8 +584,11 @@ async function heartbeatOnce() {
         if (c.type === 'start') handleStart(c);
         else if (c.type === 'stop') handleStop(c);
       }
+    } else if (res.status !== 401 && res.status !== 403) {
+      maybeRediscover();
     }
-  } catch (e) { /* retry on next tick */ }
+  } catch (e) { maybeRediscover(); /* retry on next tick */ }
+  finally { heartbeatInFlight = false; }
 }
 setInterval(heartbeatOnce, 5000);
 

@@ -18,6 +18,7 @@ const {
   dialog,
   shell,
   clipboard,
+  screen,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -25,6 +26,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
 const https = require('https');
+const net = require('net');
 const http = require('http');
 
 // electron-updater is a devDependency bundled at build time.
@@ -205,7 +207,7 @@ let updateCheckTimer   = null;
 let updateReady        = false;
 let updateStatus       = 'Not checked yet';
 let manualUpdateCheck  = false;
-function logUpdate(m){ updateStatus=m; try{fs.appendFileSync(path.join(app.getPath('userData'),'updater.log'),new Date().toISOString()+' '+m+'\n');}catch(_){} console.log('[updater]',m); updateTray(); }
+function logUpdate(m){ updateStatus=m; try{fs.mkdirSync(app.getPath('userData'),{recursive:true}); fs.appendFileSync(path.join(app.getPath('userData'),'updater.log'),new Date().toISOString()+' '+m+'\n');}catch(_){} console.log('[updater]',m); updateTray(); }
 
 // ---------------------------------------------------------------------------
 // Helpers: LAN IP list
@@ -249,7 +251,15 @@ function windowStateFile() { return path.join(userData(), 'teacher-window.json')
 function loadWindowState() {
   try {
     const st = JSON.parse(fs.readFileSync(windowStateFile(), 'utf8'));
-    if (st.width >= 900 && st.height >= 600) return st;
+    if (st.width >= 900 && st.height >= 600 && Number.isFinite(st.x) && Number.isFinite(st.y)) {
+      // A projector/second monitor that is no longer attached must not
+      // restore the window off-screen where it can never be seen.
+      const visible = screen.getAllDisplays().some(({ workArea: a }) =>
+        st.x < a.x + a.width - 100 && st.x + st.width > a.x + 100 &&
+        st.y < a.y + a.height - 60 && st.y + 60 > a.y);
+      if (visible) return st;
+      return { width: st.width, height: st.height, maximized: !!st.maximized };
+    }
   } catch (_) {}
   return { width: 1280, height: 820, maximized: false };
 }
@@ -278,8 +288,9 @@ function openDashboard() {
     if (dashboardWin.isMinimized()) dashboardWin.restore();
     dashboardWin.show();
     dashboardWin.focus();
-    // If it is still on the starting screen, try the dashboard again.
-    if (dashboardWin.webContents.getURL().startsWith('file:')) loadDashboard();
+    // Still on the starting screen, or the dashboard load failed while
+    // the server was starting (retry only runs while visible): retry.
+    if (dashboardWin.webContents.getURL().startsWith('file:') || serverState !== 'running') loadDashboard();
     return;
   }
   const st = loadWindowState();
@@ -324,6 +335,9 @@ function openDashboard() {
   dashboardWin.on('close', (e) => {
     saveWindowState();
     if (!isQuitting) { e.preventDefault(); dashboardWin.hide(); }
+    // No tray on this desktop (some Linux setups): hiding would leave an
+    // invisible server with no way to quit it, so close means quit.
+    if (!isQuitting && !tray) quitApp();
   });
   dashboardWin.on('closed', () => { dashboardWin = null; });
 }
@@ -380,7 +394,8 @@ function updateTray() {
     {
       label: 'Restart Server',
       async click() {
-        await stopBackend(false);
+        await stopBackend(true);
+        restartCount = 0;
         startBackend();
       },
     },
@@ -390,7 +405,7 @@ function updateTray() {
       async click() {
         isQuitting = true;
         await stopBackend(true);
-        autoUpdater.quitAndInstall();
+        autoUpdater.quitAndInstall(true, true);
       },
     }] : []),
     { label: `Version ${app.getVersion()} — ${updateStatus}`, enabled: false },
@@ -414,8 +429,18 @@ function updateTray() {
 // First-run detection
 // ---------------------------------------------------------------------------
 function needsFirstRun() {
-  // Show the wizard if no .env has been written to userData yet.
-  return !fs.existsSync(envFilePath());
+  // Show the wizard if no usable .env has been written to userData yet.
+  // Existence alone is not enough: a truncated/corrupt .env (crash or
+  // full disk during setup) made the backend throw on JWT_SECRET and
+  // crash-loop with no way back into setup. The admin password is only
+  // needed to seed a fresh DB, so an existing DB does not need it here.
+  try {
+    const raw = fs.readFileSync(envFilePath(), 'utf8');
+    const get = (k) => { const m = raw.match(new RegExp('^' + k + '=(.*)$', 'm')); return m ? m[1] : ''; };
+    if (get('JWT_SECRET').length < 32) return true;
+    if (get('CBT_ADMIN_PASSWORD').length >= 8) return false;
+    return !fs.existsSync(path.join(dataDir(), 'cbt.db'));
+  } catch (_) { return true; }
 }
 
 // ---------------------------------------------------------------------------
@@ -568,6 +593,7 @@ function generateSelfSignedCert(outDir) {
   fs.writeFileSync(path.join(outDir, 'cert.pem'), certPem, 'utf8');
   // Private key: owner-only permissions.
   fs.writeFileSync(path.join(outDir, 'key.pem'),  privateKey, { encoding: 'utf8', mode: 0o600 });
+  try { fs.chmodSync(path.join(outDir, 'key.pem'), 0o600); } catch (_) {} // mode is ignored when overwriting
 }
 
 // A missing/corrupt/mismatched cert must never crash-loop the backend:
@@ -582,6 +608,7 @@ function ensureValidCert() {
     const keyPub = crypto.createPublicKey(keyPem).export({ type: 'spki', format: 'der' });
     if (!certPub.equals(keyPub)) throw new Error('cert/key mismatch');
     if (new Date(cert.validTo) < new Date()) throw new Error('cert expired');
+    if (new Date(cert.validFrom) > new Date(Date.now() + 5 * 60 * 1000)) throw new Error('cert not yet valid');
     return true;
   } catch (e) {
     try { generateSelfSignedCert(certsDir()); return true; }
@@ -610,7 +637,12 @@ function writeEnvFile({ schoolName, adminUsername, adminPassword, port }) {
   ];
   fs.mkdirSync(userData(), { recursive: true });
   // The .env carries the admin credential and JWT secret: owner-only.
-  fs.writeFileSync(envFilePath(), lines.join('\n'), { encoding: 'utf8', mode: 0o600 });
+  // Write-then-rename so a crash/full disk mid-setup cannot leave a
+  // truncated .env that suppresses the wizard but cannot start.
+  const tmp = envFilePath() + '.tmp';
+  fs.writeFileSync(tmp, lines.join('\n'), { encoding: 'utf8', mode: 0o600 });
+  try { fs.chmodSync(tmp, 0o600); } catch (_) {}
+  fs.renameSync(tmp, envFilePath());
 }
 
 // ---------------------------------------------------------------------------
@@ -630,7 +662,6 @@ function readPortFromEnv() {
 // ---------------------------------------------------------------------------
 function buildEnvForBackend() {
   return {
-    ...process.env,
     PORT:              String(serverPort),
     CBT_DATA_DIR:      dataDir(),
     CBT_TLS_CERT_FILE: certFile(),
@@ -646,7 +677,6 @@ function buildEnvForBackend() {
     PROCTIFY_DETECTOR_MODEL: fs.existsSync(path.join(RESOURCES_PATH, 'detector', 'models', 'yolox_tiny.onnx'))
       ? path.join(RESOURCES_PATH, 'detector', 'models', 'yolox_tiny.onnx')
       : path.join(dataDir(), 'detector-runtime', 'models', 'yolox_tiny.onnx'),
-    CBT_PYTHON: process.env.CBT_PYTHON || '',
     // Tell dotenv where to find the env file (some versions honour --dotenv-path)
     DOTENV_CONFIG_PATH: envFilePath(),
   };
@@ -660,6 +690,8 @@ function startBackend() {
   updateTray();
 
   if (!fs.existsSync(BACKEND_ENTRY)) {
+    serverState = 'stopped';
+    updateTray();
     dialog.showErrorBox(
       'Proctify Teacher',
       `Backend entry point not found:\n${BACKEND_ENTRY}\n\nThe installation may be corrupt.`
@@ -677,11 +709,13 @@ function startBackend() {
   const runtime = resolveBackendRuntime();
   const nodeBin = runtime.bin;
 
-  const env = buildEnvForBackend();
-
   // Load the userData .env file into the environment before spawning so
   // the backend picks it up even when dotenv's config path override isn't
-  // honoured by the version in use.
+  // honoured by the version in use. Managed keys (data/certs/frontend
+  // paths, port) are applied AFTER it: the .env stores absolute paths
+  // from setup day, and a moved profile or restored data folder must not
+  // point the backend back at the old location.
+  const env = { ...process.env };
   try {
     const raw = fs.readFileSync(envFilePath(), 'utf8');
     for (const line of raw.split(/\r?\n/)) {
@@ -689,54 +723,78 @@ function startBackend() {
       if (m) env[m[1]] = m[2];
     }
   } catch (_) {}
+  Object.assign(env, buildEnvForBackend());
 
-  backendProc = spawn(nodeBin, [BACKEND_ENTRY], {
+  const proc = spawn(nodeBin, [BACKEND_ENTRY], {
     cwd: BACKEND_DIR,
     env: { ...env, ...runtime.env },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
+  backendProc = proc;
 
-  backendProc.stdout.on('data', (chunk) => {
+  // Packaged GUI apps have no visible console: persist backend output so
+  // a lab failure is diagnosable after the fact. Rotate at ~5 MB.
+  const logFile = path.join(userData(), 'backend.log');
+  try {
+    fs.mkdirSync(userData(), { recursive: true });
+    if (fs.existsSync(logFile) && fs.statSync(logFile).size > 5 * 1024 * 1024) {
+      fs.renameSync(logFile, logFile + '.old');
+    }
+    fs.appendFileSync(logFile, `\n--- backend start ${new Date().toISOString()} (${nodeBin}) ---\n`);
+  } catch (_) {}
+  const logChunk = (chunk) => { try { fs.appendFileSync(logFile, chunk); } catch (_) {} };
+
+  let stdoutTail = '';
+  proc.stdout.on('data', (chunk) => {
     const text = chunk.toString();
     process.stdout.write(`[backend] ${text}`);
-
-    // The backend prints this exact string when it is ready.
-    if (text.includes('CBT Server is running')) {
+    logChunk(chunk);
+    // The backend prints this exact string when it is ready; it can be
+    // split across chunks, so match against a rolling tail.
+    stdoutTail = (stdoutTail + text).slice(-256);
+    if (stdoutTail.includes('CBT Server is running')) {
       serverState = 'running';
       restartCount = 0;
       updateTray();
     }
   });
 
-  backendProc.stderr.on('data', (chunk) => {
+  proc.stderr.on('data', (chunk) => {
     process.stderr.write(`[backend:err] ${chunk.toString()}`);
+    logChunk(chunk);
   });
 
-  backendProc.on('exit', (code, signal) => {
-    backendProc = null;
-    if (isQuitting) return;
-
+  // 'error' (spawn failed) and 'exit' can both fire, or only one of them;
+  // handle the end of THIS process exactly once. An intentional stop
+  // (Restart/Quit/update) must not schedule an auto-restart, and a stale
+  // process exiting must not clear a newer backendProc.
+  let endHandled = false;
+  const onBackendEnd = (code, signal) => {
+    if (endHandled) return;
+    endHandled = true;
+    if (backendProc === proc) backendProc = null;
+    if (isQuitting || proc.__proctifyStopping) return;
     serverState = 'stopped';
     updateTray();
-
     if (restartCount < MAX_RESTARTS) {
       restartCount++;
       console.log(`[tray] backend exited (${code ?? signal}); restarting in ${RESTART_DELAY_MS}ms (attempt ${restartCount}/${MAX_RESTARTS})`);
-      setTimeout(startBackend, RESTART_DELAY_MS);
+      const t = setTimeout(startBackend, RESTART_DELAY_MS);
+      if (typeof t.unref === 'function') t.unref();
     } else {
       console.error('[tray] backend exceeded max restarts — giving up');
       dialog.showErrorBox(
         'Proctify Teacher',
-        'The server process crashed repeatedly and has been stopped.\nCheck the application logs for details.'
+        `The server process crashed repeatedly and has been stopped.\nDetails: ${logFile}`
       );
     }
-  });
-
-  backendProc.on('error', (err) => {
+  };
+  proc.on('exit', onBackendEnd);
+  proc.on('error', (err) => {
     console.error('[tray] failed to spawn backend:', err.message);
-    serverState = 'stopped';
-    updateTray();
+    logChunk(Buffer.from(`[spawn error] ${err.message}\n`));
+    onBackendEnd(null, err.message);
   });
 }
 
@@ -746,16 +804,19 @@ function stopBackend(waitForExit = true) {
     if (!backendProc) { resolve(); return; }
     const proc = backendProc;
     backendProc = null;
+    proc.__proctifyStopping = true;
 
     let done = false;
-    const finish = () => { if (!done) { done = true; resolve(); } };
+    let forceKill = null;
+    const finish = () => { if (!done) { done = true; clearTimeout(forceKill); resolve(); } };
 
     proc.once('exit', finish);
+    proc.once('error', finish);
 
     try { proc.kill('SIGTERM'); } catch (_) {}
 
     // Force-kill after 5 s if the process hasn't exited.
-    const forceKill = setTimeout(() => {
+    forceKill = setTimeout(() => {
       try { proc.kill('SIGKILL'); } catch (_) {}
       finish();
     }, 5000);
@@ -783,7 +844,7 @@ function resolveBackendRuntime() {
   }
   const exeName = process.platform === 'win32' ? 'node.exe' : 'node';
   const bundled = path.join(RESOURCES_PATH, 'node-bin', exeName);
-  if (fs.existsSync(bundled)) {
+  if (fs.existsSync(bundled) && runtimeWorks(bundled)) {
     return { bin: bundled, env: {} };
   }
   const onPath = findNodeBin();
@@ -791,6 +852,22 @@ function resolveBackendRuntime() {
     return { bin: onPath, env: {} };
   }
   return { bin: exe, env: { ELECTRON_RUN_AS_NODE: '1' } };
+}
+
+// A bundled node built on a newer CI image may not run on an older lab
+// Ubuntu (glibc) or a different arch: existence is not proof. Probe once
+// so resolution can fall back instead of crash-looping the backend.
+const runtimeProbeCache = new Map();
+function runtimeWorks(bin) {
+  if (!runtimeProbeCache.has(bin)) {
+    let ok = false;
+    try {
+      execFileSync(bin, ['--version'], { timeout: 5000, stdio: 'ignore', windowsHide: true });
+      ok = true;
+    } catch (e) { console.error('[backend] bundled runtime unusable:', bin, e.message); }
+    runtimeProbeCache.set(bin, ok);
+  }
+  return runtimeProbeCache.get(bin);
 }
 
 /** Find the system `node` binary on PATH, or null when unavailable. */
@@ -802,8 +879,10 @@ function findNodeBin() {
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
   }
-  // Last resort: hope `node` is resolvable by the shell.
-  return process.platform === 'win32' ? null : 'node';
+  // No node on PATH: return null so the caller falls back to
+  // ELECTRON_RUN_AS_NODE instead of spawning a bare 'node' that fails
+  // with ENOENT and leaves the backend down.
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -832,6 +911,7 @@ function pollHealth() {
           const json = JSON.parse(body);
           if (json && json.status) {
             serverState       = 'running';
+            restartCount      = 0;
             connectedClients  = typeof json.connectedClients === 'number' ? json.connectedClients : connectedClients;
             primaryIP         = json.primaryIP || primaryIP;
             serverPort        = json.port      || serverPort;
@@ -871,8 +951,13 @@ function setupAutoUpdater() {
   });
   autoUpdater.on('update-downloaded', async (info) => {
     updateReady = true; logUpdate(`Update v${info.version} ready — restart to install`);
+    // Never pop a modal over a running exam: a background download only
+    // adds "Restart to update" to the tray. Prompt only when the teacher
+    // explicitly checked for updates.
+    if (!manualUpdateCheck) return;
+    manualUpdateCheck = false;
     const r = await dialog.showMessageBox({ type:'info', title:'Update Ready', message:`Proctify Teacher v${info.version} downloaded.`, detail:'Restart now to install? Exam data is kept.', buttons:['Restart now','Later'], defaultId:0 });
-    if (r.response === 0) { isQuitting = true; await stopBackend(true); autoUpdater.quitAndInstall(); }
+    if (r.response === 0) { isQuitting = true; await stopBackend(true); autoUpdater.quitAndInstall(true, true); }
   });
   autoUpdater.on('error', (err) => {
     logUpdate(`Update check failed: ${err.message}`);
@@ -880,20 +965,38 @@ function setupAutoUpdater() {
     manualUpdateCheck = false;
   });
 }
+let updateCheckInFlight = false;
 async function checkForUpdates(manual = false) {
   if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) {
-    if (manual) dialog.showMessageBox({ type:'info', title:'Updates', message: process.platform === 'linux' ? 'Install the new Proctify Teacher .deb from the Downloads page — exam data is kept.' : 'Auto-update is not available in this build. Download the latest installer from proctify.pages.dev/downloads — data is kept.', buttons:['OK'] });
+    if (manual) dialog.showMessageBox({ type:'info', title:'Updates', message: !CAN_AUTO_UPDATE ? 'Install the new Proctify Teacher .deb from the Downloads page — exam data is kept.' : 'Auto-update is not available in this build. Download the latest installer from proctify.pages.dev/downloads — data is kept.', buttons:['OK'] });
     return;
   }
+  if (updateReady) { logUpdate('Update ready — restart to install'); return; }
+  if (updateCheckInFlight) { if (manual) manualUpdateCheck = true; return; }
+  updateCheckInFlight = true;
   manualUpdateCheck = manual;
   logUpdate('Checking for updates…');
   try { await autoUpdater.checkForUpdates(); } catch (err) { /* error event reports */ }
+  finally { updateCheckInFlight = false; }
 }
 function startUpdateSchedule() {
   setTimeout(() => checkForUpdates(false), 10_000);
   updateCheckTimer = setInterval(() => checkForUpdates(false), 30 * 60 * 1000);
   if (typeof updateCheckTimer.unref === 'function') updateCheckTimer.unref();
 }
+// Probe-bind the chosen port the same way the backend will (0.0.0.0).
+function checkPortAvailable(port) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once('error', (err) => {
+      if (err.code === 'EADDRINUSE') resolve(`Port ${port} is already in use on this PC. Choose another port (for example 3001).`);
+      else if (err.code === 'EACCES') resolve(`Port ${port} needs administrator rights on this PC. Choose a port above 1024 (for example 3000).`);
+      else resolve(`Port ${port} cannot be used: ${err.message}`);
+    });
+    srv.listen(port, '0.0.0.0', () => srv.close(() => resolve(null)));
+  });
+}
+
 // ---------------------------------------------------------------------------
 // First-run BrowserWindow
 // ---------------------------------------------------------------------------
@@ -919,7 +1022,13 @@ function showFirstRunWindow() {
   firstRunWin.setMenuBarVisibility(false);
   firstRunWin.loadFile(path.join(__dirname, 'first-run.html'));
 
-  firstRunWin.on('closed', () => { firstRunWin = null; });
+  firstRunWin.on('closed', () => {
+    firstRunWin = null;
+    // Closed without finishing setup and no tray to reopen from: quit
+    // instead of leaving an invisible process holding the single-instance
+    // lock. After a successful submit needsFirstRun() is already false.
+    if (!tray && !isQuitting && needsFirstRun()) quitApp();
+  });
 }
 
 // IPC: renderer asks for local IPs
@@ -928,33 +1037,47 @@ ipcMain.handle('get-local-ips', () => getLocalIPs());
 // IPC: renderer submits first-run form
 ipcMain.handle('first-run-submit', async (_event, data) => {
   try {
-    const { schoolName, adminUsername, adminPassword, port } = data;
+    if (!needsFirstRun()) return { ok: false, error: 'Proctify Teacher is already set up.' };
+    const schoolName = String(data?.schoolName || '').trim();
+    const adminUsername = String(data?.adminUsername || '').trim();
+    const adminPassword = String(data?.adminPassword || '');
 
-    // Basic validation (renderer already validates, this is a safety net)
+    // Basic validation (renderer already validates, this is a safety net).
+    // CR/LF in any field would inject extra lines into the .env file.
     if (!schoolName || !adminUsername || !adminPassword) {
       return { ok: false, error: 'All fields are required.' };
     }
-    if (String(adminPassword).length < 8) {
+    if (/[\r\n]/.test(schoolName + adminUsername + adminPassword)) {
+      return { ok: false, error: 'Fields must not contain line breaks.' };
+    }
+    if (adminPassword.length < 8) {
       return { ok: false, error: 'Password must be at least 8 characters.' };
     }
-
-    const p = Number(port) || 3000;
+    const p = Number(data?.port);
+    if (!Number.isInteger(p) || p < 1 || p > 65535) {
+      return { ok: false, error: 'Port must be a number between 1 and 65535.' };
+    }
+    // Fail in the wizard (where the port can still be changed), not as a
+    // crash-looping backend after setup is marked done.
+    const portError = await checkPortAvailable(p);
+    if (portError) return { ok: false, error: portError };
     serverPort = p;
 
-    // 1. Write userData .env
-    fs.mkdirSync(userData(), { recursive: true });
-    writeEnvFile({ schoolName, adminUsername, adminPassword, port: p });
+    // 1. Create the data directory
+    fs.mkdirSync(dataDir(), { recursive: true });
 
     // 2. Generate self-signed TLS certificate
     try {
       generateSelfSignedCert(certsDir());
     } catch (certErr) {
       console.error('[first-run] cert generation failed:', certErr.message);
-      // Non-fatal: backend will run in HTTP mode
+      // Non-fatal: startBackend retries via ensureValidCert / HTTP mode
     }
 
-    // 3. Create the data directory
-    fs.mkdirSync(dataDir(), { recursive: true });
+    // 3. Write userData .env last: it is the "setup done" marker, so a
+    // failure above must leave the wizard reachable on next launch.
+    fs.mkdirSync(userData(), { recursive: true });
+    writeEnvFile({ schoolName, adminUsername, adminPassword, port: p });
 
     // 4. Start at login so the server is ready before the exam
     ensureAutostart();

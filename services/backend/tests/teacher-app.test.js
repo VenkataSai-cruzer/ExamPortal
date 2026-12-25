@@ -55,6 +55,6 @@ test('mobile LAN companion unchanged: copy address + backend still LAN-served', 
 test('auto-update kept, with restart-to-update in tray', () => {
   assert.match(main, /autoUpdater\.channel = 'teacher'/);
   assert.match(main, /label: 'Restart to update'/);
-  assert.match(main, /quitAndInstall\(\)/);
+  assert.match(main, /quitAndInstall\(true, true\)/);
   assert.strictEqual(pkg.build.publish[0].channel, 'teacher');
 });

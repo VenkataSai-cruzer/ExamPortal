@@ -167,13 +167,48 @@ export default function Exams() {
     const { exam, endpoint } = flowTarget;
     try {
       const res = await api.post(`/exams/${exam.id}/${endpoint}`);
-      if (res.data.kioskLaunch) setLaunchResult({ title: exam.title, message: res.data.message, ...res.data.kioskLaunch });
+      if (res.data.kioskLaunch) setLaunchResult({ title: exam.title, examId: exam.id, startedAt: Date.now(), message: res.data.message, ...res.data.kioskLaunch });
       else showToast(res.data.message);
       setFlowTarget(null);
       loadExams();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); /* confirm stays open to retry */ }
     finally { setBusyAction(false); }
   };
+
+  // Launch result must not say "waiting" forever: poll Live Monitor
+  // presence; opened = confirmed, failed/timeout (20s) = need attention
+  // with the manual-open workaround.
+  useEffect(() => {
+    if (!launchResult?.examId || !(launchResult.results || []).some((r: any) => r.status === 'sent')) return;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const res = await api.get(`/admin/live/exams/${launchResult.examId}`);
+        if (cancelled) return;
+        const byStudent = new Map((res.data.students || []).map((st: any) => [st.student_id, st]));
+        const timedOut = Date.now() - (launchResult.startedAt || 0) > 20000;
+        setLaunchResult((prev: any) => {
+          if (!prev) return prev;
+          const results = (prev.results || []).map((r: any) => {
+            if (r.status !== 'sent') return r;
+            const st: any = byStudent.get(r.studentId);
+            if (st?.identity_status === 'confirmed') return { ...r, status: 'opened', reason: 'Kiosk lobby is open on this PC.' };
+            const failed = (st?.flag_reasons || []).find((f: string) => /Kiosk (failed|did not open)/.test(f));
+            if (failed) return { ...r, status: 'attention', reason: failed };
+            if (timedOut) return { ...r, status: 'attention', reason: 'Kiosk did not open within 20s — on that PC open Proctify Student Kiosk and tap Open Exam Kiosk, then check the agent.' };
+            return r;
+          });
+          return { ...prev, results,
+            launched: results.filter((r: any) => ['sent', 'opened'].includes(r.status)).length,
+            failed: results.filter((r: any) => !['sent', 'opened'].includes(r.status)).length };
+        });
+      } catch { /* keep waiting state; timeout tick still applies next poll */ }
+    };
+    const id = setInterval(tick, 3000);
+    const first = setTimeout(tick, 3000);
+    return () => { cancelled = true; clearInterval(id); clearTimeout(first); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launchResult?.examId, launchResult?.startedAt]);
 
   const visibleExams = exams.filter((exam) =>
     (!flowFilter || flowOf(exam) === flowFilter) &&
@@ -418,7 +453,7 @@ export default function Exams() {
             <div className="px-3 py-3 space-y-1.5 max-h-80 overflow-auto overscroll-contain min-h-0">
               {(launchResult.results || []).length === 0 && <p className="text-sm text-amber-700 bg-amber-50 rounded-lg px-3 py-2">{launchResult.reason || 'No PCs opened. Approve PCs in Laboratory and keep the kiosk agent running, then Start Kiosk again.'}</p>}
               {(launchResult.results || []).map((r: any, i: number) => (
-                <div key={i} className={`text-sm rounded-lg px-3 py-2 ${r.status === 'sent' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+                <div key={i} className={`text-sm rounded-lg px-3 py-2 ${['sent', 'opened'].includes(r.status) ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
                   <b>{r.admissionNumber || `Student ${r.studentId}`}</b>{r.hostname ? ` · ${r.hostname}` : ''} · {r.status}{r.reason ? ` — ${r.reason}` : ''}
                 </div>
               ))}

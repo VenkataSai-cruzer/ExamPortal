@@ -371,12 +371,22 @@ function deviceAck(commandId, status) {
 // ---------------- kiosk process control ----------------
 
 const HOSTED = process.env.CBT_KIOSK_HOSTED === '1';
+// The agent itself runs inside the Student Kiosk exe with
+// ELECTRON_RUN_AS_NODE=1 (host spawns it that way). That flag must
+// NEVER leak into a kiosk launch: the spawned exe then runs as plain
+// Node, rejects --assignment-token, and exits — Start Kiosk acked
+// 'started' but no window ever opened (real Windows beta.5 bug).
+function kioskLaunchEnv(extra) {
+  const env = { ...process.env, ...(extra || {}) };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
 function stopKioskProcess() {
   if (HOSTED) {
     // Kiosk window lives in the agent host process: ask it to close the
     // window; never taskkill the host or the agent dies with it.
     try {
-      const p = spawn(KIOSK_EXE, ['--stop-kiosk'], { detached: true, stdio: 'ignore' });
+      const p = spawn(KIOSK_EXE, ['--stop-kiosk'], { detached: true, stdio: 'ignore', env: kioskLaunchEnv() });
       p.on('error', (e) => log('Stop kiosk spawn failed: ' + e.message));
       p.unref();
     } catch (e) { log('Stop kiosk spawn failed: ' + e.message); }
@@ -417,7 +427,7 @@ function resolveKioskLaunch(skipExe) {
 function launchKiosk(payload, isFallbackRetry) {
   const args = [];
   if (payload.assignmentToken) args.push('--assignment-token=' + payload.assignmentToken);
-  const launchEnv = { ...process.env };
+  const launchEnv = kioskLaunchEnv();
   if (payload.assignmentToken) launchEnv.CBT_ASSIGNMENT_TOKEN = payload.assignmentToken;
   const generation = ++launchGeneration;
   const launch = resolveKioskLaunch(isFallbackRetry);
@@ -454,7 +464,16 @@ function launchKiosk(payload, isFallbackRetry) {
   kioskProcess.on('exit', (code) => {
     if (generation !== launchGeneration) return; // superseded by a newer launch
     kioskProcess = null;
-    if (HOSTED) return; // launcher exited after handing token to host window
+    if (HOSTED) {
+      // Second instance handed the token to the host window and exits 0.
+      // Non-zero = launch really failed; override the spawn ack so the
+      // Teacher shows need-attention instead of waiting forever.
+      if (code !== 0) {
+        log(`Kiosk launcher exited with code ${code}; window did not open.`);
+        if (payload && payload.commandId) deviceAck(payload.commandId, 'failed');
+      }
+      return;
+    }
     if (intentionalStop || !activePayload) return;
     // Unexpected exit mid-session (crash or student closed it): relaunch so
     // the student lands back in the locked exam instead of the desktop.

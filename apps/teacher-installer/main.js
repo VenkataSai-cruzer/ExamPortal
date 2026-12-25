@@ -340,13 +340,27 @@ function loadDashboard() {
       return;
     }
     const waitedSec = Math.round((Date.now() - dashboardWaitStartedAt) / 1000);
-    if (waitedSec >= 45) {
-      // Visible failure, never a silent white window. Polling continues,
-      // so the dashboard still opens by itself if the server recovers.
+    if (waitedSec >= 20) {
+      // Show the actual backend failure, not just "taking too long":
+      // last log lines name port-in-use / DB / cert / native-module
+      // errors, and a diagnostics file is written for support.
+      let tail = '';
+      try {
+        const log = fs.readFileSync(path.join(userData(), 'backend.log'), 'utf8');
+        tail = log.trim().split(/\r?\n/).slice(-4).join(' | ').slice(-600);
+      } catch (_) {}
+      try {
+        fs.writeFileSync(path.join(userData(), 'startup-diagnostics.json'), JSON.stringify({
+          at: new Date().toISOString(), waitedSec, serverState, serverPort,
+          platform: process.platform, arch: process.arch,
+          appVersion: app.getVersion(), backendLogTail: tail,
+          hint: 'Common causes: port already in use, antivirus/Smart App Control blocking the bundled node, corrupt database, missing VC++ runtime. Send backend.log + this file to support.',
+        }, null, 2));
+      } catch (_) {}
       setLoadingStatus(
         'The lab server is taking too long to start.',
-        `Still retrying automatically (${waitedSec}s). If this stays, restart Proctify Teacher; `
-        + `details are in ${path.join(userData(), 'backend.log')}`
+        `Still retrying automatically (${waitedSec}s). Last server output: ${tail || '(none yet — server process may be blocked by antivirus)'} `
+        + `— full details in ${path.join(userData(), 'backend.log')}`
       );
     } else if (waitedSec >= 5) {
       setLoadingStatus('Starting the lab server…', `Waiting for the server to answer (${waitedSec}s)…`);
@@ -392,6 +406,15 @@ function openDashboard() {
   dashboardWin.loadFile(path.join(__dirname, 'loading.html')).catch(() => {});
   dashboardWin.once('ready-to-show', () => { dashboardWin.show(); dashboardWin.focus(); });
   dashboardWin.webContents.once('did-finish-load', () => loadDashboard());
+  dashboardWin.webContents.on('render-process-gone', (_e, details) => {
+    // Renderer crash (GPU/driver) also looks like a white window:
+    // log it and return to the visible loading screen.
+    try { fs.appendFileSync(path.join(userData(), 'crash.log'),
+      `${new Date().toISOString()} render-process-gone ${JSON.stringify(details)}\n`); } catch (_) {}
+    dashboardLoaded = false;
+    showLoadingScreen();
+    scheduleDashboardRetry();
+  });
   dashboardWin.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
     if (isMainFrame && code !== -3 && isTeacherOrigin(url)) {
       dashboardLoaded = false;

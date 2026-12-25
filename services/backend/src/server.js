@@ -167,7 +167,7 @@ app.get('/api/health', (req, res) => {
     dbOk = false;
   }
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, frontendBuild: frontendBuildId(), uptimeSeconds: Math.floor(process.uptime()), apiLatency: apiLatency.snapshot() });
+  res.json({ service: 'proctify-teacher', status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, frontendBuild: frontendBuildId(), uptimeSeconds: Math.floor(process.uptime()), apiLatency: apiLatency.snapshot() });
 });
 
 // -------------------- Sample import templates (downloadable from the UI) --------------------

@@ -4,6 +4,8 @@
 // NOTE: electron-student/discover.js is an identical copy (separate package).
 const dgram = require('dgram');
 const os = require('os');
+const http = require('http');
+const https = require('https');
 
 const DISCOVERY_MESSAGE = 'EXAMPORTAL_DISCOVER_V1';
 const DEFAULT_DISCOVERY_PORT = 41234;
@@ -22,7 +24,60 @@ function broadcastAddresses() {
   return [...addresses];
 }
 
-function discoverServers({ timeoutMs = 2500, discoveryPort = DEFAULT_DISCOVERY_PORT } = {}) {
+// Same-PC Teacher (Teacher + Student Kiosk installed on one laptop for
+// testing, or the teacher PC itself): UDP broadcast can be blocked by
+// Windows Firewall even on loopback, so probe the Teacher health
+// endpoint directly on 127.0.0.1 first. The Teacher serves a self-signed
+// lab certificate, hence rejectUnauthorized:false for this one probe;
+// the reply must still identify itself as a Proctify Teacher.
+function probeServerUrl(url, { timeoutMs = 1500 } = {}) {
+  return new Promise((resolve) => {
+    let target;
+    try { target = new URL('/api/health', url); } catch (e) { resolve(null); return; }
+    const lib = target.protocol === 'https:' ? https : http;
+    const req = lib.get(target, { rejectUnauthorized: false, timeout: timeoutMs }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; if (body.length > 65536) req.destroy(); });
+      res.on('end', () => {
+        try {
+          const data = JSON.parse(body);
+          const isTeacher = data.service === 'proctify-teacher' ||
+            (data.status === 'ok' && data.frontendBuild !== undefined && data.version);
+          if (res.statusCode === 200 && isTeacher) {
+            resolve({ url: target.origin, name: 'Proctify Teacher', address: target.hostname,
+              protocol: target.protocol.replace(':', ''), port: Number(target.port) || (target.protocol === 'https:' ? 443 : 80),
+              local: target.hostname === '127.0.0.1' || target.hostname === 'localhost' });
+            return;
+          }
+        } catch (e) {}
+        resolve(null);
+      });
+    });
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error', () => resolve(null));
+  });
+}
+
+async function probeLocalTeacher({ ports = [3000], timeoutMs = 1500 } = {}) {
+  for (const port of ports) {
+    for (const protocol of ['https', 'http']) {
+      const found = await probeServerUrl(`${protocol}://127.0.0.1:${port}`, { timeoutMs });
+      if (found) return { ...found, name: 'Proctify Teacher (this PC)' };
+    }
+  }
+  return null;
+}
+
+async function discoverServers({ timeoutMs = 2500, discoveryPort = DEFAULT_DISCOVERY_PORT, localPorts, skipLocal = false } = {}) {
+  const local = skipLocal ? null : await probeLocalTeacher({ ports: localPorts });
+  const udpFound = await discoverServersUdp({ timeoutMs, discoveryPort });
+  const byUrl = new Map();
+  if (local) byUrl.set(local.url, local);
+  for (const f of udpFound) if (!byUrl.has(f.url)) byUrl.set(f.url, f);
+  return [...byUrl.values()];
+}
+
+function discoverServersUdp({ timeoutMs = 2500, discoveryPort = DEFAULT_DISCOVERY_PORT } = {}) {
   return new Promise((resolve) => {
     const found = new Map();
     const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
@@ -63,4 +118,4 @@ function discoverServers({ timeoutMs = 2500, discoveryPort = DEFAULT_DISCOVERY_P
   });
 }
 
-module.exports = { discoverServers, DISCOVERY_MESSAGE, DEFAULT_DISCOVERY_PORT };
+module.exports = { discoverServers, probeLocalTeacher, probeServerUrl, DISCOVERY_MESSAGE, DEFAULT_DISCOVERY_PORT };

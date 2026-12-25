@@ -59,6 +59,7 @@ async function checkReleaseUpdate() {
   await autoUpdater.checkForUpdates().catch(() => {});
 }
 function startBundledAgent() {
+  if (agentProc) return;
   const { spawn } = require('child_process');
   const agentScript = app.isPackaged
     ? path.join(process.resourcesPath, 'kiosk-agent', 'agent.js')
@@ -70,7 +71,9 @@ function startBundledAgent() {
   });
   agentProc.on('exit', (code) => {
     agentProc = null;
-    if (!isQuitting) setTimeout(startBundledAgent, 5000); // keep lab PC reachable
+    // Exit 3 = another agent already runs on this PC (the hidden host):
+    // respawning would loop forever. Any other exit: keep lab PC reachable.
+    if (!isQuitting && code !== 3) setTimeout(startBundledAgent, 5000);
   });
 }
 
@@ -181,23 +184,50 @@ let deviceToken = null;
 let heartbeatTimer = null;
 let updateTimer = null;
 
+// Teacher serves HTTPS with a self-signed lab certificate; Node fetch in
+// the Electron main process rejects it, which made registration fail
+// silently. Talk to the configured Teacher origin with http/https
+// directly (same trust model as the agent and the cert-verify pin).
+function requestJson(method, urlString, body, token) {
+  return new Promise((resolve, reject) => {
+    let target;
+    try { target = new URL(urlString); } catch (e) { reject(e); return; }
+    const lib = target.protocol === 'https:' ? require('https') : require('http');
+    const payload = body ? JSON.stringify(body) : null;
+    const req = lib.request(target, {
+      method, rejectUnauthorized: false, timeout: 8000,
+      headers: { 'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(payload ? { 'Content-Length': Buffer.byteLength(payload) } : {}) },
+    }, (res) => {
+      let text = '';
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => {
+        let data = null;
+        try { data = JSON.parse(text); } catch (e) {}
+        resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, data });
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('Teacher did not answer in time')));
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
 async function deviceRegister() {
-  if (!serverUrl) return;
+  if (!serverUrl) return null;
   if (!deviceId) deviceId = loadOrCreateDeviceId();
   try {
-    const res = await fetch(`${serverUrl}/api/kiosk/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const res = await requestJson('POST', `${serverUrl}/api/kiosk/register`, {
         device_id: deviceId,
         hostname: os.hostname(),
         device_label: os.hostname(),
         app_version: app.getVersion(),
         os_info: `${process.platform} ${os.release()}`,
-      }),
-    });
-    if (!res.ok) return;
-    const data = await res.json();
+      }, deviceToken);
+    if (!res.ok) return null;
+    const data = res.data;
     if (data && data.device_token) {
       deviceToken = data.device_token;
       saveDeviceToken(deviceToken);
@@ -211,19 +241,17 @@ async function deviceRegister() {
         fs.writeFileSync(getDeviceIdPath(), deviceId, 'utf8');
       } catch (err) {}
     }
-  } catch (err) {}
+    return data;
+  } catch (err) { return null; }
 }
 
 async function deviceHeartbeat() {
-  if (!serverUrl || !deviceToken) return;
+  if (!serverUrl || !deviceToken) return null;
   try {
-    const res = await fetch(`${serverUrl}/api/kiosk/heartbeat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
-      body: JSON.stringify({ app_version: app.getVersion() }),
-    });
+    const res = await requestJson('POST', `${serverUrl}/api/kiosk/heartbeat`,
+      { app_version: app.getVersion() }, deviceToken);
     if (res.ok) {
-      const data = await res.json().catch(() => null);
+      const data = res.data;
       if (data && data.device_id && data.device_id !== deviceId) {
         deviceId = data.device_id;
         try {
@@ -231,8 +259,10 @@ async function deviceHeartbeat() {
           fs.writeFileSync(getDeviceIdPath(), deviceId, 'utf8');
         } catch (err) {}
       }
+      return data;
     }
   } catch (err) {}
+  return null;
 }
 
 async function checkForUpdates() {
@@ -291,13 +321,83 @@ async function checkForUpdates() {
   }
 }
 
-function createSetupWindow() {
+
+// ---- Visible status (double-click must never open "nothing") ----
+let kioskStatus = { state: 'starting', message: 'Starting…', serverUrl: null, approved: null, systemNumber: null };
+let statusRefreshPromise = null;
+function readAgentStatus() {
+  try { return JSON.parse(fs.readFileSync(path.join(sharedIdentityDir(), 'status.json'), 'utf8')); }
+  catch (e) { return null; }
+}
+function publishStatus(patch) {
+  kioskStatus = { ...kioskStatus, ...patch, hostname: os.hostname() };
+  if (setupWindow && !setupWindow.isDestroyed()) {
+    setupWindow.webContents.send('kiosk-status', kioskStatus);
+  }
+  return kioskStatus;
+}
+async function refreshKioskStatus() {
+  if (statusRefreshPromise) return statusRefreshPromise;
+  statusRefreshPromise = (async () => {
+    publishStatus({ state: 'searching', message: 'Searching for Teacher on this PC and the lab network…' });
+    startBundledAgent(); // registration + launch commands; lock-safe
+    if (!serverUrl) serverUrl = loadConfig();
+    if (serverUrl) {
+      const { probeServerUrl } = require('./discover');
+      if (!(await probeServerUrl(serverUrl, { timeoutMs: 2000 }))) serverUrl = null; // stale: search again
+    }
+    if (!serverUrl) {
+      const { discoverServers } = require('./discover');
+      const found = await discoverServers();
+      if (found.length) {
+        serverUrl = found[0].url;
+        try { saveConfig(serverUrl); } catch (e) {}
+        try {
+          const shared = path.join(sharedIdentityDir(), 'config.json');
+          const existing = (() => { try { return JSON.parse(fs.readFileSync(shared, 'utf8')); } catch (e) { return {}; } })();
+          fs.mkdirSync(path.dirname(shared), { recursive: true });
+          fs.writeFileSync(shared, JSON.stringify({ ...existing, serverUrl }, null, 2), 'utf8');
+        } catch (e) {}
+      }
+    }
+    if (!serverUrl) {
+      const agent = readAgentStatus();
+      return publishStatus({ state: 'searching', serverUrl: null, approved: null, systemNumber: null,
+        message: (agent && agent.message) || 'Teacher not found yet. Make sure Proctify Teacher is open on the same network, then press Retry.' });
+    }
+    publishStatus({ state: 'connecting', serverUrl, message: 'Teacher found. Registering this PC…' });
+    deviceToken = loadDeviceToken();
+    let data = deviceToken ? await deviceHeartbeat() : null;
+    if (!data) { data = await deviceRegister(); if (data) data = await deviceHeartbeat() || data; }
+    if (!data) {
+      const agent = readAgentStatus();
+      if (agent && agent.serverUrl === serverUrl && agent.state !== 'searching') {
+        return publishStatus({ state: agent.state, serverUrl, approved: agent.approved,
+          systemNumber: agent.systemNumber, message: agent.message });
+      }
+      return publishStatus({ state: 'error', serverUrl,
+        message: 'Teacher found but this PC could not register yet. Press Retry.' });
+    }
+    return publishStatus({ state: data.approved ? 'ready' : 'pending_approval', serverUrl,
+      approved: !!data.approved, systemNumber: data.system_number || null,
+      message: data.approved ? 'Ready. Teacher can start the kiosk on this PC.'
+        : 'Registered. Approve this PC in Teacher → Laboratory, then press Retry.' });
+  })().catch((e) => publishStatus({ state: 'error', message: `Could not check status: ${e.message}. Press Retry.` }))
+    .finally(() => { statusRefreshPromise = null; });
+  return statusRefreshPromise;
+}
+
+function createStatusWindow() {
+  if (setupWindow && !setupWindow.isDestroyed()) {
+    if (setupWindow.isMinimized()) setupWindow.restore();
+    setupWindow.show(); setupWindow.focus();
+    refreshKioskStatus();
+    return setupWindow;
+  }
   setupWindow = new BrowserWindow({
-    width: 460,
-    height: 300,
+    width: 480,
+    height: 560,
     resizable: false,
-    minimizable: false,
-    maximizable: false,
     fullscreen: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -307,20 +407,21 @@ function createSetupWindow() {
       preload: path.join(__dirname, 'preload.js'),
       devTools: false,
     },
-    title: 'ExamPortal Student Kiosk - Setup',
+    title: 'Proctify Student Kiosk',
   });
   Menu.setApplicationMenu(null);
   setupWindow.loadFile(path.join(__dirname, 'setup.html'));
-  setupWindow.on('closed', () => {
-    setupWindow = null;
-    const cfg = loadConfig();
-    if (cfg) {
-      serverUrl = cfg;
-      createKioskWindow();
-    } else {
-      app.quit();
-    }
+  // Closing hides the status window; the agent keeps running so the
+  // Teacher can open the kiosk. Double-clicking the app shows it again.
+  setupWindow.on('close', (event) => {
+    if (!isQuitting) { event.preventDefault(); setupWindow.hide(); }
   });
+  setupWindow.on('closed', () => { setupWindow = null; });
+  setupWindow.webContents.on('did-finish-load', () => {
+    publishStatus({});
+    refreshKioskStatus();
+  });
+  return setupWindow;
 }
 
 const BLOCKED_SHORTCUTS = new Set([
@@ -536,9 +637,16 @@ if (!gotLock) {
     for (const a of argv) {
       if (a.startsWith('--server-url=')) serverUrl = a.slice('--server-url='.length).replace(/\/+$/, '');
     }
-    if (!mainWindow && !setupWindow) {
+    if (argv.includes('--agent')) return; // autostart while already running
+    if (!newToken) {
+      // Plain double-click: always show visible status, even when the
+      // hidden agent host has been running since login/install.
+      if (!mainWindow) { createStatusWindow(); return; }
+    }
+    if (!mainWindow) {
       if (!serverUrl) serverUrl = loadConfig();
-      if (serverUrl) createKioskWindow(); else createSetupWindow();
+      if (serverUrl) { if (setupWindow && !setupWindow.isDestroyed()) setupWindow.hide(); createKioskWindow(); }
+      else createStatusWindow();
     }
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
@@ -581,7 +689,7 @@ app.whenReady().then(() => {
         args: ['--agent'],
       });
     } catch (e) { console.error('[autostart]', e.message); }
-  } else if (app.isPackaged) {
+  } else if (app.isPackaged && process.platform === 'darwin') {
     app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--agent'] });
   }
   serverUrl = loadConfig();
@@ -593,20 +701,25 @@ app.whenReady().then(() => {
     updateTimer = setInterval(checkReleaseUpdate, 4 * 60 * 60 * 1000);
     return;
   }
-  if (!serverUrl) {
-    createSetupWindow();
-  } else {
+  const hasAssignment = !!app.commandLine.getSwitchValue('assignment-token') ||
+    process.argv.some((a) => a.startsWith('--assignment-token=')) || !!process.env.CBT_ASSIGNMENT_TOKEN;
+  if (hasAssignment && serverUrl) {
     createKioskWindow();
+  } else {
+    createStatusWindow(); // double-click always shows status + registers
   }
 });
 
 app.on('window-all-closed', () => {
-  if (AGENT_MODE) return; // hidden agent keeps running between exams
+  // Hidden agent host (and a manual launch that started the agent) keeps
+  // running between exams; double-clicking the app shows status again.
+  if (AGENT_MODE || agentProc) return;
   if (process.platform !== 'darwin') app.quit();
 });
 
 app.on('before-quit', () => {
   isQuitting = true;
+  if (agentProc) { try { agentProc.kill(); } catch (e) {} agentProc = null; }
 });
 
 ipcMain.handle('get-config', async () => {
@@ -624,8 +737,26 @@ ipcMain.handle('save-config', async (_event, serverUrlInput) => {
   try {
     const normalized = saveConfig(serverUrlInput);
     serverUrl = normalized;
+    try {
+      const shared = path.join(sharedIdentityDir(), 'config.json');
+      const existing = (() => { try { return JSON.parse(fs.readFileSync(shared, 'utf8')); } catch (e) { return {}; } })();
+      fs.mkdirSync(path.dirname(shared), { recursive: true });
+      fs.writeFileSync(shared, JSON.stringify({ ...existing, serverUrl: normalized }, null, 2), 'utf8');
+    } catch (e) {}
+    refreshKioskStatus();
     return { ok: true, serverUrl: normalized };
   } catch (err) {
     throw new Error(err && err.message ? err.message : 'Failed to save configuration.');
   }
+});
+
+ipcMain.handle('get-status', async () => kioskStatus);
+ipcMain.handle('refresh-status', async () => refreshKioskStatus());
+ipcMain.handle('open-kiosk', async () => {
+  if (!serverUrl) await refreshKioskStatus();
+  if (!serverUrl) throw new Error('Teacher not found yet. Press Retry first.');
+  if (setupWindow && !setupWindow.isDestroyed()) setupWindow.hide();
+  if (!mainWindow) createKioskWindow();
+  else { mainWindow.show(); mainWindow.focus(); }
+  return { ok: true };
 });

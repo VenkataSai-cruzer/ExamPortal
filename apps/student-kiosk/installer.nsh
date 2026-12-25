@@ -6,7 +6,11 @@
 !macro customInstall
   nsExec::ExecToLog 'schtasks /Create /F /TN "Proctify Student Kiosk Agent" /SC ONLOGON /RL LIMITED /TR "\"$INSTDIR\Proctify Student Kiosk.exe\" --agent"'
   ; Start it now too, so this PC appears in Laboratory without a reboot.
-  Exec '"$INSTDIR\Proctify Student Kiosk.exe" --agent'
+  ; Run through the scheduled task (logged-on user, LIMITED), NOT Exec
+  ; from this elevated installer: an elevated agent writes identity and
+  ; config into the admin profile, so the desktop app for the real user
+  ; finds nothing and the PC never registers under that user.
+  nsExec::ExecToLog 'schtasks /Run /TN "Proctify Student Kiosk Agent"'
 !macroend
 
 !macro customUnInstall

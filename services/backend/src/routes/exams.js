@@ -732,11 +732,16 @@ router.post('/:id/start-kiosk', (req, res) => {
 router.post('/:id/stop-kiosk', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
-  if (exam.flow_state === 'seating_published') return res.json({ message: 'Kiosks already stopped.', flow_state: 'seating_published', stopped: 0 });
-  if (exam.flow_state !== 'kiosk_lobby') return res.status(409).json({ error: exam.flow_state === 'live' ? 'Exam is Live. Use End Exam to finalize answers and close kiosks.' : 'Kiosks are not open for this exam.' });
-  const sessions = db.prepare(`SELECT DISTINCT device_id FROM device_sessions WHERE exam_id = ? AND status IN ('pending','active')`).all(exam.id);
+  if (exam.flow_state === 'seating_published') return res.json({ message: 'Kiosks already stopped. PCs are Ready.', flow_state: 'seating_published', stopped: 0 });
+  if (!['kiosk_lobby','live','ended'].includes(exam.flow_state)) return res.status(409).json({ error: 'Kiosks are not open for this exam.' });
+  const nextFlow = exam.flow_state === 'kiosk_lobby' ? 'seating_published' : 'ended';
+  if (exam.flow_state === 'live') {
+    const { finalizeAttempt } = require('../utils/finalizeAttempt');
+    for (const a of db.prepare(`SELECT id FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).all(exam.id)) { try { finalizeAttempt(a.id, false); } catch (e) {} }
+  }
+  const sessions = db.prepare(`SELECT DISTINCT device_id FROM device_sessions WHERE exam_id = ?`).all(exam.id);
   db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_released = 0, flow_state = 'seating_published' WHERE id = ?`).run(exam.id);
+    db.prepare(`UPDATE exams SET is_released = 0, flow_state = ?, paused_at = NULL, pause_reason = NULL WHERE id = ?`).run(nextFlow, exam.id);
     db.prepare(`UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now') WHERE exam_id = ? AND status IN ('pending','active')`).run(exam.id);
   })();
   try {
@@ -748,7 +753,7 @@ router.post('/:id/stop-kiosk', (req, res) => {
     }
   } catch (e) { console.error('Kiosk close on stop-kiosk failed:', e); }
   logActivity('admin', 'KIOSK_LOBBY_STOPPED', `${exam.title} (ID ${exam.id}) systems=${sessions.length}`, req.ip);
-  res.json({ message: `Kiosks stopped on ${sessions.length} system(s). Start Kiosk again when ready.`, flow_state: 'seating_published', stopped: sessions.length });
+  res.json({ message: `Kiosks stopped on ${sessions.length} system(s). PCs return to Ready.`, flow_state: nextFlow, stopped: sessions.length });
 });
 
 // Unpublish Seating: back to Draft to change exam/seating. Safe only

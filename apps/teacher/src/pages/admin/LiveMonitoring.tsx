@@ -435,6 +435,15 @@ export default function LiveMonitoring() {
               {pauseBusy ? 'Working…' : snapshot.exam.is_paused ? 'Resume Exam' : 'Pause Exam'}
             </button>
           )}
+          {snapshot && ['kiosk_lobby','live','ended'].includes(snapshot.exam.flow_state || '') && (
+            <button className="btn-secondary" disabled={endingExam} title="Close kiosk on all PCs; PCs return to Ready" onClick={async () => {
+              if (!window.confirm('Stop kiosk on all systems? Answers/results stay saved and PCs return to Ready.')) return;
+              setEndingExam(true);
+              try { const res = await api.post(`/exams/${examId}/stop-kiosk`, {}); setNotice(res.data.message || 'Kiosks stopped.'); if (examId) loadSnapshot(examId); }
+              catch (e:any) { setError(e?.response?.data?.error || 'Could not stop kiosks.'); }
+              finally { setEndingExam(false); }
+            }}>{endingExam ? 'Stopping…' : 'Stop Kiosk'}</button>
+          )}
           <button className="btn-secondary" onClick={toggleProjector} disabled={!snapshot} title={!snapshot ? 'Select a live exam first' : undefined}>
             Projector mode
           </button>

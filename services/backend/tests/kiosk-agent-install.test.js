@@ -88,3 +88,25 @@ test('registerDevice preserves existing token and does not call server', async (
   assert.strictEqual(fetchCalled, false);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('agent socket accepts Teacher self-signed lab cert', () => {
+  // Regression: agent registered over HTTPS but socket.io ws transport
+  // ignored NODE_TLS_REJECT_UNAUTHORIZED, so kiosk:start never arrived
+  // from a packaged (HTTPS-by-default) Teacher.
+  const src = fs.readFileSync(path.join(__dirname, '../../kiosk-agent/agent.js'), 'utf8');
+  assert.match(src, /io\(serverUrl, \{[^}]*rejectUnauthorized: false/);
+});
+
+test('fresh PC kiosk host finds Teacher and accepts lab cert', () => {
+  // Regression (packaged test): agent discovered/registered, but Start
+  // Kiosk opened setup/unavailable — host ignored agent config, launch
+  // env does not cross single-instance, TLS acceptance needed an env
+  // the host never receives.
+  const agent = fs.readFileSync(path.join(__dirname, '../../kiosk-agent/agent.js'), 'utf8');
+  assert.match(agent, /--server-url=/);
+  const main = fs.readFileSync(path.join(__dirname, '../../../apps/student-kiosk/main.js'), 'utf8');
+  assert.match(main, /sharedIdentityDir\(\), 'config\.json'/);
+  assert.match(main, /--server-url=/);
+  assert.match(main, /setCertificateVerifyProc/);
+  assert.doesNotMatch(main, /CBT_TLS_INSECURE === '1'\) \{\s*session\.defaultSession\.setCertificateVerifyProc/);
+});

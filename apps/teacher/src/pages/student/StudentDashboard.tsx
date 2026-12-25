@@ -6,23 +6,26 @@ import { useStudentAuth } from '../../context/StudentAuthContext';
 import { StudentExamListItem } from '../../types';
 import ConfirmDialog from '../../components/ConfirmDialog';
 
+// Student kiosk lobby. One clean card per exam: who you are, which
+// system, which exam, and one status line. Presence is automatic —
+// this assigned PC showing the lobby is what the teacher sees in
+// Live Monitor, so there is nothing for the student to tap while
+// waiting.
 export default function StudentDashboard() {
   const { student, logout } = useStudentAuth();
   const navigate = useNavigate();
   const [exams, setExams] = useState<StudentExamListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState<number | null>(null);
-  const [confirming, setConfirming] = useState<number | null>(null);
-  const [confirmError, setConfirmError] = useState<Record<number, string>>({});
   const [loadError, setLoadError] = useState('');
   const [connected, setConnected] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const hasLoadedRef = useRef(false);
 
-  // Background refreshes are silent: no spinner replacing the list every
-  // poll, and a failed refresh keeps the last good list instead of
-  // claiming "no exams scheduled".
+  // Background refreshes are silent: no spinner replacing the card
+  // every poll, and a failed refresh keeps the last good list
+  // instead of claiming "no exams scheduled".
   const load = () => {
     if (!hasLoadedRef.current) setLoading(true);
     api.get('/exam-session/available')
@@ -66,28 +69,9 @@ export default function StudentDashboard() {
     return () => { socket.disconnect(); };
   }, []);
 
-  const startExam = async (exam: StudentExamListItem) => {
+  const startExam = (exam: StudentExamListItem) => {
     setStarting(exam.id);
     navigate(`/student/exam/${exam.id}`);
-  };
-
-  // Lobby identity confirm on this assigned PC (no phones in the lab).
-  const confirmPresence = async (exam: StudentExamListItem) => {
-    setConfirming(exam.id);
-    setConfirmError((prev) => ({ ...prev, [exam.id]: '' }));
-    try {
-      const res = await api.post(`/exam-session/${exam.id}/confirm-presence`, {});
-      setExams((prev) => prev.map((e) => (e.id === exam.id
-        ? { ...e, identity_status: 'confirmed' as const, identity_confirmed_at: res.data.confirmed_at }
-        : e)));
-    } catch (err: any) {
-      setConfirmError((prev) => ({
-        ...prev,
-        [exam.id]: err?.response?.data?.error || 'Could not confirm. Stay on this screen and tell your teacher.',
-      }));
-    } finally {
-      setConfirming(null);
-    }
   };
 
   const availableExams = exams.filter(
@@ -96,49 +80,39 @@ export default function StudentDashboard() {
   const doneExams = exams.filter(
     (e) => e.attempt_status !== 'not_started' && e.attempt_status !== 'in_progress'
   );
+  const studentName = [student?.first_name, student?.surname].filter(Boolean).join(' ');
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
-
-      {/* Header — student identity card */}
-      <header className="bg-white border-b border-gray-200 px-6 py-5">
-        <div className="max-w-2xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div aria-hidden="true" className="w-12 h-12 rounded-full bg-brand-600 flex items-center justify-center text-white text-lg font-bold select-none shrink-0">
-              {(student?.first_name?.[0] || '?').toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <div className="text-lg font-bold text-gray-900 truncate">
-                {student?.first_name} {student?.surname}
-              </div>
-              <div className="text-sm text-gray-600">
-                Roll No. <span className="font-mono">{student?.admission_number}</span>
-                {student?.class_name ? <> · {student.class_name}</> : null}
-              </div>
-              <div className="text-xs text-gray-600 mt-0.5">Please check this is you before starting.</div>
-            </div>
+      {/* Top bar — product, connection, log out. Nothing else. */}
+      <header className="bg-white border-b border-gray-200">
+        <div className="max-w-xl mx-auto px-5 h-14 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span aria-hidden="true" className="w-7 h-7 rounded-md bg-brand-600 text-white flex items-center justify-center text-sm font-bold shrink-0">P</span>
+            <span className="font-bold text-gray-900">Proctify</span>
+            <span className="text-sm text-gray-500 hidden sm:inline">Student Kiosk</span>
           </div>
-          <button
-            onClick={() => {
-              if (exams.some((e) => e.attempt_status === 'in_progress')) setLogoutConfirmOpen(true);
-              else logout();
-            }}
-            className="btn-ghost text-sm min-h-[44px] shrink-0"
-          >
-            Log out
-          </button>
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="text-xs text-gray-600" role="status" aria-live="polite">
+              <span aria-hidden="true" className={`inline-block w-2 h-2 rounded-full mr-1.5 ${connected ? 'bg-emerald-600' : 'bg-red-600'}`} />
+              {connected ? 'Connected' : 'Reconnecting…'}
+            </span>
+            <button
+              onClick={() => {
+                if (exams.some((e) => e.attempt_status === 'in_progress')) setLogoutConfirmOpen(true);
+                else logout();
+              }}
+              className="btn-ghost text-sm min-h-[44px]"
+            >
+              Log out
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main content */}
-      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-10">
-        <h1 className="text-xl font-bold text-gray-900 mb-1">My exams</h1>
-        <p className="text-sm text-gray-600 mb-6" role="status" aria-live="polite">
-          <span aria-hidden="true" className={`inline-block w-2 h-2 rounded-full mr-1.5 ${connected ? 'bg-emerald-600' : 'bg-red-600'}`} />
-          {connected ? 'Connected to the exam server' : 'Not connected — retrying automatically'}
-        </p>
+      <main className="flex-1 w-full max-w-xl mx-auto px-4 py-10">
         {loadError && (
-          <div className="bg-amber-50 border border-amber-200 text-amber-900 text-sm rounded-xl px-4 py-3 mb-6" role="alert">
+          <div className="bg-amber-50 border border-amber-200 text-amber-900 text-sm rounded-lg px-4 py-3 mb-5" role="alert">
             {loadError}
             <button className="btn-secondary btn-sm ml-3 min-h-[36px]" onClick={load}>Retry now</button>
           </div>
@@ -149,107 +123,116 @@ export default function StudentDashboard() {
             <div aria-hidden="true" className="w-8 h-8 border-4 border-brand-600 border-t-transparent rounded-full animate-spin" />
             <p className="text-gray-600 text-sm">Checking for your exams…</p>
           </div>
-
         ) : availableExams.length === 0 && doneExams.length === 0 ? (
-          <div className="text-center py-20">
-            <div className="w-14 h-14 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-4">
-              <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#59616d" strokeWidth="1.5">
-                <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-              </svg>
-            </div>
-            <p className="text-gray-600 font-medium">No exams scheduled yet.</p>
-            <p className="text-gray-600 text-sm mt-1">Your teacher will start the exam shortly. Stay on this screen — this page refreshes automatically.</p>
-          </div>
-
+          <section className="bg-white border border-gray-200 rounded-lg shadow-sm px-6 py-10 text-center" aria-label="No exams">
+            <p className="text-gray-900 font-semibold">No exams scheduled yet</p>
+            <p className="text-gray-600 text-sm mt-1">
+              {studentName ? `${studentName} · ` : ''}Roll No. {student?.admission_number}
+            </p>
+            <p className="text-gray-600 text-sm mt-3">Stay on this screen — your exam will appear here automatically.</p>
+          </section>
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-5">
+            {availableExams.map((exam) => {
+              const inProgress = exam.attempt_status === 'in_progress';
+              const waiting = !exam.is_released && !inProgress;
+              const absent = exam.identity_status === 'absent' && !inProgress;
+              return (
+                <article
+                  key={exam.id}
+                  aria-labelledby={`exam-title-${exam.id}`}
+                  className="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden"
+                >
+                  {/* Exam */}
+                  <div className="px-6 pt-6 pb-5 border-b border-gray-100">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <h1 id={`exam-title-${exam.id}`} className="text-xl font-bold text-gray-900 leading-snug">{exam.title}</h1>
+                        <p className="text-sm text-gray-600 mt-1">
+                          {[exam.subject_name, exam.class_name].filter(Boolean).join(' · ')}
+                        </p>
+                      </div>
+                      {exam.system_number && (
+                        <span className="shrink-0 text-sm font-semibold text-brand-700 bg-brand-50 border border-brand-100 rounded-md px-2.5 py-1">
+                          {exam.system_number}
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-            {/* Available / in-progress exams */}
-            {availableExams.length > 0 && (
-              <div className="space-y-3">
-                {availableExams.map((exam) => {
-                  const inProgress = exam.attempt_status === 'in_progress';
-                  const waiting = !exam.is_released;
-                  return (
-                    <article key={exam.id} aria-labelledby={`exam-title-${exam.id}`} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div>
-                          <h2 id={`exam-title-${exam.id}`} className="text-base font-bold text-gray-900">{exam.title}</h2>
-                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-600 mt-1">
-                            <span>{exam.subject_name}</span>
-                            <span>{exam.scheduled_date} {exam.scheduled_time}</span>
-                            <span>{exam.duration_minutes} min</span>
-                            <span>{exam.num_questions} questions</span>
-                            {exam.system_number && <span className="font-semibold text-gray-700">System {exam.system_number}{exam.lab_row ? ` · Row ${exam.lab_row}, Seat ${exam.lab_seat || '-'}` : ''}</span>}
-                          </div>
-                          <div className="mt-3 text-sm text-gray-700 bg-gray-50 rounded-lg px-3 py-2">
-                            <div><b>{student?.first_name} {student?.surname}</b> · Roll No. <span className="font-mono">{student?.admission_number}</span>{exam.system_number ? <> · Assigned system <b>{exam.system_number}</b></> : null}</div>
-                            <div className="mt-1">
-                              {exam.identity_status === 'absent'
-                                ? 'You are marked absent for this exam. If this is you, tap "I am present" — or tell your teacher.'
-                                : exam.identity_status === 'confirmed'
-                                  ? 'Presence confirmed on this system.'
-                                  : waiting
-                                    ? 'Please verify this is your identity and system, then tap "I am present" and wait here — your teacher will start the exam.'
-                                    : 'Please verify this is your identity and system, then tap "I am present" before you start.'}
-                            </div>
-                            {confirmError[exam.id] && (
-                              <div className="mt-1 text-red-700" role="alert">{confirmError[exam.id]}</div>
-                            )}
-                            {exam.instructions && <div className="mt-1 text-gray-600">{exam.instructions}</div>}
-                          </div>
-                        </div>
+                  {/* Student + exam facts, tidy rows */}
+                  <dl className="px-6 py-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+                    <div>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">Student</dt>
+                      <dd className="text-gray-900 font-medium mt-0.5">{studentName || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">Roll number</dt>
+                      <dd className="text-gray-900 font-medium font-mono mt-0.5">{student?.admission_number || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">Class</dt>
+                      <dd className="text-gray-900 font-medium mt-0.5">{exam.class_name || student?.class_name || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">System</dt>
+                      <dd className="text-gray-900 font-medium mt-0.5">
+                        {exam.system_number || '—'}
+                        {exam.lab_row ? <span className="text-gray-600 font-normal"> · Row {exam.lab_row}, Seat {exam.lab_seat || '-'}</span> : null}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">Duration</dt>
+                      <dd className="text-gray-900 font-medium mt-0.5">{exam.duration_minutes} minutes</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">Questions</dt>
+                      <dd className="text-gray-900 font-medium mt-0.5">{exam.num_questions}</dd>
+                    </div>
+                  </dl>
 
-                        {exam.identity_status !== 'confirmed' && !inProgress ? (
-                          <div className="flex flex-col items-stretch gap-2 shrink-0">
-                            <button
-                              className="btn-primary px-8 py-3 text-base min-h-[52px]"
-                              disabled={confirming === exam.id}
-                              aria-label={`Confirm I am present for ${exam.title}`}
-                              onClick={() => confirmPresence(exam)}
-                            >
-                              {confirming === exam.id ? 'Confirming…' : 'I am present — this is me'}
-                            </button>
-                            <span className="text-xs text-gray-600 text-center">
-                              {exam.identity_status === 'absent' ? 'Marked absent — confirm if you are here' : 'Confirm on your assigned system'}
-                            </span>
-                          </div>
-                        ) : waiting ? (
-                          <div className="flex items-center gap-2 text-emerald-900 bg-emerald-50 px-4 py-2 rounded-xl text-sm font-medium shrink-0" role="status">
-                            <div aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
-                            Present ✓ — waiting, your teacher will start the exam
-                          </div>
-                        ) : (
-                          <button
-                            className="btn-primary shrink-0 px-8 py-3 text-base min-h-[52px]"
-                            disabled={starting === exam.id}
-                            aria-label={`${inProgress ? 'Resume' : 'Start'} ${exam.title}`}
-                            onClick={() => startExam(exam)}
-                          >
-                            {starting === exam.id ? 'Opening…' : inProgress ? 'Resume Exam' : 'Start Exam'}
-                          </button>
+                  {exam.instructions && (
+                    <p className="px-6 pb-4 text-sm text-gray-600">{exam.instructions}</p>
+                  )}
+
+                  {/* One status line / one action */}
+                  <div className="px-6 py-5 bg-gray-50 border-t border-gray-100">
+                    {absent ? (
+                      <p className="text-sm font-medium text-amber-900" role="alert">
+                        You are marked absent for this exam. Please tell your teacher.
+                      </p>
+                    ) : waiting ? (
+                      <p className="flex items-center gap-2.5 text-sm font-medium text-gray-800" role="status">
+                        <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse shrink-0" />
+                        Waiting for your teacher to start the exam
+                      </p>
+                    ) : (
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                        <button
+                          className="btn-primary px-8 py-3 text-base min-h-[52px] w-full sm:w-auto"
+                          disabled={starting === exam.id}
+                          aria-label={`${inProgress ? 'Resume' : 'Start'} ${exam.title}`}
+                          onClick={() => startExam(exam)}
+                        >
+                          {starting === exam.id ? 'Opening…' : inProgress ? 'Resume Exam' : 'Start Exam'}
+                        </button>
+                        {inProgress && (
+                          <p className="text-sm text-gray-600">Your saved answers are kept.</p>
                         )}
                       </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
 
-                      {inProgress && (
-                        <div className="mt-3 pt-3 border-t border-gray-200 text-sm text-amber-900 bg-amber-50 rounded-lg px-3 py-2">
-                          You have an exam in progress. Your saved answers are kept — choose Resume to continue where you left off.
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Completed exams */}
             {doneExams.length > 0 && (
-              <div className="space-y-2">
-                <h2 className="text-xs font-semibold text-gray-600 uppercase tracking-wider px-1">Completed</h2>
+              <section aria-label="Completed exams" className="space-y-2">
+                <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-1">Completed</h2>
                 {doneExams.map((exam) => (
-                  <div key={exam.id} className="bg-white rounded-xl border border-gray-100 px-5 py-4 flex items-center justify-between gap-4">
-                    <div>
-                      <div className="font-medium text-gray-700">{exam.title}</div>
+                  <div key={exam.id} className="bg-white rounded-lg border border-gray-200 px-5 py-4 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="font-medium text-gray-800 truncate">{exam.title}</div>
                       <div className="text-xs text-gray-600 mt-0.5">{exam.subject_name}</div>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
@@ -272,16 +255,16 @@ export default function StudentDashboard() {
                     </div>
                   </div>
                 ))}
-              </div>
+              </section>
             )}
-
           </div>
         )}
       </main>
+
       <ConfirmDialog
         open={logoutConfirmOpen}
         title="Log out during your exam?"
-        message="You have an exam in progress. Your saved answers will be kept, but you will need your teacher's help to sign in again on this system."
+        message="Your saved answers will be kept, but you will need your teacher's help to sign in again on this system."
         confirmLabel="Log out"
         cancelLabel="Stay signed in"
         onConfirm={() => { setLogoutConfirmOpen(false); logout(); }}

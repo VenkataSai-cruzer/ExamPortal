@@ -732,6 +732,8 @@ function pollHealth() {
 function setupAutoUpdater() {
   if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) return;
   autoUpdater.channel = 'teacher';
+  // Beta builds follow beta releases; stable builds never see them.
+  autoUpdater.allowPrerelease = app.getVersion().includes('-');
 
   autoUpdater.autoDownload         = true;
   autoUpdater.autoInstallOnAppQuit = true;

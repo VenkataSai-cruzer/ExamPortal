@@ -12,7 +12,8 @@ const {
   questionSimilarity, analyzeQuestions, difficultyWarnings,
 } = require('../src/utils/questionQuality');
 
-// Lobby identity confirm + faculty absent marking, and non-blocking
+// Automatic lobby presence (no student tap) + faculty absent
+// marking, and non-blocking
 // question duplicate/difficulty warnings.
 const DATA_DIR = path.join(os.tmpdir(), 'cbt-identity-test-' + Date.now());
 const PORT = 3147;
@@ -172,18 +173,23 @@ test('quality-check API reports duplicates and difficulty, non-blocking', async 
   );
 });
 
-test('student confirms presence in lobby; live monitor shows it', async () => {
+test('lobby load confirms presence automatically; live monitor shows it', async () => {
+  // No tap: the assigned PC loading the lobby is the presence proof.
   const before1 = await axios.get(`${BASE}/api/exam-session/available`, { headers: stu1 });
   const examRow = before1.data.exams.find((e) => e.id === examId);
-  assert.strictEqual(examRow.identity_status, 'not_confirmed');
+  assert.strictEqual(examRow.identity_status, 'confirmed');
   assert.strictEqual(examRow.system_number, 'PC-01');
+  assert.ok(examRow.identity_confirmed_at);
 
+  const again = await axios.get(`${BASE}/api/exam-session/available`, { headers: stu1 });
+  assert.strictEqual(
+    again.data.exams.find((e) => e.id === examId).identity_confirmed_at,
+    examRow.identity_confirmed_at, 'auto-presence is idempotent');
+  // Legacy endpoint kept for older kiosk builds, also idempotent.
   const res = await axios.post(`${BASE}/api/exam-session/${examId}/confirm-presence`, {}, { headers: stu1 });
   assert.strictEqual(res.data.identity_status, 'confirmed');
   assert.strictEqual(res.data.system_number, 'PC-01');
   assert.strictEqual(res.data.admission_number, 'IDN001');
-  const again = await axios.post(`${BASE}/api/exam-session/${examId}/confirm-presence`, {}, { headers: stu1 });
-  assert.strictEqual(again.data.confirmed_at, res.data.confirmed_at, 'confirm is idempotent');
 
   const live = await axios.get(`${BASE}/api/admin/live/exams/${examId}`, { headers: admin });
   assert.strictEqual(live.data.summary.confirmed, 1);
@@ -246,19 +252,31 @@ test('faculty marks absent: excluded from live, preflight and CCTV counts; undo 
   assert.strictEqual(live2.data.summary.not_confirmed, 1);
 });
 
-test('late arrival confirm overrides absent; undo after absent restores confirmation', async () => {
+test('absent mark is never auto-overridden; undo lets lobby re-confirm', async () => {
   await axios.post(`${BASE}/api/admin/live/exams/${examId}/students/${s2.id}/absent`,
     { absent: true }, { headers: admin });
-  const res = await axios.post(`${BASE}/api/exam-session/${examId}/confirm-presence`, {}, { headers: stu2 });
-  assert.strictEqual(res.data.identity_status, 'confirmed');
-  await axios.post(`${BASE}/api/admin/live/exams/${examId}/students/${s2.id}/absent`,
-    { absent: true }, { headers: admin });
+  // Lobby load and the legacy endpoint both leave the mark alone.
+  const lobby = await axios.get(`${BASE}/api/exam-session/available`, { headers: stu2 });
+  assert.strictEqual(lobby.data.exams.find((e) => e.id === examId).identity_status, 'absent');
+  await assert.rejects(
+    axios.post(`${BASE}/api/exam-session/${examId}/confirm-presence`, {}, { headers: stu2 }),
+    (err) => err.response.status === 403 && err.response.data.code === 'MARKED_ABSENT',
+  );
+  // Teacher undoes the mark; next lobby load confirms automatically.
   const undone = await axios.post(`${BASE}/api/admin/live/exams/${examId}/students/${s2.id}/absent`,
     { absent: false }, { headers: admin });
-  assert.strictEqual(undone.data.identity_status, 'confirmed', 'undo restores prior confirmation');
+  assert.strictEqual(undone.data.identity_status, 'not_confirmed');
+  const lobby2 = await axios.get(`${BASE}/api/exam-session/available`, { headers: stu2 });
+  assert.strictEqual(lobby2.data.exams.find((e) => e.id === examId).identity_status, 'confirmed');
+  // Mark absent again and undo: prior lobby presence is restored.
+  await axios.post(`${BASE}/api/admin/live/exams/${examId}/students/${s2.id}/absent`,
+    { absent: true }, { headers: admin });
+  const undone2 = await axios.post(`${BASE}/api/admin/live/exams/${examId}/students/${s2.id}/absent`,
+    { absent: false }, { headers: admin });
+  assert.strictEqual(undone2.data.identity_status, 'confirmed', 'undo restores prior presence');
 });
 
-test('marked-absent student cannot start until they confirm; writing student cannot be marked absent', async () => {
+test('marked-absent student cannot start until teacher undoes; writing student cannot be marked absent', async () => {
   await axios.post(`${BASE}/api/admin/live/exams/${examId}/students/${s1.id}/absent`,
     { absent: true }, { headers: admin });
   const d = db();
@@ -268,7 +286,8 @@ test('marked-absent student cannot start until they confirm; writing student can
     axios.post(`${BASE}/api/exam-session/${examId}/start`, {}, { headers: stu1 }),
     (err) => err.response.status === 403 && err.response.data.code === 'MARKED_ABSENT',
   );
-  await axios.post(`${BASE}/api/exam-session/${examId}/confirm-presence`, {}, { headers: stu1 });
+  await axios.post(`${BASE}/api/admin/live/exams/${examId}/students/${s1.id}/absent`,
+    { absent: false }, { headers: admin });
   const start = await axios.post(`${BASE}/api/exam-session/${examId}/start`, {}, { headers: stu1 });
   assert.ok(start.data.attemptId);
   await assert.rejects(

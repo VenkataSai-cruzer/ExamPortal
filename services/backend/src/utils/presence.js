@@ -1,8 +1,9 @@
-// Lobby identity / attendance for one exam. Students have no phones in
-// the lab, so presence is confirmed on the assigned lab PC itself
-// ("I am present — this is me") and faculty mark absentees in Live
-// Monitor. One row per (exam, student) in exam_presence; no row means
-// "not confirmed yet". Absent students are excluded from expected-
+// Lobby presence / attendance for one exam. Presence is automatic:
+// the assigned lab PC showing the student's lobby confirms it, with
+// no tap from the student. Faculty mark absentees in Live Monitor;
+// an absent mark is never auto-overridden. One row per (exam,
+// student) in exam_presence; no row means "not in lobby yet".
+// Absent students are excluded from expected-
 // present counts (CCTV person-count, preflight readiness, live summary)
 // so a known absentee never looks like a count mismatch.
 
@@ -34,8 +35,8 @@ function presenceCounts(db, examId) {
   return counts;
 }
 
-// Student confirms on their assigned PC. Idempotent; confirming after
-// being marked absent (late arrival) flips the row back to confirmed.
+// Record lobby presence from the assigned PC. Idempotent. Callers
+// must not call this over a faculty absent mark.
 function confirmPresence(db, { examId, studentId, deviceId }) {
   const existing = getPresence(db, examId, studentId);
   if (existing && existing.status === 'confirmed') {
@@ -51,9 +52,10 @@ function confirmPresence(db, { examId, studentId, deviceId }) {
   return { row: getPresence(db, examId, studentId), changed: true, wasAbsent: !!(existing && existing.status === 'absent') };
 }
 
-// Faculty mark absent / undo. Undo restores a prior confirmation if the
-// student had confirmed before being marked absent, otherwise the row
-// is removed (back to "not confirmed").
+// Faculty mark absent / undo. Undo restores a prior lobby presence if
+// the student was in the lobby before being marked absent, otherwise
+// the row is removed (back to "not in lobby yet"; the next lobby
+// load re-confirms automatically).
 function setAbsent(db, { examId, studentId, absent, adminId }) {
   const existing = getPresence(db, examId, studentId);
   if (absent) {

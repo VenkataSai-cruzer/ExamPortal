@@ -3,13 +3,17 @@ import { SkeletonRows } from './Loading';
 import { SUPPORT_EMAIL } from '../lib/site';
 
 // Installer downloads are served from the project's release hosting and
-// listed automatically from its latest published release (public API, no
+// listed automatically from its newest published release (public API, no
 // token). The hosting provider is an implementation detail: nothing on
 // the page links to or brands it — visitors only see Proctify installers.
-const RELEASE_API = 'https://api.github.com/repos/VenkataSai-cruzer/ExamPortal/releases/latest';
+// The list endpoint is used (not /releases/latest) because "latest"
+// excludes prereleases, and beta releases must still show — labelled
+// Beta. The newest non-draft release that actually carries installers
+// wins, so a stable release naturally replaces a beta.
+const RELEASE_API = 'https://api.github.com/repos/VenkataSai-cruzer/ExamPortal/releases?per_page=10';
 
 interface Asset { name: string; size: number; browser_download_url: string }
-interface Release { tag_name: string; name: string; published_at: string; assets: Asset[] }
+interface Release { tag_name: string; name: string; published_at: string; prerelease?: boolean; draft?: boolean; assets: Asset[] }
 
 function fmtSize(bytes: number) {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
@@ -64,7 +68,7 @@ export default function Downloads() {
   const [checking, setChecking] = useState(false);
   const [checkedAt, setCheckedAt] = useState('');
 
-  const load = useCallback((force = false) => { if (!force) { try{const c=sessionStorage.getItem('proctify-release'); if(c){setRelease(JSON.parse(c));setState('ready');return;}}catch{} } setChecking(true); if (!release) setState('loading');
+  const load = useCallback((force = false) => { if (!force) { try{const c=sessionStorage.getItem('proctify-release-v2'); if(c){setRelease(JSON.parse(c));setState('ready');return;}}catch{} } setChecking(true); if (!release) setState('loading');
     fetch(RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } })
       .then((r) => {
         // No release yet, or the release host rate-limited us: show the
@@ -73,9 +77,16 @@ export default function Downloads() {
           setState('none'); return null;
         }
         if (!r.ok) throw new Error(String(r.status));
-        return r.json() as Promise<Release>;
+        return r.json() as Promise<Release[]>;
       })
-      .then((data) => { if (data) { try{sessionStorage.setItem('proctify-release',JSON.stringify(data));}catch{} setRelease(data); setState('ready'); } })
+      .then((list) => {
+        const published = (Array.isArray(list) ? list : []).filter((r) => !r.draft);
+        const data = published.find((r) => r.assets?.some((a) => /\.(exe|appimage|deb)$/i.test(a.name)))
+          || published[0] || null;
+        if (!data) { setState('none'); return; }
+        try{sessionStorage.setItem('proctify-release-v2',JSON.stringify(data));}catch{}
+        setRelease(data); setState('ready');
+      })
       .catch(() => setState('error'))
       .finally(() => { setChecking(false); setCheckedAt(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })); });
   }, [release]);
@@ -125,7 +136,7 @@ export default function Downloads() {
   return (
     <div>
       <p className="download-version">
-        <span className="badge badge-live">Latest release</span>{' '}
+        <span className="badge badge-live">{release.prerelease ? 'Beta release' : 'Latest release'}</span>{' '}
         <strong>{version ? `Proctify ${version}` : 'Proctify'}</strong>{' '}
         <span className="muted">
           · {new Date(release.published_at).toLocaleDateString(undefined,

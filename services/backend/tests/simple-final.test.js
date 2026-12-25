@@ -186,3 +186,17 @@ test('faculty professional app shell + alive dashboard, no stat wall', () => {
   assert.match(css, /\.sidebar-nav \{[^}]*overflow-y: auto/);
   assert.match(css, /\.main \{[^}]*overflow-y: auto/);
 });
+
+test('student lobby: no present button, presence automatic, one clean card', () => {
+  const lobby = read('apps/teacher/src/pages/student/StudentDashboard.tsx');
+  assert.doesNotMatch(lobby, /I am present/);
+  assert.doesNotMatch(lobby, /confirm-presence/);
+  assert.match(lobby, /Waiting for your teacher to start the exam/);
+  assert.match(lobby, /Roll number/);
+  assert.match(lobby, /System/);
+  // Backend derives presence from the assigned-PC lobby load and
+  // never auto-overrides a faculty absent mark.
+  const session = read('services/backend/src/routes/examSession.js');
+  assert.match(session, /Presence is automatic/);
+  assert.match(session, /never auto-overridden|never overrides/);
+});

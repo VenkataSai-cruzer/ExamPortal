@@ -1,19 +1,33 @@
-import { useCallback, useEffect, useState } from 'react';
-import { SkeletonRows } from './Loading';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { SUPPORT_EMAIL } from '../lib/site';
 
-// Installer downloads are served from the project's release hosting and
-// listed automatically from its newest published release (public API, no
-// token). The hosting provider is an implementation detail: nothing on
-// the page links to or brands it — visitors only see Proctify installers.
-// The list endpoint is used (not /releases/latest) because "latest"
-// excludes prereleases, and beta releases must still show — labelled
-// Beta. The newest non-draft release that actually carries installers
-// wins, so a stable release naturally replaces a beta.
+// Installer downloads come from the project's release hosting. The public
+// API is rate-limited per visitor IP, so it must never be a dead end:
+// the page renders instantly from the last known release manifest below
+// (direct asset URLs, no API needed), then refreshes from the API in the
+// background and swaps in a newer release when one exists. Update
+// FALLBACK_RELEASE whenever a new release is published.
 const RELEASE_API = 'https://api.github.com/repos/VenkataSai-cruzer/ExamPortal/releases?per_page=10';
+const DL = 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.1/';
 
 interface Asset { name: string; size: number; browser_download_url: string }
 interface Release { tag_name: string; name: string; published_at: string; prerelease?: boolean; draft?: boolean; assets: Asset[] }
+
+const FALLBACK_RELEASE: Release = {
+  tag_name: 'v0.1.0-beta.1',
+  name: 'Proctify v0.1.0-beta.1',
+  published_at: '2026-12-25T06:36:56Z',
+  prerelease: true,
+  assets: [
+    { name: 'Proctify-Teacher-0.1.0-beta.1-win-x64.exe', size: 164775076, browser_download_url: `${DL}Proctify-Teacher-0.1.0-beta.1-win-x64.exe` },
+    { name: 'Proctify-Student-Kiosk-0.1.0-beta.1-win-x64.exe', size: 79346695, browser_download_url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.1-win-x64.exe` },
+    { name: 'Proctify-Teacher-0.1.0-beta.1-linux-amd64.deb', size: 155524362, browser_download_url: `${DL}Proctify-Teacher-0.1.0-beta.1-linux-amd64.deb` },
+    { name: 'Proctify-Student-Kiosk-0.1.0-beta.1-linux-amd64.deb', size: 74928750, browser_download_url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.1-linux-amd64.deb` },
+    { name: 'Proctify-Teacher-0.1.0-beta.1-linux-x86_64.AppImage', size: 236619415, browser_download_url: `${DL}Proctify-Teacher-0.1.0-beta.1-linux-x86_64.AppImage` },
+    { name: 'Proctify-Student-Kiosk-0.1.0-beta.1-linux-x86_64.AppImage', size: 108306371, browser_download_url: `${DL}Proctify-Student-Kiosk-0.1.0-beta.1-linux-x86_64.AppImage` },
+    { name: 'SHA256SUMS.txt', size: 1342, browser_download_url: `${DL}SHA256SUMS.txt` },
+  ],
+};
 
 function fmtSize(bytes: number) {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
@@ -29,20 +43,11 @@ function kind(name: string): 0 | 1 | 2 {
 }
 
 function label(name: string) {
-  const n = name.toLowerCase();
   if (kind(name) === 0) return 'Proctify Teacher';
   if (kind(name) === 1) return 'Student Kiosk';
-  if (n.endsWith('.exe')) return 'Windows installer';
-  if (n.endsWith('.dmg')) return 'macOS installer';
-  if (n.endsWith('.appimage') || n.endsWith('.deb')) return 'Linux installer';
   return 'Proctify installer';
 }
 
-// Release assets are named Proctify-Teacher-<version>-<os>-<arch>.<ext>
-// and Proctify-Student-Kiosk-<version>-<os>-<arch>.<ext>. Labs are
-// homogeneous: a Windows lab installs the two .exe files, a Linux lab
-// installs the two .deb files (AppImage is the alternative for Linux
-// systems that are not Ubuntu/Debian/Mint family).
 function platformOf(name: string): 'windows' | 'linux-deb' | 'linux-appimage' | 'other' {
   const n = name.toLowerCase();
   if (n.endsWith('.exe')) return 'windows';
@@ -58,68 +63,64 @@ function detail(name: string) {
   const platform = platformOf(name) === 'windows' ? 'Windows (.exe)'
     : platformOf(name) === 'linux-deb' ? 'Linux — Ubuntu/Debian/Mint (.deb)'
     : platformOf(name) === 'linux-appimage' ? 'Linux — other systems (.AppImage)' : '';
-  const arch = n.includes('arm64') ? 'ARM64' : n.includes('x64') || n.includes('amd64') ? '64-bit' : '';
+  const arch = n.includes('arm64') ? 'ARM64' : n.includes('x64') || n.includes('amd64') || n.includes('x86_64') ? '64-bit' : '';
   return [where, platform, arch].filter(Boolean).join(' · ');
 }
 
+function cachedRelease(): Release | null {
+  try {
+    const c = localStorage.getItem('proctify-release-v3');
+    if (!c) return null;
+    const r = JSON.parse(c) as Release;
+    return r?.assets?.some((a) => /\.(exe|appimage|deb)$/i.test(a.name)) ? r : null;
+  } catch { return null; }
+}
+
 export default function Downloads() {
-  const [release, setRelease] = useState<Release | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'none' | 'error'>('loading');
+  // Never a dead end: start from cache or the built-in manifest, refresh
+  // from the API in the background (rate limits only delay freshness).
+  const [release, setRelease] = useState<Release>(() => cachedRelease() || FALLBACK_RELEASE);
   const [checking, setChecking] = useState(false);
   const [checkedAt, setCheckedAt] = useState('');
+  const [stale, setStale] = useState(false);
+  const busy = useRef(false);
 
-  const load = useCallback((force = false) => { if (!force) { try{const c=sessionStorage.getItem('proctify-release-v2'); if(c){setRelease(JSON.parse(c));setState('ready');return;}}catch{} } setChecking(true); if (!release) setState('loading');
-    fetch(RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } })
-      .then((r) => {
-        // No release yet, or the release host rate-limited us: show the
-        // graceful release-pending note, never a scary error.
-        if (r.status === 404) {
-          setState('none'); return null;
+  const load = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setChecking(true);
+    try {
+      // One retry after a short pause covers transient failures; a 403
+      // rate limit simply keeps the manifest already on screen.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const r = await fetch(RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } });
+          if (!r.ok) throw new Error(String(r.status));
+          const list = (await r.json()) as Release[];
+          const published = (Array.isArray(list) ? list : []).filter((x) => !x.draft);
+          const data = published.find((x) => x.assets?.some((a) => /\.(exe|appimage|deb)$/i.test(a.name)));
+          if (data) {
+            try { localStorage.setItem('proctify-release-v3', JSON.stringify(data)); } catch { /* ignore */ }
+            setRelease(data);
+            setStale(false);
+            return;
+          }
+          throw new Error('no-installers');
+        } catch (e) {
+          if (attempt === 0) await new Promise((res) => setTimeout(res, 1500));
+          else throw e;
         }
-        if (!r.ok) throw new Error(String(r.status));
-        return r.json() as Promise<Release[]>;
-      })
-      .then((list) => {
-        const published = (Array.isArray(list) ? list : []).filter((r) => !r.draft);
-        const data = published.find((r) => r.assets?.some((a) => /\.(exe|appimage|deb)$/i.test(a.name)))
-          || published[0] || null;
-        if (!data) { setState('none'); return; }
-        try{sessionStorage.setItem('proctify-release-v2',JSON.stringify(data));}catch{}
-        setRelease(data); setState('ready');
-      })
-      .catch(() => setState('error'))
-      .finally(() => { setChecking(false); setCheckedAt(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })); });
-  }, [release]);
+      }
+    } catch {
+      setStale(true);
+    } finally {
+      busy.current = false;
+      setChecking(false);
+      setCheckedAt(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+    }
+  }, []);
 
   useEffect(() => { load(); }, [load]);
-
-  if (state === 'loading') return <div aria-busy="true"><SkeletonRows rows={3} label="Checking installer availability…" /></div>;
-
-  if (state === 'none') {
-    return (
-      <div className="download-empty">
-        <p><strong>First installer release pending.</strong></p>
-        <p className="muted">The Proctify Teacher and Student Kiosk installers will
-          appear here automatically as soon as the first release is published.
-          Faculty can already prepare exams in the Faculty Portal. There is no
-          installer to download yet; email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> to ask about
-          first-release availability — no fee or invitation is required.</p>
-        <button type="button" className="btn secondary" disabled={checking} onClick={() => load(true)}>{checking ? 'Checking…' : 'Check again'}</button>{checkedAt && <p className="muted" role="status">Last checked {checkedAt} — still no installer release.</p>}
-      </div>
-    );
-  }
-
-  if (state === 'error' || !release) {
-    return (
-      <div className="download-empty">
-        <p><strong>Downloads could not be loaded just now.</strong></p>
-        <p className="muted">Check your connection and try again, or email{' '}
-          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> and we will send the
-          installers directly.</p>
-        <button type="button" className="btn secondary" disabled={checking} onClick={() => load(true)}>{checking ? 'Checking…' : 'Try again'}</button>{checkedAt && <p className="muted" role="status">Last checked {checkedAt}.</p>}
-      </div>
-    );
-  }
 
   const installers = release.assets
     .filter((a) => /\.(exe|appimage|deb)$/i.test(a.name))
@@ -132,6 +133,7 @@ export default function Downloads() {
   ].filter((g) => g.assets.length > 0);
   const appImages = installers.filter((a) => platformOf(a.name) === 'linux-appimage');
   const version = (release.tag_name || release.name || '').replace(/^v/i, '');
+  const sha = release.assets.find((a) => /sha256/i.test(a.name));
 
   return (
     <div>
@@ -143,56 +145,61 @@ export default function Downloads() {
             { day: 'numeric', month: 'long', year: 'numeric' })}
         </span>
       </p>
-      {installers.length === 0
-        ? <p className="muted"><strong>Installer files are not attached yet</strong> for this
-            version — Teacher and Student Kiosk downloads will appear here as soon
-            as they are published. Email{' '}
-            <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> to ask about first-release availability.</p>
-        : (
-          <>
-            {groups.map((g) => (
-              <div key={g.title} className="download-group">
-                <h3>{g.title}</h3>
-                <p className="muted">{g.note}</p>
-                <ul className="download-list">
-                  {g.assets.map((a) => (
-                    <li key={a.name}>
-                      <div>
-                        <strong>{label(a.name)}</strong>
-                        <span className="muted download-detail">{detail(a.name)} · {fmtSize(a.size)}</span>
-                      </div>
-                      <a className="btn" href={a.browser_download_url} rel="noopener noreferrer"
-                        aria-label={`Download ${label(a.name)} for ${g.title} (${fmtSize(a.size)})`}>
-                        Download {label(a.name)}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+      {groups.map((g) => (
+        <div key={g.title} className="download-group">
+          <h3>{g.title}</h3>
+          <p className="muted">{g.note}</p>
+          <ul className="download-list">
+            {g.assets.map((a) => (
+              <li key={a.name}>
+                <div>
+                  <strong>{label(a.name)}</strong>
+                  <span className="muted download-detail">{detail(a.name)} · {fmtSize(a.size)}</span>
+                </div>
+                <a className="btn" href={a.browser_download_url} rel="noopener noreferrer"
+                  aria-label={`Download ${label(a.name)} for ${g.title} (${fmtSize(a.size)})`}>
+                  Download {label(a.name)}
+                </a>
+              </li>
             ))}
-            {appImages.length > 0 && (
-              <details>
-                <summary className="muted">Advanced — Linux AppImage (only if your Linux is not Ubuntu/Debian/Mint)</summary>
-                <p className="muted">Same apps as a single file. After downloading, allow it to run as a program (right-click → Properties → Permissions → Allow executing), then double-click. The .deb above is simpler for most college Linux labs.</p>
-                <ul className="download-list">
-                  {appImages.map((a) => (
-                    <li key={a.name}>
-                      <div>
-                        <strong>{label(a.name)}</strong>
-                        <span className="muted download-detail">{detail(a.name)} · {fmtSize(a.size)}</span>
-                      </div>
-                      <a className="btn secondary" href={a.browser_download_url} rel="noopener noreferrer"
-                        aria-label={`Download ${label(a.name)} AppImage (${fmtSize(a.size)})`}>
-                        Download {label(a.name)}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </>
+          </ul>
+        </div>
+      ))}
+      {appImages.length > 0 && (
+        <details>
+          <summary className="muted">Advanced — Linux AppImage (only if your Linux is not Ubuntu/Debian/Mint)</summary>
+          <p className="muted">Same apps as a single file. After downloading, allow it to run as a program (right-click → Properties → Permissions → Allow executing), then double-click. The .deb above is simpler for most college Linux labs.</p>
+          <ul className="download-list">
+            {appImages.map((a) => (
+              <li key={a.name}>
+                <div>
+                  <strong>{label(a.name)}</strong>
+                  <span className="muted download-detail">{detail(a.name)} · {fmtSize(a.size)}</span>
+                </div>
+                <a className="btn secondary" href={a.browser_download_url} rel="noopener noreferrer"
+                  aria-label={`Download ${label(a.name)} AppImage (${fmtSize(a.size)})`}>
+                  Download {label(a.name)}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {sha && (
+        <details>
+          <summary className="muted">Advanced — verify download</summary>
+          <p className="muted"><a href={sha.browser_download_url} rel="noopener noreferrer">SHA256 checksums</a>. Windows may show a warning for a new installer: More info → Run anyway.</p>
+        </details>
+      )}
+      <p className="muted" role="status">
+        {checking ? 'Checking for a newer release…' : stale
+          ? `Showing the latest known release${checkedAt ? ` (checked ${checkedAt})` : ''}. `
+          : checkedAt ? `Up to date — checked ${checkedAt}. ` : ''}
+        {!checking && (
+          <button type="button" className="btn secondary" onClick={load}>Check for newer release</button>
         )}
-      {release.assets.find((a)=>/sha256/i.test(a.name)) && <details><summary className="muted">Advanced — verify download</summary><p className="muted"><a href={release.assets.find((a)=>/sha256/i.test(a.name))!.browser_download_url} rel="noopener noreferrer">SHA256 checksums</a>. Windows may show a warning for a new installer: More info → Run anyway.</p></details>}
+      </p>
+      <p className="muted">Trouble downloading? Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
     </div>
   );
 }

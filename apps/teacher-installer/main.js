@@ -203,6 +203,9 @@ let pendingOpenDashboard = false;
 let healthPollTimer    = null;
 let updateCheckTimer   = null;
 let updateReady        = false;
+let updateStatus       = 'Not checked yet';
+let manualUpdateCheck  = false;
+function logUpdate(m){ updateStatus=m; try{fs.appendFileSync(path.join(app.getPath('userData'),'updater.log'),new Date().toISOString()+' '+m+'\n');}catch(_){} console.log('[updater]',m); updateTray(); }
 
 // ---------------------------------------------------------------------------
 // Helpers: LAN IP list
@@ -390,6 +393,7 @@ function updateTray() {
         autoUpdater.quitAndInstall();
       },
     }] : []),
+    { label: `Version ${app.getVersion()} — ${updateStatus}`, enabled: false },
     {
       label: 'Check for Updates',
       click() { checkForUpdates(true); },
@@ -852,64 +856,44 @@ function pollHealth() {
 // Auto-updater
 // ---------------------------------------------------------------------------
 function setupAutoUpdater() {
-  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) return;
+  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) { updateStatus = CAN_AUTO_UPDATE ? 'Auto-update unavailable in this build' : 'Manual .deb update'; return; }
   autoUpdater.channel = 'teacher';
-  // Beta builds follow beta releases; stable builds never see them.
   autoUpdater.allowPrerelease = app.getVersion().includes('-');
-
-  autoUpdater.autoDownload         = true;
+  autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
-
-  autoUpdater.on('update-available', (info) => {
-    dialog.showMessageBox({
-      type: 'info',
-      title: 'Update Available',
-      message: `Update available (v${info.version})`,
-      detail: 'It will install automatically when you quit Proctify Teacher.',
-      buttons: ['OK'],
-    });
+  autoUpdater.on('checking-for-update', () => logUpdate('Checking for updates…'));
+  autoUpdater.on('update-available', (info) => logUpdate(`Downloading update v${info.version}…`));
+  autoUpdater.on('download-progress', (pr) => logUpdate(`Downloading update… ${Math.round(pr.percent)}%`));
+  autoUpdater.on('update-not-available', () => {
+    logUpdate(`Up to date (v${app.getVersion()})`);
+    if (manualUpdateCheck) dialog.showMessageBox({ type:'info', title:'Updates', message:`Proctify Teacher is up to date (v${app.getVersion()}).`, buttons:['OK'] });
+    manualUpdateCheck = false;
   });
-
-  autoUpdater.on('update-downloaded', () => {
-    updateReady = true;
-    updateTray();
+  autoUpdater.on('update-downloaded', async (info) => {
+    updateReady = true; logUpdate(`Update v${info.version} ready — restart to install`);
+    const r = await dialog.showMessageBox({ type:'info', title:'Update Ready', message:`Proctify Teacher v${info.version} downloaded.`, detail:'Restart now to install? Exam data is kept.', buttons:['Restart now','Later'], defaultId:0 });
+    if (r.response === 0) { isQuitting = true; await stopBackend(true); autoUpdater.quitAndInstall(); }
   });
-
   autoUpdater.on('error', (err) => {
-    console.error('[updater]', err.message);
+    logUpdate(`Update check failed: ${err.message}`);
+    if (manualUpdateCheck) dialog.showErrorBox('Update Check Failed', err.message + '\n\nYou can also download the latest installer from proctify.pages.dev/downloads — data is kept.');
+    manualUpdateCheck = false;
   });
 }
-
-function checkForUpdates(manual = false) {
-  if (!autoUpdater || !CAN_AUTO_UPDATE) {
-    if (manual) {
-      dialog.showMessageBox({
-        type: 'info',
-        title: 'Updates',
-        message: process.platform === 'linux'
-          ? 'This Linux (.deb) install updates by installing the new Proctify Teacher .deb from the Downloads page — your exam data is kept.'
-          : 'Auto-update is not available in this build.',
-        buttons: ['OK'],
-      });
-    }
+async function checkForUpdates(manual = false) {
+  if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) {
+    if (manual) dialog.showMessageBox({ type:'info', title:'Updates', message: process.platform === 'linux' ? 'Install the new Proctify Teacher .deb from the Downloads page — exam data is kept.' : 'Auto-update is not available in this build. Download the latest installer from proctify.pages.dev/downloads — data is kept.', buttons:['OK'] });
     return;
   }
-  autoUpdater.checkForUpdates().catch((err) => {
-    if (manual) {
-      dialog.showErrorBox('Update Check Failed', err.message);
-    }
-  });
+  manualUpdateCheck = manual;
+  logUpdate('Checking for updates…');
+  try { await autoUpdater.checkForUpdates(); } catch (err) { /* error event reports */ }
 }
-
 function startUpdateSchedule() {
-  // First check: 10 s after launch.
   setTimeout(() => checkForUpdates(false), 10_000);
-  // Subsequent checks: every 4 hours.
-  const FOUR_HOURS = 4 * 60 * 60 * 1000;
-  updateCheckTimer = setInterval(() => checkForUpdates(false), FOUR_HOURS);
+  updateCheckTimer = setInterval(() => checkForUpdates(false), 30 * 60 * 1000);
   if (typeof updateCheckTimer.unref === 'function') updateCheckTimer.unref();
 }
-
 // ---------------------------------------------------------------------------
 // First-run BrowserWindow
 // ---------------------------------------------------------------------------

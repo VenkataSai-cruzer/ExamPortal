@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('kiosk', {
   discoverServer: () => ipcRenderer.invoke('discover-server'),
   getStatus: () => ipcRenderer.invoke('get-status'),
   refreshStatus: () => ipcRenderer.invoke('refresh-status'),
+  checkUpdate: () => ipcRenderer.invoke('check-update'),
   openKiosk: () => ipcRenderer.invoke('open-kiosk'),
   onStatus: (callback) => ipcRenderer.on('kiosk-status', (_event, status) => callback(status)),
 });

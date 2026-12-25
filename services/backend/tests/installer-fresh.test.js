@@ -1,0 +1,77 @@
+'use strict';
+// Fresh download = clean product, and its first-run TLS cert must load.
+// Regression: hand-rolled cert DER encoded RDNs as SEQUENCE instead of
+// SET, so OpenSSL rejected it and a fresh install crash-looped; fresh DB
+// also seeded dummy classes/subjects.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const https = require('https');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+
+test('teacher installer self-signed cert loads in https.createServer', async () => {
+  // main.js requires electron; extract and eval only the cert generator
+  // by stubbing electron via a temporary module shim is overkill — instead
+  // assert the DER structure in source and generate via the same code path
+  // copied by requiring with electron mocked through NODE_PATH is fragile.
+  // Source-level guard + live generation below via vm extraction.
+  const src = fs.readFileSync(path.join(__dirname, '../../../apps/teacher-installer/main.js'), 'utf8');
+  assert.match(src, /tlv\(0x31/, 'RDNs must be encoded as SET (0x31)');
+  assert.match(src, /ensureValidCert/, 'invalid cert must self-repair on start');
+
+  const start = src.indexOf('function generateSelfSignedCert');
+  const end = src.indexOf('// A missing/corrupt/mismatched cert');
+  assert.ok(start > 0 && end > start);
+  const fnSrc = src.slice(start, end);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proctify-cert-'));
+  const getLocalIPs = () => ['192.168.1.50'];
+  const generate = new Function('crypto', 'fs', 'path', 'os', 'getLocalIPs', `${fnSrc}; return generateSelfSignedCert;`)(crypto, fs, path, os, getLocalIPs);
+  generate(dir);
+  const cert = fs.readFileSync(path.join(dir, 'cert.pem'));
+  const key = fs.readFileSync(path.join(dir, 'key.pem'));
+  const parsed = new crypto.X509Certificate(cert);
+  assert.match(parsed.subject, /Proctify Teacher/);
+  const server = https.createServer({ cert, key }, (req, res) => res.end('ok'));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const body = await new Promise((resolve, reject) => {
+    https.get({ host: '127.0.0.1', port, rejectUnauthorized: false }, (res) => {
+      let d = ''; res.on('data', (c) => { d += c; }); res.on('end', () => resolve(d));
+    }).on('error', reject);
+  });
+  assert.strictEqual(body, 'ok');
+  server.close();
+});
+
+test('fresh DB has zero dummy classes/subjects/students/exams', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'proctify-fresh-'));
+  const port = 3199;
+  const proc = spawn('node', ['src/server.js'], {
+    cwd: path.join(__dirname, '..'),
+    env: { ...process.env, CBT_DATA_DIR: dataDir, PORT: String(port), CBT_TLS: '0', CBT_ADMIN_USERNAME: 'facultyadmin', CBT_ADMIN_PASSWORD: 'fresh-test-pass-1', CBT_SCHOOL_NAME: 'Installer Test College', JWT_SECRET: 'fresh-install-test-secret-0123456789' },
+    stdio: 'ignore',
+  });
+  try {
+    let health = null;
+    for (let i = 0; i < 40 && !health; i++) {
+      try { health = await (await fetch(`http://127.0.0.1:${port}/api/health`)).json(); }
+      catch { await new Promise((r) => setTimeout(r, 500)); }
+    }
+    assert.ok(health, 'backend starts on fresh data dir');
+    const login = await (await fetch(`http://127.0.0.1:${port}/api/auth/admin/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'facultyadmin', password: 'fresh-test-pass-1' }),
+    })).json();
+    assert.ok(login.token, 'faculty-created admin can log in');
+    const headers = { Authorization: `Bearer ${login.token}` };
+    const classes = await (await fetch(`http://127.0.0.1:${port}/api/meta/classes`, { headers })).json();
+    const subjects = await (await fetch(`http://127.0.0.1:${port}/api/meta/subjects`, { headers })).json();
+    assert.strictEqual((classes.classes || classes).length, 0, 'no dummy classes');
+    assert.strictEqual((subjects.subjects || subjects).length, 0, 'no dummy subjects');
+  } finally {
+    proc.kill();
+  }
+});

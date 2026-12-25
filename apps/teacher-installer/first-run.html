@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
-  <title>ExamPortal — Initial Setup</title>
+  <title>Proctify Teacher — Initial Setup</title>
   <style>
     :root { color-scheme: light; }
     * { box-sizing: border-box; }
@@ -24,7 +24,7 @@
       border: 1px solid #D1D5DB; border-radius: 8px; background: #fff;
       color: #111827; outline: none;
     }
-    input:focus { border-color: #4F46E5; box-shadow: 0 0 0 3px rgba(79,70,229,.12); }
+    input:focus { border-color: #1d4e89; box-shadow: 0 0 0 3px rgba(29,78,137,.12); }
     .row { display: flex; gap: 12px; }
     .row .field { flex: 1; }
     .ips {
@@ -36,10 +36,10 @@
     .ips strong { color: #374151; }
     button {
       width: 100%; padding: 9px 12px; font-size: 13px; font-weight: 600;
-      color: #fff; background: #4F46E5; border: none; border-radius: 8px;
+      color: #fff; background: #1d4e89; border: none; border-radius: 8px;
       cursor: pointer;
     }
-    button:hover:not(:disabled) { background: #4338CA; }
+    button:hover:not(:disabled) { background: #173f6f; }
     button:disabled { opacity: .6; cursor: default; }
     .error {
       display: none; font-size: 12.5px; color: #B91C1C;
@@ -50,14 +50,14 @@
   </style>
 </head>
 <body>
-  <h1>Set up ExamPortal Server</h1>
+  <h1>Set up Proctify Teacher</h1>
   <p class="sub">This runs once. The server starts automatically afterwards and lives in the system tray.</p>
 
   <div class="ips" id="ips"><strong>This server will be reachable at:</strong> <em>detecting…</em></div>
 
   <form id="setup" novalidate>
     <div class="field">
-      <label for="schoolName">School name</label>
+      <label for="schoolName">College / institution name</label>
       <input id="schoolName" name="schoolName" type="text" autocomplete="organization" required />
     </div>
     <div class="row">
@@ -76,7 +76,7 @@
              autocomplete="new-password" minlength="8" required />
     </div>
     <div class="error" id="error" role="alert"></div>
-    <button type="submit" id="submit">Start ExamPortal Server</button>
+    <button type="submit" id="submit">Start Proctify Teacher</button>
   </form>
 
   <script>
@@ -89,7 +89,7 @@
       errBox.textContent = message;
       errBox.classList.add('show');
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Start ExamPortal Server';
+      submitBtn.textContent = 'Start Proctify Teacher';
     }
 
     window.serverSetup.getLocalIPs().then((ips) => {

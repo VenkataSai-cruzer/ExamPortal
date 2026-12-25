@@ -99,23 +99,23 @@ export default function RoleSelect() {
               {/* Main card */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                 <div className="px-4 py-4 border-b border-gray-100">
-                  <div className="text-xs text-gray-400 font-medium mb-1">Physics · Section A</div>
-                  <div className="text-sm font-semibold text-gray-900">Mid-term Examination 2024</div>
+                  <div className="text-xs text-gray-400 font-medium mb-1">Offline in your lab · Section A</div>
+                  <div className="text-sm font-semibold text-gray-900">Lab examination</div>
                 </div>
                 <div className="px-4 py-4 space-y-3">
                   {/* Question */}
                   <div>
-                    <div className="text-xs text-gray-400 mb-2">Question 12 of 40</div>
+                    <div className="text-xs text-gray-400 mb-2">Question</div>
                     <div className="text-sm text-gray-800 leading-relaxed">
-                      A body of mass 2 kg is dropped from rest. What is the velocity after 3 seconds?
+                      Which data structure uses LIFO order?
                     </div>
                   </div>
                   {/* Options */}
                   <div className="space-y-2 pt-1">
                     {[
-                      { label: 'A', text: '20.4 m/s', selected: false },
-                      { label: 'B', text: '29.4 m/s', selected: true },
-                      { label: 'C', text: '15.0 m/s', selected: false },
+                      { label: 'A', text: 'Queue', selected: false },
+                      { label: 'B', text: 'Stack', selected: true },
+                      { label: 'C', text: 'Tree', selected: false },
                     ].map((opt) => (
                       <div
                         key={opt.label}
@@ -137,7 +137,7 @@ export default function RoleSelect() {
                 </div>
                 {/* Timer footer */}
                 <div className="px-4 py-2.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
-                  <span className="text-xs text-gray-400">28 minutes left</span>
+                  <span className="text-xs text-gray-400">Answers save automatically</span>
                   <div className="w-20 h-1.5 rounded-full bg-gray-200 overflow-hidden">
                     <div className="h-full w-[70%] rounded-full bg-brand-500" />
                   </div>
@@ -146,10 +146,10 @@ export default function RoleSelect() {
 
               {/* Monitor strip */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3 flex items-center justify-between">
-                <div className="text-xs text-gray-500 font-medium">Students connected</div>
+                <div className="text-xs text-gray-500 font-medium">Live Monitor</div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  <span className="text-xs font-semibold text-gray-900">24</span>
+                  <span className="text-xs font-semibold text-gray-900">On</span>
                 </div>
               </div>
             </div>

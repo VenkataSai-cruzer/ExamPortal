@@ -15,7 +15,11 @@ router.use(requireAdmin);
 
 // List / search / filter questions
 router.get('/', (req, res) => {
-  const { subjectId, classId, difficulty, search, page = 1, pageSize = 50 } = req.query;
+  const { subjectId, classId, difficulty, search } = req.query;
+  // Clamp: pageSize=0/negative made LIMIT return every row, and an
+  // unbounded pageSize downloads the whole bank in one response.
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const pageSize = Math.min(200, Math.max(1, parseInt(req.query.pageSize, 10) || 50));
   let query = `
     SELECT q.*, s.name as subject_name, c.name as class_name
     FROM questions q
@@ -32,12 +36,12 @@ router.get('/', (req, res) => {
   if (search) { query += ' AND q.question_text LIKE ?'; params.push(`%${search}%`); }
 
   const countRow = db.prepare(`SELECT COUNT(*) as total FROM (${query})`).get(...params);
-  const offset = (Number(page) - 1) * Number(pageSize);
+  const offset = (page - 1) * pageSize;
   query += ' ORDER BY q.created_at DESC LIMIT ? OFFSET ?';
-  params.push(Number(pageSize), offset);
+  params.push(pageSize, offset);
 
   const rows = db.prepare(query).all(...params);
-  res.json({ questions: rows, total: countRow.total, page: Number(page), pageSize: Number(pageSize) });
+  res.json({ questions: rows, total: countRow.total, page, pageSize });
 });
 
 // Non-blocking quality check for a selected set (exam wizard) or a

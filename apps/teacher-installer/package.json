@@ -1,7 +1,7 @@
 {
   "name": "proctify-teacher",
   "version": "1.0.0",
-  "description": "Proctify Teacher — offline LAN examination server",
+  "description": "Proctify Teacher \u2014 offline LAN examination server",
   "author": {
     "name": "Proctify",
     "email": "proctify.support@gmail.com"
@@ -96,7 +96,7 @@
           ]
         }
       ],
-      "signAndEditExecutable": false
+      "icon": "../../apps/website/public/icon-512.png"
     },
     "nsis": {
       "oneClick": false,
@@ -124,8 +124,8 @@
       ],
       "category": "Education",
       "executableName": "proctify-teacher",
-      "synopsis": "Proctify Teacher — offline LAN examination server",
-      "description": "Proctify Teacher — offline LAN examination server",
+      "synopsis": "Proctify Teacher \u2014 offline LAN examination server",
+      "description": "Proctify Teacher \u2014 offline LAN examination server",
       "maintainer": "Proctify <proctify.support@gmail.com>",
       "icon": "../../apps/website/public/icon-512.png"
     },
@@ -143,7 +143,8 @@
         "python3 (>= 3.10)",
         "python3-venv"
       ]
-    }
+    },
+    "afterPack": "../../scripts/after-pack.js"
   },
   "dependencies": {
     "electron-updater": "^6.3.9"

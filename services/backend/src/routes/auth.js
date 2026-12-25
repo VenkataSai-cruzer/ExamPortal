@@ -3,13 +3,13 @@ const bcrypt = require('bcryptjs');
 const db = require('../db/db');
 const { signToken, hashToken, requireAdmin, requireStudent } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
-const { createRateLimiter } = require('../middleware/rateLimit');
+const { createFailureRateLimiter } = require('../middleware/rateLimit');
 const { generateTotpSecret, verifyTotp, otpauthUrl } = require('../utils/totp');
 const { encrypt, decrypt } = require('../utils/cctvCrypto');
 
-const adminLoginLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyFn: (req) => `admin:${req.ip}` });
+const adminLoginLimiter = createFailureRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyFn: (req) => `admin:${req.ip}` });
 const crypto = require('crypto');
-const studentLoginLimiter = createRateLimiter({
+const studentLoginLimiter = createFailureRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 10,
   // Kiosk logins send only an assignment token, so key those by a token digest

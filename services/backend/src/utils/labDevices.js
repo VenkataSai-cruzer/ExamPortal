@@ -132,7 +132,14 @@ function mergeDuplicateDevices(db, current) {
     .filter((d) => d.device_id === current.device_id || samePhysicalPc(current, d));
   if (group.length < 2) return current;
   const canonical = pickCanonical(group);
-  const duplicates = group.filter((d) => d.device_id !== canonical.device_id);
+  // LAN security: hostname+IP is not identity proof (anyone on that PC,
+  // or taking its IP, can claim it). Never let an UNAPPROVED duplicate
+  // merge into an approved PC — that would silently upgrade its token
+  // to the approved system and its kiosk assignment. A duplicate merges
+  // only after faculty approve it in Laboratory (admin action = proof).
+  const duplicates = group.filter((d) => d.device_id !== canonical.device_id
+    && !(canonical.approved && !d.approved));
+  if (!duplicates.length) return current;
   ensureDeviceTokens(db);
   db.transaction(() => {
     for (const dup of duplicates) {

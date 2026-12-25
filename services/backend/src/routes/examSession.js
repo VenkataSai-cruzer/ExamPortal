@@ -590,7 +590,7 @@ function buildResultPayload(attempt) {
 // Student read-only detailed result review (after submission and publication)
 router.get('/attempt/:attemptId/review', (req, res) => {
   const attempt = db.prepare(
-    `SELECT a.*, e.title as exam_title, e.negative_marking, e.results_visibility, e.results_published, e.pass_mark_percent
+    `SELECT a.*, e.title as exam_title, e.negative_marking, e.results_visibility, e.results_published, e.pass_mark_percent, e.flow_state, e.is_released
      FROM exam_attempts a JOIN exams e ON e.id = a.exam_id
      WHERE a.id = ? AND a.student_id = ?`
   ).get(req.params.attemptId, req.student.id);
@@ -624,6 +624,27 @@ router.get('/attempt/:attemptId/review', (req, res) => {
       if (q.correct_option === ans.selected_option) { awarded = maxMarks; status = 'correct'; }
       else { status = 'incorrect'; if (attempt.negative_marking) awarded = -maxMarks; }
     }
+    // While the exam is still live for other students, an early
+    // finisher must not learn the answer key: correct_option directly,
+    // or status/awarded marks combined with their own selected option,
+    // would reveal it for sharing in the lab. Full review unlocks when
+    // the teacher ends the exam (manual result publishing already
+    // requires the ended state; this closes the 'immediate' path).
+    const examStillLive = attempt.flow_state === 'live' || (!attempt.flow_state && !!attempt.is_released);
+    if (examStillLive) {
+      return {
+        question_id: q.id,
+        question_text: q.question_text,
+        question_type: descriptive ? 'descriptive' : 'mcq',
+        options: descriptive ? {} : { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d },
+        student_answer: ans ? ans.selected_option : null,
+        text_answer: ans ? ans.text_answer || '' : '',
+        manual_feedback: null,
+        awarded_marks: null,
+        max_marks: maxMarks,
+        status: ans && (ans.selected_option || (ans.text_answer && ans.text_answer.trim())) ? 'submitted' : 'unanswered',
+      };
+    }
     const item = {
       question_id: q.id,
       question_text: q.question_text,
@@ -636,8 +657,9 @@ router.get('/attempt/:attemptId/review', (req, res) => {
       max_marks: maxMarks,
       status,
     };
-    // correct answers permitted because results are visible (MCQ only;
-    // the descriptive model answer stays a teacher marking guide)
+    // correct answers permitted because results are visible and the
+    // exam has ended (MCQ only; the descriptive model answer stays a
+    // teacher marking guide)
     if (!descriptive) item.correct_option = q.correct_option;
     return item;
   }).filter(Boolean);

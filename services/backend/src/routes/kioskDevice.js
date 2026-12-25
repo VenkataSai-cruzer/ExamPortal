@@ -3,6 +3,11 @@ const fs = require('fs');
 const crypto = require('crypto');
 const db = require('../db/db');
 const { logActivity } = require('../utils/activityLog');
+const { createRateLimiter } = require('../middleware/rateLimit');
+// One PC registering in a loop must not flood Laboratory with pending
+// devices. Generous: a real PC registers once (agent + kiosk share
+// one identity), reinstalls are rare.
+const registerLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 60, keyFn: (req) => `register:${req.ip}` });
 const {
   addDeviceToken, findDeviceByTokenHash,
   findReusableDevice, mergeDuplicateDevices,
@@ -27,13 +32,14 @@ function requireDevice(req, res, next) {
 }
 
 // Register a device. Registration does NOT authorize a NEW device for
-// exams; an administrator must approve it. But the same physical PC
-// (same hostname + IP) re-registering — agent and Electron kiosk each
-// keep their own device-id file — reuses the existing PC row with its
-// approval, system number and lab layout, never a duplicate. The
-// caller must adopt the returned device_id. Existing device credentials
-// cannot be replaced without presenting a current valid device token.
-router.post('/register', (req, res) => {
+// exams; an administrator must approve it. Agent and Electron kiosk
+// share one identity file on the PC, so they present the same
+// device_id/token. Same hostname+IP is NOT identity proof on a LAN:
+// re-registering against an APPROVED PC without its current token
+// creates a pending device for faculty to approve once in Laboratory
+// (approval merges it into the canonical PC); it never inherits
+// approval, system number or the assigned student's kiosk session.
+router.post('/register', registerLimiter, (req, res) => {
   const { device_id, hostname, device_label, app_version, os_info } = req.body || {};
   if (!device_id || typeof device_id !== 'string' || device_id.length < 8) {
     return res.status(400).json({ error: 'Valid device_id is required.' });
@@ -85,7 +91,36 @@ router.post('/register', (req, res) => {
   }
 
   const reusable = findReusableDevice(db, { hostname, ip, excludeDeviceId: device_id });
-  if (reusable) {
+  if (reusable && reusable.approved) {
+    // LAN security: same hostname+IP alone must NOT inherit an approved
+    // PC's identity. Anyone sitting at that PC before the kiosk opens
+    // (or taking its IP while it is off) could otherwise claim the
+    // approved system, join its device room and receive the assigned
+    // student's kiosk assignment token. Reuse requires presenting a
+    // current valid token for that PC; without one this registers as a
+    // new PENDING device below and faculty approve it once in
+    // Laboratory (approval then merges it into the canonical PC).
+    // Agent + kiosk normally share one identity file, so this path is
+    // only for a lost/reinstalled component.
+    const header = req.headers.authorization;
+    let proven = false;
+    if (header && header.startsWith('Bearer ')) {
+      const t = header.split(' ')[1];
+      const owner = t && findDeviceByTokenHash(db, hashToken(t));
+      if (owner && owner.device_id === reusable.device_id) proven = true;
+    }
+    if (proven) {
+      const token = issueToken(reusable);
+      const canonical = mergeDuplicateDevices(db,
+        db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(reusable.device_id));
+      logActivity('kiosk', 'DEVICE_REUSED',
+        `${hostname || ''} ${ip} -> ${canonical.device_id} ${canonical.system_number || 'unassigned'}`, ip);
+      return reply(canonical, token, true);
+    }
+    logActivity('kiosk', 'DEVICE_REUSE_PENDING_APPROVAL',
+      `${hostname || ''} ${ip} matches approved ${reusable.system_number || reusable.device_id}; registered pending instead`, ip);
+    // fall through: create a new unapproved device row
+  } else if (reusable) {
     const token = issueToken(reusable);
     const canonical = mergeDuplicateDevices(db,
       db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(reusable.device_id));

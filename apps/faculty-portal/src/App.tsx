@@ -1395,9 +1395,15 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
     finally { setBusy(''); }
   };
 
+  // Idempotent publish: one package row per draft. Re-publishing (or
+  // retrying after a network drop) replaces that row with the newest
+  // build instead of stacking duplicate packages the lab must dedupe.
+  const existingPackageRowId = () =>
+    data.packages.find((p) => draft && p.exam_draft_id === draft.id)?.id || uid();
+
   const recordPackage = async (pkg: Record<string, any>): Promise<PackageRow> => {
     const row: PackageRow = {
-      id: data.packages.find((p)=>p.package_id===pkg.package_id)?.id || uid(), faculty_id: ctx.facultyId, package_id: pkg.package_id, kind: 'exam',
+      id: existingPackageRowId(), faculty_id: ctx.facultyId, package_id: pkg.package_id, kind: 'exam',
       exam_draft_id: draft?.id || null, title: pkg.exam.title,
       class_code: pkg.summary.class_code, subject_code: pkg.summary.subject_code,
       checksum: pkg.checksum, summary: pkg.summary, package: pkg, created_at: now(),
@@ -1423,7 +1429,7 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
       setBuilt(pkg);
       // recordPackage uses draft state; inline the same upsert with pkg.
       const row: PackageRow = {
-        id: data.packages.find((x) => x.package_id === pkg.package_id)?.id || uid(),
+        id: existingPackageRowId(),
         faculty_id: ctx.facultyId, package_id: pkg.package_id, kind: 'exam',
         exam_draft_id: draft.id, title: pkg.exam.title,
         class_code: pkg.summary.class_code, subject_code: pkg.summary.subject_code,

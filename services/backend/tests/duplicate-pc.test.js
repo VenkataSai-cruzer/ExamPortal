@@ -2,6 +2,10 @@
 // ONE approved system (PC-001, row/seat), never an online duplicate
 // with no system number while PC-001 sits offline. Seating uses only
 // online PCs with a system number; offline assigned PCs are blockers.
+// LAN security: agent + kiosk share one identity file; a second
+// component registering with only hostname+IP (no token) must NOT
+// inherit approval — it stays pending until faculty approve it once
+// in Laboratory, which merges it into the canonical PC.
 const testSpawnEnv = require('./helpers/spawnEnv');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
@@ -54,7 +58,7 @@ after(async () => {
   try { fs.rmSync(DATA_DIR, { recursive: true, force: true }); } catch (e) {}
 });
 
-test('same hostname+IP re-register reuses approved PC/system/layout', async () => {
+test('same hostname+IP without token stays pending; faculty approval merges into approved PC', async () => {
   const reg = await axios.post(`${BASE}/api/kiosk/register`, {
     device_id: agentId, hostname: 'VenkatSai', device_label: 'VenkatSai',
     app_version: 'agent-1.0.0', os_info: 'win32 10',
@@ -67,19 +71,30 @@ test('same hostname+IP re-register reuses approved PC/system/layout', async () =
     { approved: true, lab_row: 1, lab_seat: 1 }, { headers: H });
   assert.equal(approved.data.device.system_number, 'PC-001');
 
-  // Electron kiosk on the same PC registers with its own device id.
+  // A component with a lost/new identity registers from the same PC:
+  // hostname+IP alone must not inherit the approved PC (anyone at
+  // that PC before the kiosk opens could claim it).
   const reg2 = await axios.post(`${BASE}/api/kiosk/register`, {
     device_id: kioskId, hostname: 'VenkatSai', device_label: 'VenkatSai',
     app_version: '1.0.0', os_info: 'win32 10',
   });
   kioskToken = reg2.data.device_token;
-  assert.equal(reg2.data.device_id, agentId, 'canonical identity returned for adoption');
-  assert.equal(reg2.data.approved, true, 'approval preserved, not reset');
-  assert.equal(reg2.data.system_number, 'PC-001');
-  assert.equal(reg2.data.reused, true);
+  assert.equal(reg2.data.device_id, kioskId, 'pending duplicate, not canonical identity');
+  assert.equal(reg2.data.approved, false, 'approval not inherited');
+  assert.equal(reg2.data.system_number, null);
+  const hbPending = await axios.post(`${BASE}/api/kiosk/heartbeat`, {},
+    { headers: { Authorization: `Bearer ${kioskToken}` } });
+  assert.equal(hbPending.data.approved, false, 'heartbeat does not upgrade pending duplicate');
+
+  // Faculty approve it once in Laboratory: merges into PC-001.
+  const dup = (await devices()).find((d) => d.device_id === kioskId);
+  const merged = await axios.patch(`${BASE}/api/admin/kiosks/devices/${dup.id}`,
+    { approved: true }, { headers: H });
+  assert.equal(merged.data.merged, true);
+  assert.equal(merged.data.device.system_number, 'PC-001');
 
   const list = await devices();
-  assert.equal(list.length, 1, 'no duplicate row');
+  assert.equal(list.length, 1, 'no duplicate row after approval merge');
   assert.equal(list[0].lab_row, 1);
   assert.equal(list[0].lab_seat, 1);
 

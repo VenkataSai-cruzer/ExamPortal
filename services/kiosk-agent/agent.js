@@ -11,6 +11,9 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, exec } = require('child_process');
+// Teacher serves HTTPS with a self-signed lab certificate; this agent
+// only ever talks to that discovered lab server, so accept its cert.
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 // Config/identity home per OS: %APPDATA%\cbt-agent on Windows,
 // ~/.config/cbt-agent on Linux (XDG), ~/cbt-agent elsewhere.

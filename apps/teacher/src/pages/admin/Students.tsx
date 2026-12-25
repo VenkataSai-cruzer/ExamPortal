@@ -5,6 +5,7 @@ import Modal from '../../components/Modal';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import ImportPreview from '../../components/ImportPreview';
 import { useToast } from '../../context/ToastContext';
+import { SkeletonTableRows } from '../../components/ui';
 
 const emptyForm = { admission_number: '', surname: '', first_name: '', other_name: '', class_id: '' };
 
@@ -196,7 +197,7 @@ export default function Students() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={4} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
+              <SkeletonTableRows rows={6} cols={4} />
             ) : pageStudents.length === 0 ? (
               <tr><td colSpan={4} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Students could not be loaded.' : classFilter === 'none' && !search ? 'Every student has a section. Clear filters to see all students.' : classFilter && !search ? 'This section has no students yet. Clear filters to see all students, or import this section.' : (search || classFilter) ? 'No students match your filters. Clear filters to see all students.' : 'No students yet. Add a student or import your class list.'}</td></tr>
             ) : pageStudents.map((s) => (

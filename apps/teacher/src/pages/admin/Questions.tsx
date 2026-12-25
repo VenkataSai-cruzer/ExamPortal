@@ -5,6 +5,7 @@ import Modal from '../../components/Modal';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import ImportPreview from '../../components/ImportPreview';
 import { useToast } from '../../context/ToastContext';
+import { SkeletonTableRows } from '../../components/ui';
 
 const emptyForm = {
   subject_id: '', class_id: '', question_text: '', option_a: '', option_b: '', option_c: '', option_d: '',
@@ -273,7 +274,7 @@ export default function Questions() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
+              <SkeletonTableRows rows={6} cols={6} />
             ) : questions.length === 0 ? (
               <tr><td colSpan={6} className="py-12 text-center text-gray-400 text-sm">{loadError ? 'Questions could not be loaded.' : (search || subjectFilter || classFilter) ? 'No questions match your filters. Clear filters to see all questions.' : 'No questions yet. Add a question or import a PDF/Excel/CSV file.'}</td></tr>
             ) : questions.map((q) => (

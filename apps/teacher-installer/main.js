@@ -393,9 +393,13 @@ function generateSelfSignedCert(outDir) {
   ]));
 
   // Subject / Issuer DN
+  // RDNs are SETs (0x31), not SEQUENCEs — encoding them as SEQUENCE made
+  // OpenSSL reject the cert (ERR_OSSL_ASN1_WRONG_TAG) and a fresh install
+  // crash-looped before the backend ever started.
+  const rdn = (children) => tlv(0x31, Buffer.concat(children));
   const dn = seq([
-    seq([seq([oid(OID_COMMON_NAME), utf8str('Proctify Teacher')])]),
-    seq([seq([oid(OID_ORG),         utf8str('Proctify')])]),
+    rdn([seq([oid(OID_COMMON_NAME), utf8str('Proctify Teacher')])]),
+    rdn([seq([oid(OID_ORG),         utf8str('Proctify')])]),
   ]);
 
   // Public key info from PEM
@@ -439,6 +443,26 @@ function generateSelfSignedCert(outDir) {
   // Private key: owner-only permissions.
   fs.writeFileSync(path.join(outDir, 'key.pem'),  privateKey, { encoding: 'utf8', mode: 0o600 });
 }
+
+// A missing/corrupt/mismatched cert must never crash-loop the backend:
+// validate with OpenSSL's parser and regenerate when unusable. This also
+// repairs installs created by the old broken cert generator.
+function ensureValidCert() {
+  try {
+    const certPem = fs.readFileSync(certFile(), 'utf8');
+    const keyPem = fs.readFileSync(keyFile(), 'utf8');
+    const cert = new crypto.X509Certificate(certPem);
+    const certPub = cert.publicKey.export({ type: 'spki', format: 'der' });
+    const keyPub = crypto.createPublicKey(keyPem).export({ type: 'spki', format: 'der' });
+    if (!certPub.equals(keyPub)) throw new Error('cert/key mismatch');
+    if (new Date(cert.validTo) < new Date()) throw new Error('cert expired');
+    return true;
+  } catch (e) {
+    try { generateSelfSignedCert(certsDir()); return true; }
+    catch (genErr) { console.error('[cert] regeneration failed:', genErr.message); return false; }
+  }
+}
+module.exports = { generateSelfSignedCert, ensureValidCert };
 
 // ---------------------------------------------------------------------------
 // Write .env file to userData
@@ -504,6 +528,7 @@ function buildEnvForBackend() {
 
 function startBackend() {
   if (backendProc) return; // already running
+  ensureValidCert();
 
   serverState = 'starting';
   updateTray();

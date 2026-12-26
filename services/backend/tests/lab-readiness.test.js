@@ -376,7 +376,16 @@ test('API: Start Exam and End Exam fire non-blocking auto backups', async () => 
   assert.ok(listed.backups.some((b) => b.file === beforeFile));
   assert.ok(listed.backups.some((b) => b.file === afterFile));
 
-  const log = (await axios.get(`${BASE}/api/admin/activity-log?limit=100`, { headers: admin })).data.log;
+  // Backup file lands before its activity-log row; poll for both rows
+  // instead of racing the async backup writer.
+  let log = [];
+  for (let i = 0; i < 40; i++) {
+    log = (await axios.get(`${BASE}/api/admin/activity-log?limit=100`, { headers: admin })).data.log;
+    const has = (tag) => log.some((l) => l.action === 'DATABASE_AUTO_BACKUP_CREATED'
+      && String(l.details).includes(tag));
+    if (has('before-start-exam') && has('after-end-exam')) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
   assert.ok(log.some((l) => l.action === 'DATABASE_AUTO_BACKUP_CREATED'
     && String(l.details).includes('before-start-exam')));
   assert.ok(log.some((l) => l.action === 'DATABASE_AUTO_BACKUP_CREATED'

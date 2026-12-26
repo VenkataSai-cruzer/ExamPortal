@@ -21,6 +21,14 @@
 ; On upgrade the old uninstaller runs customUnInstall first and the new
 ; installer re-adds the rules in customInstall; the app re-registers
 ; autostart on its next launch.
+!macro customHeader
+  ; Per-user installer must NEVER elevate: asInvoker means Windows
+  ; shows no UAC prompt even when a legacy all-users copy exists
+  ; (beta.12 update still prompted). Legacy copy stays for one-time
+  ; manual uninstall, warned in customInstall.
+  RequestExecutionLevel user
+!macroend
+
 !macro customInit
   ; Force per-user install even when a legacy all-users copy exists:
   ; otherwise NSIS detects the per-machine install and elevates to

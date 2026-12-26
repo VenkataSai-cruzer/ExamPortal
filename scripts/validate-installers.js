@@ -32,8 +32,8 @@ check('Teacher is a real app window (not browser)', read('apps/teacher-installer
 check('Teacher legacy data migration', read('apps/teacher-installer/main.js').includes('migrateLegacyUserData'));
 // Window/loading icon is referenced by name in files+main+loading.html:
 // it must actually exist in the package, not just be listed.
-check('Teacher icon.png present', fs.existsSync(path.join(root, 'apps/website/public/icon-512.png'))
-  && read('apps/teacher-installer/loading.html').includes('icon.png'));
+check('Teacher loading logo inline (no broken img)', read('apps/teacher-installer/loading.html').includes('<svg')
+  && !read('apps/teacher-installer/loading.html').includes('icon.png'));
 // NSIS: firewall rules for the LAN server + uninstall cleanup of rules and
 // the login-autostart Run entry, while app data is preserved.
 const teacherNsh = fs.existsSync(path.join(root, 'apps/teacher-installer/installer.nsh'))

@@ -39,6 +39,7 @@
     <button id="retry" class="secondary">Retry</button>
     <div class="meta" id="updateMeta" style="margin-top:12px"></div>
     <button id="checkUpdate" class="secondary">Check for updates</button>
+    <button id="installUpdate" style="display:none">Install update now</button>
     <details>
       <summary>Advanced: enter Teacher address manually</summary>
       <div class="row" style="margin-top:12px">
@@ -75,6 +76,7 @@
       if (status.serverUrl) parts.push('Teacher: ' + status.serverUrl);
       meta.textContent = parts.join(' · ');
       document.getElementById('updateMeta').textContent = 'Version ' + (status.version||'') + ' · ' + (status.updateStatus||'');
+      document.getElementById('installUpdate').style.display = /ready/i.test(status.updateStatus||'') ? '' : 'none';
       // Only an approved PC can hold an assignment; opening the kiosk
       // before approval traps the student on a waiting screen.
       openBtn.disabled = !status.serverUrl || !status.approved;
@@ -99,6 +101,7 @@
       finally { retryBtn.disabled = false; }
     });
     document.getElementById('checkUpdate').addEventListener('click', async (e) => { e.target.disabled=true; try { render(await window.kiosk.checkUpdate()); } catch(err){ err.textContent=(err&&err.message)||'Update check failed.'; } finally { e.target.disabled=false; } });
+    document.getElementById('installUpdate').addEventListener('click', async (e) => { e.target.disabled=true; try { render(await window.kiosk.installUpdate()); } catch(err){ err.textContent=(err&&err.message)||'Install failed.'; } finally { e.target.disabled=false; } });
     openBtn.addEventListener('click', async () => {
       err.textContent = '';
       try { await window.kiosk.openKiosk(); }

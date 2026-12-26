@@ -24,6 +24,14 @@
 !macro customInit
   RequestExecutionLevel user
   StrCpy $isForceCurrentInstall "1"
+  ; Same locked-exe root cause as the student installer: a running Teacher
+  ; host or its bundled backend (resources\node-bin\node.exe) locks the old
+  ; files and NSIS reports "Failed to uninstall old application files".
+  ; Close the app and any process running from the per-user install folder
+  ; before the old copy is uninstalled. Best effort only.
+  nsExec::ExecToLog 'taskkill /F /IM "Proctify Teacher.exe" /T'
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -like ''*\Programs\Proctify Teacher\*'' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"'
+  Sleep 500
 !macroend
 
 !macro customInstall

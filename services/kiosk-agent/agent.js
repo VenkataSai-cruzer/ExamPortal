@@ -62,12 +62,18 @@ function fetchTeacher(url, options = {}) {
   return fetch(url, { ...options, signal: AbortSignal.timeout(8000) });
 }
 
+// Hostname reported to Teacher. CBT_AGENT_HOSTNAME exists for the
+// virtual lab simulation (many virtual PCs on one host must register
+// as distinct lab PCs, not merge into one hostname+IP identity);
+// real PCs leave it unset and report their real hostname.
+const AGENT_HOSTNAME = process.env.CBT_AGENT_HOSTNAME || os.hostname();
+
 // Visible status for the Student Kiosk window: double-clicking the app
 // must always show what this PC is doing (searching / waiting for
 // approval / ready), never a silent nothing.
 let agentStatus = { state: 'starting', message: 'Starting…', serverUrl: null, approved: null, systemNumber: null };
 function writeStatus(patch) {
-  agentStatus = { ...agentStatus, ...patch, hostname: os.hostname(), updatedAt: new Date().toISOString() };
+  agentStatus = { ...agentStatus, ...patch, hostname: AGENT_HOSTNAME, updatedAt: new Date().toISOString() };
   try { writeFileAtomic(STATUS_FILE, JSON.stringify(agentStatus, null, 2)); } catch (e) {}
 }
 
@@ -259,8 +265,8 @@ async function registerDevice() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       device_id: deviceId,
-      hostname: os.hostname(),
-      device_label: os.hostname(),
+      hostname: AGENT_HOSTNAME,
+      device_label: AGENT_HOSTNAME,
       app_version: process.env.CBT_AGENT_VERSION || (cfg && cfg.agentVersion) || 'unknown',
       update_status: readUpdaterStatus(),
       protocol_version: PROTOCOL_VERSION,

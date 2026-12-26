@@ -37,9 +37,15 @@ export default function StudentLogin() {
         .then(() => { if (!cancelled) navigate('/student/dashboard', { replace: true }); })
         .catch((err: any) => {
           if (cancelled) return;
-          // Stale/expired assignment: clear it and go back to waiting so a
-          // fresh Publish/Start from the teacher can deliver a new token.
-          try { localStorage.removeItem('cbt_assignment_token'); } catch {}
+          // Only a 403 proves the assignment token itself is invalid or
+          // expired: clear it and go back to waiting so a fresh
+          // Publish/Start from the teacher can deliver a new token.
+          // Network drops, timeouts and 5xx say nothing about the token —
+          // keep it so the 5s retry can still log in when the server
+          // returns, instead of stranding this PC on the waiting screen.
+          if (err?.response?.status === 403) {
+            try { localStorage.removeItem('cbt_assignment_token'); } catch {}
+          }
           setStatus('error');
           setErrorMsg(err?.response?.data?.error || 'Could not connect to the exam server yet.');
         });

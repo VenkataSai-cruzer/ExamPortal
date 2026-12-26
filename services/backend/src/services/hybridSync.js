@@ -467,6 +467,17 @@ function importExamPackage(db, pkg) {
       const attempts = db.prepare('SELECT COUNT(*) c FROM exam_attempts WHERE exam_id=?').get(exam.id).c;
       if (attempts > 0) throw new Error('Students already have attempts for this exam; package import is locked.');
     }
+    // Capture the existing seating BEFORE anything deletes it:
+    // re-receiving the same exam must keep students on their PCs.
+    const previousPlan = exam
+      ? db.prepare(`SELECT * FROM seating_plans WHERE exam_id=?
+          ORDER BY(status='locked') DESC,id DESC LIMIT 1`).get(exam.id)
+      : null;
+    const previousAssignments = previousPlan
+      ? db.prepare(`SELECT st.admission_number,sa.device_id
+          FROM seating_assignments sa JOIN students st ON st.id=sa.student_id
+          WHERE sa.plan_id=?`).all(previousPlan.id)
+      : [];
     const e = pkg.exam;
     const examValues = [
       e.title, subjectId, classId,
@@ -562,18 +573,51 @@ function importExamPackage(db, pkg) {
       }
       pairs.sort((a, b) => physicalOrder(a.device, b.device));
     } else {
+      // Seating stability on re-receive: keep every previous assignment
+      // whose student is still expected and whose PC is still approved,
+      // active and layout-assigned — even if that PC is momentarily
+      // offline (readiness names it as blocker; students do not shuffle
+      // because one PC blinked). Only new/unseated students take the
+      // remaining online PCs. A mode change (Normal<->Toast) is an
+      // explicit faculty choice and reseats from scratch.
+      const approvedById = new Map(partition.approved
+        .filter((d) => d.system_number).map((d) => [d.device_id, d]));
+      const expectedByAdmission = new Map(expectedStudents
+        .map((st) => [String(st.admission_number), st]));
+      const preserved = [];
+      if (previousPlan && previousPlan.mode === mode) {
+        const used = new Set();
+        for (const a of previousAssignments) {
+          const student = expectedByAdmission.get(String(a.admission_number));
+          const device = approvedById.get(a.device_id);
+          if (!student || !device || used.has(device.device_id)) continue;
+          if (preserved.some((x) => x.student === student)) continue;
+          used.add(device.device_id);
+          preserved.push({ student, device });
+        }
+      }
+      const preservedAdmissions = new Set(preserved.map((x) => String(x.student.admission_number)));
+      const preservedDevices = new Set(preserved.map((x) => x.device.device_id));
+      const remainingStudents = expectedStudents
+        .filter((st) => !preservedAdmissions.has(String(st.admission_number)));
+      const remainingDevices = devices.filter((d) => !preservedDevices.has(d.device_id));
+      // Toast seed is the exam + roster, never package_id or the online
+      // device set: republishing must not reshuffle.
       const orderedStudents = mode === 'random'
-        ? seededShuffle(expectedStudents,
-          `${pkg.package_id}|${devices.map((d) => d.device_id).join(',')}|${[...expectedAdmissions].join(',')}`)
-        : expectedStudents;
-      pairs = orderedStudents.slice(0, devices.length)
-        .map((student, i) => ({ student, device: devices[i] }))
+        ? seededShuffle(remainingStudents,
+          `${pkg.exam.title}|${subjectId}|${classId}|${[...expectedAdmissions].sort().join(',')}`)
+        : remainingStudents;
+      pairs = [...preserved,
+        ...orderedStudents.slice(0, remainingDevices.length)
+          .map((student, i) => ({ student, device: remainingDevices[i] }))]
         .sort((a, b) => physicalOrder(a.device, b.device));
     }
     const seatedAdmissions = new Set(pairs.map((p) => String(p.student.admission_number)));
     const unseated = expectedStudents.filter((s) => !seatedAdmissions.has(String(s.admission_number)));
     const usedDeviceIds = new Set(pairs.map((p) => p.device.device_id));
     const spareDevices = devices.filter((d) => !usedDeviceIds.has(d.device_id));
+    const preservedOfflineCount = pairs
+      .filter((pair) => !devices.some((d) => d.device_id === pair.device.device_id)).length;
 
     db.prepare('DELETE FROM seating_plans WHERE exam_id=?').run(exam.id);
     const planId = db.prepare(`INSERT INTO seating_plans(exam_id,mode,status,locked_at)
@@ -623,6 +667,7 @@ function importExamPackage(db, pkg) {
       online_systems: devices.length,
       offline_systems: partition.offlineAssigned.map((d) => d.system_number),
       spare_systems: spareDevices.length,
+      preserved_offline_systems: preservedOfflineCount,
       assignments: pairs.map((pair, i) => ({
         admission_number: pair.student.admission_number,
         system_number: pair.device.system_number || null,
@@ -648,6 +693,7 @@ function importExamPackage(db, pkg) {
         online_systems: devices.length,
         offline_systems: partition.offlineAssigned.map((d) => d.system_number),
         spare_systems: spareDevices.length,
+        preserved_offline_systems: preservedOfflineCount,
       },
     };
     const status = !seatingComplete

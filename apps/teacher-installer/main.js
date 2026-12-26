@@ -1134,12 +1134,12 @@ async function checkForUpdates(manual = false) {
   try { await autoUpdater.checkForUpdates(); } catch (err) { /* error event reports */ }
   finally { updateCheckInFlight = false; }
 }
-let lastUpdaterCommandId = 0;
+let lastUpdaterCommandId = (()=>{ try{ return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'updater-command.json'),'utf8')).id||0; }catch(_){ return 0; } })();
 function pollUpdaterCommand() {
   try {
     const cmd = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'updater-command.json'), 'utf8'));
     if (!cmd || !cmd.id || cmd.id <= lastUpdaterCommandId) return;
-    lastUpdaterCommandId = cmd.id;
+    lastUpdaterCommandId = cmd.id; try{ fs.unlinkSync(path.join(app.getPath('userData'),'updater-command.json')); }catch(_){}
     if (cmd.action === 'check') checkForUpdates(true);
     else if (cmd.action === 'restart') {
       if (updateReady) restartToInstallUpdate('portal');

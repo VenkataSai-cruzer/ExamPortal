@@ -38,6 +38,7 @@
     <button id="openKiosk" disabled>Open Exam Kiosk</button>
     <button id="retry" class="secondary">Retry</button>
     <div class="meta" id="updateMeta" style="margin-top:12px"></div>
+    <button id="installUpdate" style="display:none">Install update now</button>
     <button id="checkUpdate" class="secondary">Check for updates</button>
     <details>
       <summary>Advanced: enter Teacher address manually</summary>
@@ -74,6 +75,7 @@
       if (status.systemNumber) parts.push(status.systemNumber);
       if (status.serverUrl) parts.push('Teacher: ' + status.serverUrl);
       meta.textContent = parts.join(' · ');
+      document.getElementById('installUpdate').style.display=status.updateReady?'block':'none';
       document.getElementById('updateMeta').textContent = 'Version ' + (status.version||'') + ' · ' + (status.updateStatus||'');
       // Only an approved PC can hold an assignment; opening the kiosk
       // before approval traps the student on a waiting screen.
@@ -82,8 +84,8 @@
         try {
           const u = new URL(status.serverUrl);
           protocol = u.protocol.replace(':', '');
-          document.getElementById('ip').value = u.hostname;
-          document.getElementById('port').value = u.port || '3000';
+          if(document.activeElement.id!=='ip') document.getElementById('ip').value = u.hostname;
+          if(document.activeElement.id!=='port') document.getElementById('port').value = u.port || '3000';
         } catch (e) {}
       }
     }
@@ -98,6 +100,7 @@
       catch (e) { err.textContent = (e && e.message) || 'Retry failed.'; }
       finally { retryBtn.disabled = false; }
     });
+    document.getElementById('installUpdate').addEventListener('click',async(e)=>{e.target.disabled=true;e.target.textContent='Installing…';try{await window.kiosk.installUpdate();}catch(x){err.textContent=(x&&x.message)||'Install failed. Try Check for updates.';e.target.disabled=false;e.target.textContent='Install update now';}});
     document.getElementById('checkUpdate').addEventListener('click', async (e) => { e.target.disabled=true; try { render(await window.kiosk.checkUpdate()); } catch(err){ err.textContent=(err&&err.message)||'Update check failed.'; } finally { e.target.disabled=false; } });
     openBtn.addEventListener('click', async () => {
       err.textContent = '';
@@ -110,10 +113,9 @@
       const port = document.getElementById('port').value.trim();
       if (!ip) { err.textContent = 'Teacher IP address is required.'; return; }
       if (!port || Number(port) < 1 || Number(port) > 65535) { err.textContent = 'A valid port is required.'; return; }
-      try {
-        await window.kiosk.saveConfig(`${protocol}://${ip}:${port}`);
-        render(await window.kiosk.refreshStatus());
-      } catch (e) { err.textContent = (e && e.message) || 'Failed to save.'; }
+      const btn=document.getElementById('save'); btn.disabled=true; btn.textContent='Connecting…'; err.textContent='';
+      try { await window.kiosk.saveConfig(`${protocol}://${ip}:${port}`); const st=await window.kiosk.refreshStatus(); render(st); if(!st||st.state==='searching'||st.state==='error') err.textContent='Saved. Teacher not reachable yet — check Teacher is open on same Wi-Fi; this PC keeps retrying automatically.'; }
+      catch (e) { err.textContent = (e && e.message) || 'Failed to save.'; } finally { btn.disabled=false; btn.textContent='Save and Connect'; }
     });
   </script>
 </body>

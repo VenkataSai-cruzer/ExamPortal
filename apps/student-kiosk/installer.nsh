@@ -12,6 +12,11 @@
 ; Uninstall removes the task and Run entry but preserves app data
 ; (device identity), so reinstalling keeps the same approved PC in
 ; the teacher's Laboratory.
+!macro customInit
+  RequestExecutionLevel user
+  StrCpy $isForceCurrentInstall "1"
+!macroend
+
 !macro customInstall
   ; Migration from the old per-machine install: this per-user copy
   ; installs beside it and cannot remove it without admin rights.

@@ -81,7 +81,7 @@ export default function Kiosks() {
 
   useEffect(() => {
     loadAll();
-    const t = setInterval(() => { loadDevices().catch(() => {}); }, 10000);
+    const t = setInterval(() => { if(!document.hidden) loadDevices().catch(() => {}); }, 3000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

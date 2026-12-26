@@ -59,8 +59,29 @@ check('Website Windows Lab / Linux Lab groups', read('apps/website/src/component
   && read('apps/website/src/components/Downloads.tsx').includes('Linux Lab'));
 const wf = read('.github/workflows/release.yml');
 check('Release workflow tag + windows + linux + checksums', (wf.includes('teacher-v*') && wf.includes('student-v*') || wf.includes("tags: ['v*']")) && wf.includes('windows-latest') && wf.includes('ubuntu-latest') && wf.includes('SHA256SUMS'));
-check('Teacher auto-update channel', teacher.build.publish[0].channel === 'teacher' && teacher.dependencies['electron-updater']);
-check('Student auto-update channel', student.build.publish[0].channel === 'student' && student.dependencies?.['electron-updater']);
+// Auto-update feed is the generic provider on the public website, NOT
+// the GitHub provider: electron-updater's GitHub provider matches the
+// channel against the release tag's prerelease identifier, so channel
+// teacher/student never matches -beta.N tags and every check failed
+// with "No published versions on GitHub" (beta.6, 2026-12-26). The
+// generic feed serves teacher.yml/student.yml from Cloudflare Pages;
+// the yml file URLs point at the public GitHub release assets.
+check('Teacher auto-update feed (generic, public)', teacher.build.publish[0].provider === 'generic'
+  && teacher.build.publish[0].url === 'https://proctify.pages.dev/updates/teacher/'
+  && teacher.build.publish[0].channel === 'teacher' && teacher.dependencies['electron-updater']);
+check('Student auto-update feed (generic, public)', student.build.publish[0].provider === 'generic'
+  && student.build.publish[0].url === 'https://proctify.pages.dev/updates/student/'
+  && student.build.publish[0].channel === 'student' && student.dependencies?.['electron-updater']);
+for (const comp of ['teacher', 'student']) {
+  for (const suffix of ['', '-linux']) {
+    const feedPath = `apps/website/public/updates/${comp}/${comp}${suffix}.yml`;
+    const feed = fs.existsSync(path.join(root, feedPath)) ? read(feedPath) : '';
+    check(`Update feed ${comp}${suffix}.yml published with absolute asset URLs`,
+      /^version: \d+\.\d+\.\d+/m.test(feed)
+      && feed.includes('url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/')
+      && !/^\s*- url: Proctify-/m.test(feed));
+  }
+}
 check('Updater code idle-safe', read('apps/student-kiosk/main.js').includes("autoUpdater.channel = 'student'") && read('apps/student-kiosk/main.js').includes('examActive'));
 check('Release publishes update metadata', wf.includes('*.yml') && wf.includes('*.blockmap'));
 check('Detector model staged verified', read('scripts/stage-installers.js').includes('MODEL_SHA256'));

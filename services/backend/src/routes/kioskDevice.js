@@ -17,6 +17,15 @@ const { evaluateStudent } = require('../utils/compatibility');
 const { liveExamState } = require('../utils/liveExam');
 const router = express.Router();
 
+// Agent reports whether an old all-users (per-machine) Student Kiosk copy
+// still exists on the PC. Explicit 0 clears the Laboratory flag once it is
+// uninstalled; absent/invalid keeps the last known value (older agents and
+// the kiosk window heartbeat do not send it).
+function legacyCopyValue(v) {
+  if (v === true || v === 1 || v === '1') return 1;
+  if (v === false || v === 0 || v === '0') return 0;
+  return null;
+}
 function hashToken(t) { return crypto.createHash('sha256').update(String(t)).digest('hex'); }
 function genToken() { return crypto.randomBytes(32).toString('hex'); }
 
@@ -42,7 +51,7 @@ function requireDevice(req, res, next) {
 // (approval merges it into the canonical PC); it never inherits
 // approval, system number or the assigned student's kiosk session.
 router.post('/register', registerLimiter, (req, res) => {
-  const { device_id, hostname, device_label, app_version, os_info, update_status, protocol_version } = req.body || {};
+  const { device_id, hostname, device_label, app_version, os_info, update_status, protocol_version, legacy_copy } = req.body || {};
   if (!device_id || typeof device_id !== 'string' || device_id.length < 8) {
     return res.status(400).json({ error: 'Valid device_id is required.' });
   }
@@ -53,13 +62,14 @@ router.post('/register', registerLimiter, (req, res) => {
     db.prepare(`UPDATE kiosk_devices SET hostname = COALESCE(?, hostname),
         device_label = COALESCE(?, device_label), ip_address = ?,
         app_version = COALESCE(?, app_version), os_info = COALESCE(?, os_info), update_status = COALESCE(?, update_status),
-        protocol_version = COALESCE(?, protocol_version),
+        protocol_version = COALESCE(?, protocol_version), legacy_copy = COALESCE(?, legacy_copy),
         registration_status = 'registered', last_seen_ip = ?,
         last_heartbeat = datetime('now'), updated_at = datetime('now')
       WHERE device_id = ?`)
       .run(hostname || null, device_label || null, ip, app_version || null,
         os_info || null, update_status || null,
         Number.isFinite(Number(protocol_version)) && protocol_version != null ? Number(protocol_version) : null,
+        legacyCopyValue(legacy_copy),
         ip, canonical.device_id);
     return token;
   };
@@ -137,9 +147,10 @@ router.post('/register', registerLimiter, (req, res) => {
   }
 
   const token = genToken();
-  db.prepare(`INSERT INTO kiosk_devices (device_id, hostname, device_label, ip_address, app_version, os_info, device_token, registration_status, approved, last_seen_ip, last_heartbeat, protocol_version) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now'),?)`)
+  db.prepare(`INSERT INTO kiosk_devices (device_id, hostname, device_label, ip_address, app_version, os_info, device_token, registration_status, approved, last_seen_ip, last_heartbeat, protocol_version, legacy_copy) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now'),?,?)`)
     .run(device_id, hostname || null, device_label || null, ip, app_version || null, os_info || null, hashToken(token), 'registered', 0, ip,
-      protocol_version != null && Number.isFinite(Number(protocol_version)) ? Number(protocol_version) : null);
+      protocol_version != null && Number.isFinite(Number(protocol_version)) ? Number(protocol_version) : null,
+      legacyCopyValue(legacy_copy));
   addDeviceToken(db, device_id, hashToken(token));
   logActivity('kiosk', 'DEVICE_REGISTERED', `${device_id} ${hostname || ''}`, ip);
   const created = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(device_id);
@@ -150,11 +161,12 @@ router.post('/register', registerLimiter, (req, res) => {
 // the duplicate merges into the approved PC (system number/layout kept)
 // and the caller adopts the returned canonical device_id.
 router.post('/heartbeat', requireDevice, (req, res) => {
-  const { app_version, agent, update_status, protocol_version } = req.body || {};
+  const { app_version, agent, update_status, protocol_version, legacy_copy } = req.body || {};
   const ip = req.ip;
-  db.prepare(`UPDATE kiosk_devices SET last_heartbeat = datetime('now'), last_seen_ip = ?, app_version = COALESCE(?, app_version), update_status = COALESCE(?, update_status), protocol_version = COALESCE(?, protocol_version), updated_at = datetime('now') WHERE device_id = ?`)
+  db.prepare(`UPDATE kiosk_devices SET last_heartbeat = datetime('now'), last_seen_ip = ?, app_version = COALESCE(?, app_version), update_status = COALESCE(?, update_status), protocol_version = COALESCE(?, protocol_version), legacy_copy = COALESCE(?, legacy_copy), updated_at = datetime('now') WHERE device_id = ?`)
     .run(ip, app_version || null, update_status || null,
       protocol_version != null && Number.isFinite(Number(protocol_version)) ? Number(protocol_version) : null,
+      legacyCopyValue(legacy_copy),
       req.device.device_id);
   const current = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(req.device.device_id);
   const canonical = mergeDuplicateDevices(db, current);

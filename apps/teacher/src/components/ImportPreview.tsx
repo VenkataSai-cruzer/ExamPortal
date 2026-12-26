@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import api, { apiErrorMessage } from '../api/client';
 import { useToast } from '../context/ToastContext';
 
@@ -255,6 +255,46 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
   const [applyClass, setApplyClass] = useState('');
   const [applySubject, setApplySubject] = useState('');
   const [registry, setRegistry] = useState<{classes:any[];subjects:any[]}>({classes:[],subjects:[]});
+  const [resumed, setResumed] = useState(false);
+
+  // Import resume: an unsaved preview (with the teacher's hand edits) is
+  // kept on this PC, so navigating away, refreshing or restarting Teacher
+  // does not lose it — same promise the student-import wizard already
+  // makes. Cleared on Save-complete, Cancel preview, or choosing a new
+  // file; ignored after 7 days or for a different target class/subject.
+  const storageKey = `proctify-import-preview-${kind}`;
+  const clearStoredPreview = () => {
+    try { localStorage.removeItem(storageKey); } catch { /* private mode */ }
+  };
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved || saved.kind !== kind || (saved.targetName || '') !== (targetName || '')) return;
+      if (!Array.isArray(saved.rows) || saved.rows.length === 0 || !saved.meta) return;
+      if (!saved.savedAt || Date.now() - saved.savedAt > 7 * 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(storageKey);
+        return;
+      }
+      setMeta(saved.meta);
+      setRows(saved.rows.map((row: PreviewRow) => ({ ...row, uid: nextUid++ })));
+      if (saved.registry) setRegistry(saved.registry);
+      setApplyClass(saved.applyClass || '');
+      setApplySubject(saved.applySubject || '');
+      setResumed(true);
+    } catch { /* corrupted stored preview: start fresh */ }
+    // Restore once on mount; kind/targetName are fixed for this mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (rows === null || !meta) return;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({
+        kind, targetName, meta, rows, registry, applyClass, applySubject, savedAt: Date.now(),
+      }));
+    } catch { /* storage full/private mode: preview still works in memory */ }
+  }, [storageKey, kind, targetName, meta, rows, registry, applyClass, applySubject]);
 
   const busy = previewing || saving;
   const validations = useMemo(() => (rows ? validateRows(kind, rows) : []), [kind, rows]);
@@ -282,6 +322,8 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
   const newSubjects = !isStudents && rows ? newNames(rows.map((r) => r.subject), subjectNames) : [];
 
   const clearPreview = () => {
+    clearStoredPreview();
+    setResumed(false);
     setFile(null);
     setMeta(null);
     setRows(null);
@@ -300,6 +342,8 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
   const chooseFile = (chosen: File | null) => {
     // A different file makes any preview below stale — clear it so the
     // teacher can never save rows from a previous file by mistake.
+    clearStoredPreview();
+    setResumed(false);
     setMeta(null);
     setRows(null);
     setResult(null);
@@ -340,6 +384,7 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
         warnings: Array.isArray(data.warnings) ? data.warnings.map(str).filter(Boolean) : [],
       });
       setRegistry(data.registry_options || data.canonical_registry || {classes:[],subjects:[]});
+      setResumed(false);
       setRows(extracted);
       setPage(1);
       // Pre-fill the apply-to-all helpers when the file has one obvious value.
@@ -530,6 +575,13 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
           ? 'Expected data: student name, registration number and class / section. Column names and order can vary.'
           : 'Expected data: subject, class / section, question, options A–D, correct answer (A–D) and difficulty. Column names and order can vary.'}
       </p>
+
+      {resumed && rows !== null && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
+          <span>Resumed your unsaved {noun} import{meta?.fileName ? ` from ${meta.fileName}` : ''} — your edits were kept on this PC. Save when ready, or discard it.</span>
+          <button type="button" className="btn-ghost btn-sm shrink-0" onClick={cancelPreview} disabled={busy}>Discard resumed import</button>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">

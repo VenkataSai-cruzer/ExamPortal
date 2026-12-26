@@ -15,6 +15,7 @@ interface Device {
   app_version: string | null;
   update_status?: string | null;
   protocol_version?: number | null;
+  legacy_copy?: number | null;
   compatibility?: { status: string; allowed: boolean; message: string } | null;
   is_active: number;
   approved: number;
@@ -245,6 +246,7 @@ export default function Kiosks() {
   const onlineUnassigned = devices.filter((d) => d.is_active && d.online && missingAssignment(d));
   const readyCount = devices.filter(isReadyPc).length;
   const waitingApproval = devices.filter((d) => d.is_active && !d.approved).length;
+  const legacyCopyCount = devices.filter((d) => d.is_active && d.legacy_copy).length;
   const pcName = (d: Device) => d.device_label || d.hostname || d.ip_address || 'Lab PC';
 
   const visibleDevices = devices.filter((d) =>
@@ -290,6 +292,7 @@ export default function Kiosks() {
             {readyCount} ready to use
             {onlineUnassigned.length > 0 && <span className="font-semibold text-amber-700"> · {onlineUnassigned.length} online but not assigned (not counted)</span>}
             {waitingApproval > 0 && <> · {waitingApproval} waiting for approval</>}
+            {legacyCopyCount > 0 && <span className="font-semibold text-amber-700"> · {legacyCopyCount} with old all-users copy to uninstall</span>}
           </span>
         </div>
       )}
@@ -351,6 +354,7 @@ export default function Kiosks() {
                         ) : (
                           <span className="badge-neutral">Approved — switch PC on</span>
                         )}
+                        {!!d.legacy_copy && <span className="badge-warning" title="An older all-users Proctify Student Kiosk is installed on this PC. Uninstall the old copy on that PC (Settings > Apps, needs admin) so only the current per-user copy runs and updates need no UAC.">Old all-users copy — uninstall</span>}
                         {d.health_flagged && <span className="badge-warning" title={(d.flag_reasons || []).join('; ')}>Needs attention</span>}
                         {(d.flag_reasons || []).map((reason) => <div key={reason} className="text-xs text-amber-700">{reason}</div>)}
                       </td>

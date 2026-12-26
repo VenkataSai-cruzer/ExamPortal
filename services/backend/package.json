@@ -1,6 +1,6 @@
 {
   "name": "cbt-backend",
-  "version": "0.1.0-beta.7",
+  "version": "0.1.0-beta.8",
   "description": "Offline CBT Examination System - Backend Server",
   "main": "src/server.js",
   "scripts": {

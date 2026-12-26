@@ -118,3 +118,5 @@ deployment/cctv/config/*.bak-*
 build-resources/
 
 deployment/cctv/config/config.yml
+playwright-report/
+tests/e2e/.tmp-data/

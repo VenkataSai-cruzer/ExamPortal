@@ -4,11 +4,11 @@ test('teacher visible update status/check/feedback',()=>{const s=read('apps/teac
  assert.match(s,/channel = 'teacher'/);assert.match(s,/allowPrerelease = app\.getVersion\(\)\.includes\('-'\)/);
  assert.match(s,/Version \$\{app\.getVersion\(\)\} — \$\{updateStatus\}/);assert.match(s,/update-not-available/);
  assert.match(s,/download-progress/);assert.match(s,/Restart now/);assert.match(s,/updater\.log/);
- assert.match(s,/30 \* 60 \* 1000/);});
+ assert.match(s,/15 \* 60 \* 1000/);});
 test('kiosk visible check, install only idle',()=>{const s=read('apps/student-kiosk/main.js');const h=read('apps/student-kiosk/setup.html');
  assert.match(s,/channel = 'student'/);assert.match(s,/check-update/);assert.match(h,/Check for updates/);
  assert.doesNotMatch(s,/CAN_AUTO_UPDATE \|\| mainWindow \|\| await examActive\(\)\) return;\n  await autoUpdater\.checkForUpdates/);
- assert.match(s,/Update v\$\{info\.version\} ready/);});
+ assert.match(s,/Update v\$\{info\.version\} ready/);assert.match(s,/installDownloadedUpdateIfIdle/);assert.match(s,/15 \* 60 \* 1000/);assert.doesNotMatch(s,/4 \* 60 \* 60 \* 1000/);});
 test('updater status visible in portal + laboratory',()=>{
  assert.match(read('apps/teacher-installer/main.js'),/updater-status\.json/);
  assert.match(read('services/backend/src/routes/releases.js'),/\/updater-status/);

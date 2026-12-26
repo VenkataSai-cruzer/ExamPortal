@@ -1085,7 +1085,7 @@ async function checkForUpdates(manual = false) {
 }
 function startUpdateSchedule() {
   setTimeout(() => checkForUpdates(false), 10_000);
-  updateCheckTimer = setInterval(() => checkForUpdates(false), 30 * 60 * 1000);
+  updateCheckTimer = setInterval(() => checkForUpdates(false), 15 * 60 * 1000);
   if (typeof updateCheckTimer.unref === 'function') updateCheckTimer.unref();
 }
 // Probe-bind the chosen port the same way the backend will (0.0.0.0).

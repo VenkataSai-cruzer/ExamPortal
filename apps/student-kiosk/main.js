@@ -89,14 +89,21 @@ function setupAutoUpdater() {
   autoUpdater.on('update-downloaded', async (info) => {
     updateDownloaded = true;
     logUpdate(`Update v${info.version} ready — installs when idle / on quit`);
-    if (!mainWindow && !(await examActive())) { isQuitting = true; autoUpdater.quitAndInstall(true, true); }
+    await installDownloadedUpdateIfIdle();
   });
   autoUpdater.on('error', (e) => logUpdate(`Update check failed: ${e.message}`));
+}
+async function installDownloadedUpdateIfIdle() {
+  // Downloaded update must not wait forever behind a status window or a
+  // finished exam: retry on every schedule tick until truly idle.
+  if (!updateDownloaded || mainWindow || await examActive()) return false;
+  isQuitting = true; autoUpdater.quitAndInstall(true, true); return true;
 }
 async function checkReleaseUpdate() {
   // Checking/downloading must never be blocked by exam state (that made
   // updates silently never happen); only installing waits for idle.
   if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) { logUpdate(updateStatus); return updateStatus; }
+  if (await installDownloadedUpdateIfIdle()) return updateStatus;
   logUpdate('Checking for updates…');
   try { await autoUpdater.checkForUpdates(); } catch (_) { /* error event reports */ }
   return updateStatus;
@@ -804,11 +811,13 @@ app.whenReady().then(() => {
   }
   serverUrl = loadConfig();
   setupAutoUpdater();
+  // Schedule in EVERY mode: double-click/status launch previously never
+  // checked, and a 4-hour interval made a fresh release invisible.
+  setTimeout(checkReleaseUpdate, 60000);
+  updateTimer = setInterval(checkReleaseUpdate, 15 * 60 * 1000);
   if (AGENT_MODE) {
     startBundledAgent();
     deviceToken = loadDeviceToken();
-    setTimeout(checkReleaseUpdate, 60000);
-    updateTimer = setInterval(checkReleaseUpdate, 4 * 60 * 60 * 1000);
     return;
   }
   const hasAssignment = !!app.commandLine.getSwitchValue('assignment-token') ||

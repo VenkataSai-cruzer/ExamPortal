@@ -346,6 +346,27 @@ function importExamPackage(db, pkg) {
   const key = decrypt(pkg.answer_key_encrypted);
   const keyMap = new Map((key || []).map((x) => [String(x.external_id), x]));
   const mode = normalizeSeatingMode(pkg.seating?.mode);
+  // Identity validation: duplicate admission numbers or questions
+  // without an answer key must fail loudly, never silently overwrite
+  // a student or default the key to 'A'.
+  const seenAdmissions = new Set();
+  for (const st of pkg.students || []) {
+    if (!st?.admission_number) throw new Error('Package has a student without admission number. Fix in Faculty Portal and publish again.');
+    const key = String(st.admission_number).trim().toLowerCase();
+    if (seenAdmissions.has(key)) throw new Error(`Package has duplicate admission number ${st.admission_number}. Fix in Faculty Portal and publish again.`);
+    seenAdmissions.add(key);
+    if (!st.surname && !st.first_name) throw new Error(`Package student ${st.admission_number} has no name. Fix in Faculty Portal and publish again.`);
+  }
+  for (const q of pkg.questions || []) {
+    const k = keyMap.get(String(q.external_id));
+    const type = q.question_type || 'mcq';
+    if (type === 'mcq' && !(k && ['A','B','C','D'].includes(k.correct_option))) {
+      throw new Error('Package has a question without a valid answer key (A-D). Fix in Faculty Portal and publish again.');
+    }
+    if (!q.question_text || !q.option_a || !q.option_b) {
+      throw new Error('Package has an incomplete question (text/options missing). Fix in Faculty Portal and publish again.');
+    }
+  }
   const packageStudents = [...(pkg.students || [])]
     .filter((s) => s?.admission_number)
     .sort(admissionOrder);
@@ -505,7 +526,7 @@ function importExamPackage(db, pkg) {
              correct_option,question_type,model_answer,difficulty,image_path)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
             .run(qSubjectId, qClassId, q.question_text, q.option_a, q.option_b, q.option_c,
-              q.option_d, k.correct_option || 'A', q.question_type || 'mcq',
+              q.option_d, k.correct_option || null, q.question_type || 'mcq',
               k.model_answer || null, q.difficulty || 'medium', q.image_path || null).lastInsertRowid,
         };
       } else {

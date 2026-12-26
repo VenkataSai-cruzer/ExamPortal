@@ -19,7 +19,7 @@ async function runExam(examId) {
   await axios.post(`${BASE}/api/admin/seating/plans/${plan.data.planId}/lock`, {}, { headers: admin });
   await axios.post(`${BASE}/api/exams/${examId}/publish-seating`, {}, { headers: admin });
   await axios.post(`${BASE}/api/exams/${examId}/start-kiosk`, {}, { headers: admin });
-  await axios.post(`${BASE}/api/exams/${examId}/start-exam`, {}, { headers: admin });
+  await axios.post(`${BASE}/api/exams/${examId}/start-exam`, { confirmOverride: true }, { headers: admin });
   const launch = (await axios.post(`${BASE}/api/admin/kiosks/start`, { examId, planId: plan.data.planId }, { headers: admin })).data;
   const sets = [];
   for (const r of launch.results) {

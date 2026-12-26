@@ -867,9 +867,25 @@ router.post('/:id/start-exam', (req, res) => {
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (exam.flow_state === 'live') return res.json({ message: 'Exam already started.', flow_state: 'live' });
   if (exam.flow_state !== 'kiosk_lobby') return res.status(409).json({ error: 'Start Kiosk first so students are in the lobby, then Start Exam.' });
+  // Readiness gate: never start blind. Teacher may override explicitly
+  // (absent/unseated handled in Live Monitor), counts are returned either way.
+  const presence = presenceCounts(db, exam.id);
+  const studentsTotal = exam.class_id
+    ? db.prepare('SELECT COUNT(*) as c FROM students WHERE class_id = ? AND active = 1').get(exam.class_id).c
+    : db.prepare('SELECT COUNT(*) as c FROM students WHERE active = 1').get().c;
+  const expectedPresent = Math.max(0, studentsTotal - presence.absent);
+  const notConfirmed = Math.max(0, expectedPresent - presence.confirmed);
+  if (notConfirmed > 0 && req.body?.confirmOverride !== true) {
+    return res.status(409).json({
+      error: `${notConfirmed} of ${expectedPresent} expected student(s) are not in the lobby yet (${presence.confirmed} confirmed, ${presence.absent} absent). Wait for them, mark absent, or start anyway.`,
+      code: 'LOBBY_NOT_READY', expectedPresent, confirmed: presence.confirmed,
+      notConfirmed, absent: presence.absent,
+    });
+  }
   const autoBackup = fireAutoBackup('before-start-exam', exam, req);
+  const commonEndsAt = new Date(Date.now() + exam.duration_minutes * 60000).toISOString();
   db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now'), scheduled_date = date('now','localtime'), scheduled_time = strftime('%H:%M','now','localtime'), flow_state = 'live', paused_at = NULL, pause_reason = NULL WHERE id = ?`).run(exam.id);
+    db.prepare(`UPDATE exams SET is_released = 1, released_at = datetime('now'), common_ends_at = ?, scheduled_date = date('now','localtime'), scheduled_time = strftime('%H:%M','now','localtime'), flow_state = 'live', paused_at = NULL, pause_reason = NULL WHERE id = ?`).run(commonEndsAt, exam.id);
     ensureSnapshot(exam.id);
   })();
   try { const io = req.app.get('io'); if (io) io.to('students').emit('exam:released', { examId: exam.id, title: exam.title }); } catch (e) {}
@@ -960,6 +976,10 @@ router.post('/:id/resume', (req, res) => {
     const updSession = db.prepare('UPDATE device_sessions SET expires_at = ? WHERE id = ?');
     for (const s of sessions) {
       updSession.run(new Date(new Date(s.expires_at).getTime() + pausedMs).toISOString(), s.id);
+    }
+    if (exam.common_ends_at) {
+      db.prepare('UPDATE exams SET common_ends_at = ? WHERE id = ?')
+        .run(new Date(new Date(exam.common_ends_at).getTime() + pausedMs).toISOString(), exam.id);
     }
     db.prepare('UPDATE exams SET paused_at = NULL, pause_reason = NULL WHERE id = ?').run(exam.id);
   })();

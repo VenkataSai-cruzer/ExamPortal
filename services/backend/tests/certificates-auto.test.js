@@ -64,7 +64,7 @@ async function runExam(title, isPractice, answersByRoll) {
   await axios.post(`${BASE}/api/admin/seating/plans/${plan.data.planId}/lock`, {}, { headers: admin });
   await axios.post(`${BASE}/api/exams/${examId}/publish-seating`, {}, { headers: admin });
   await axios.post(`${BASE}/api/exams/${examId}/start-kiosk`, {}, { headers: admin });
-  await axios.post(`${BASE}/api/exams/${examId}/start-exam`, {}, { headers: admin });
+  await axios.post(`${BASE}/api/exams/${examId}/start-exam`, { confirmOverride: true }, { headers: admin });
   const live = (await axios.get(`${BASE}/api/admin/live/exams/${examId}`, { headers: admin })).data;
   const launch = (await axios.post(`${BASE}/api/admin/kiosks/start`, { examId, planId: live.planId }, { headers: admin })).data;
   for (const stu of live.students) {

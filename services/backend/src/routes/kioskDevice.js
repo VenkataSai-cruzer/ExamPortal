@@ -207,6 +207,36 @@ router.post('/heartbeat', requireDevice, (req, res) => {
       }
     }
   }
+  // Mid-exam reboot reconciliation: PC comes back (agent heartbeat)
+  // but kiosk window is gone. Original START was acked long ago and
+  // presence exists, so launch-retry never fired. If assignment is
+  // lobby/live, attempt not submitted, and student screen proof
+  // (presence/attempt last_seen) is stale, re-issue START (cooldown
+  // 60s via latest command age) so exam auto-reopens after login.
+  if (agent && compatibility.allowed) {
+    try {
+      const { currentAssignment } = require('../utils/kioskLaunch');
+      const cur = currentAssignment(canonical.device_id);
+      if (cur) {
+        const examRow = db.prepare('SELECT flow_state FROM exams WHERE id=?').get(cur.examId);
+        const attempt = db.prepare('SELECT status,last_seen_at FROM exam_attempts WHERE exam_id=? AND student_id=?').get(cur.examId, cur.studentId);
+        const presenceRow = db.prepare('SELECT status,updated_at FROM exam_presence WHERE exam_id=? AND student_id=?').get(cur.examId, cur.studentId);
+        const staleMs = Number(process.env.CBT_KIOSK_REOPEN_STALE_MS) || 45000;
+        const proofAt = attempt?.last_seen_at || presenceRow?.updated_at;
+        const proofAge = proofAt ? Date.now() - new Date(String(proofAt).replace(' ','T') + (String(proofAt).endsWith('Z')?'':'Z')).getTime() : Infinity;
+        const latestStart = db.prepare(`SELECT created_at FROM device_commands WHERE device_id=? AND command='START_KIOSK' ORDER BY id DESC LIMIT 1`).get(canonical.device_id);
+        const startAge = latestStart ? Date.now() - new Date(String(latestStart.created_at).replace(' ','T')+'Z').getTime() : Infinity;
+        const submitted = attempt && attempt.status !== 'in_progress';
+        if (examRow && ['kiosk_lobby','live'].includes(examRow.flow_state)
+            && !submitted && presenceRow?.status !== 'absent'
+            && proofAge > staleMs && startAge > 60000) {
+          db.prepare(`INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`)
+            .run(canonical.device_id, 'START_KIOSK', JSON.stringify({ examId: cur.examId, studentId: cur.studentId, reopen: true }));
+          logActivity('kiosk', 'KIOSK_REOPEN_AFTER_REBOOT', `${canonical.device_id} exam=${cur.examId} proof_age_ms=${Math.round(proofAge)}`, ip);
+        }
+      }
+    } catch (e) { console.error('kiosk reopen reconciliation failed:', e.message); }
+  }
   let command = null;
   if (agent && compatibility.allowed) {
     // A CHECK_UPDATE queued after a Start/Stop must never shadow it:

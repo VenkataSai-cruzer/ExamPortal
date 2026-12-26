@@ -1,6 +1,6 @@
 {
   "name": "cbt-kiosk-agent",
-  "version": "0.1.0-beta.8",
+  "version": "0.1.0-beta.9",
   "description": "Background Kiosk Agent for on-demand CBT kiosk launch",
   "main": "agent.js",
   "private": true,

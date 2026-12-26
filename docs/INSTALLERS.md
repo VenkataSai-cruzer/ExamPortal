@@ -93,6 +93,20 @@ distribution buy an Authenticode certificate and set `CSC_LINK` /
 `CSC_KEY_PASSWORD` GitHub secrets — the release workflow picks them up.
 Not required for college lab use.
 
+## Windows install scope (per-machine, deliberate)
+Both Windows installers are per-machine (`perMachine: true`), so an
+update shows one UAC prompt. Per-user was evaluated for beta.9 and
+rejected as an unsafe silent migration: Teacher's installer adds the
+private/domain firewall rules for the lab server (needs elevation;
+without them kiosks cannot connect), and Student's installer registers
+the agent in HKLM Run so it starts for every lab account, including a
+dedicated student login different from the installing admin. A per-user
+build would install beside the per-machine copy, leave the old HKLM
+autostart pointing at the old version, and break those two behaviours.
+Revisit only with a tested migration (elevated removal of the old
+per-machine install + firewall/autostart replacement) on a real
+Windows lab PC — do not flip `perMachine` alone.
+
 ## Auto-update
 Teacher and Student Kiosk use separate electron-updater channels
 (`teacher` / `student`) from the same GitHub Release, so update metadata

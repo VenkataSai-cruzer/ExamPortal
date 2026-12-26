@@ -12,6 +12,14 @@
 ; Uninstall removes the task and Run entry but preserves app data
 ; (device identity), so reinstalling keeps the same approved PC in
 ; the teacher's Laboratory.
+!macro customHeader
+  ; Per-user installer must NEVER elevate: asInvoker means Windows
+  ; shows no UAC prompt even when a legacy all-users copy exists
+  ; (beta.12 update still prompted). Legacy copy stays for one-time
+  ; manual uninstall, warned in customInstall.
+  RequestExecutionLevel user
+!macroend
+
 !macro customInit
   ; Force per-user install even when a legacy all-users copy exists:
   ; otherwise NSIS detects the per-machine install and elevates to

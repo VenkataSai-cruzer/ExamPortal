@@ -167,6 +167,17 @@ async function ensureServerUrl() {
     serverUrl = '';
   }
   for (;;) {
+    // Re-probe the saved address every round: this PC may boot before
+    // the Teacher, and UDP discovery replies can be firewall-blocked
+    // while plain TCP to the saved address works once Teacher is up.
+    // Searching by UDP only left such PCs offline forever (beta.12).
+    const saved = ((loadConfig() || {}).serverUrl || '').replace(/\/+$/, '');
+    if (saved && await probeServerUrl(saved, { timeoutMs: 2000 })) {
+      serverUrl = saved;
+      log(`Teacher answering at saved address ${serverUrl}`);
+      writeStatus({ state: 'connecting', message: 'Teacher found. Registering this PC…', serverUrl });
+      return serverUrl;
+    }
     writeStatus({ state: 'searching', message: 'Searching for Teacher on this PC and the lab network…', serverUrl: null });
     const found = await discoverServers({ verify: true });
     if (found.length) {

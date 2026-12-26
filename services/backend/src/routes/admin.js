@@ -7,6 +7,7 @@ const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity, verifyActivityChain } = require('../utils/activityLog');
 const { getLocalIPs, getPrimaryLocalIP } = require('../utils/network');
 const clientTracker = require('../utils/clientTracker');
+const { isDeviceOnline } = require('../utils/labDevices');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
@@ -28,12 +29,19 @@ router.get('/diagnostics', (req, res) => {
 // -------------------- Server / Network status --------------------
 router.get('/server-status', (req, res) => {
   const clients = clientTracker.getUniqueClients();
+  // Header count must match Laboratory: approved, active PCs with a fresh
+  // heartbeat. connectedClients only counts student exam/lobby sockets, so
+  // idle online PCs read as 0 in the header while Laboratory showed them online.
+  const onlinePcs = db.prepare(
+    'SELECT last_heartbeat FROM kiosk_devices WHERE approved = 1 AND is_active = 1'
+  ).all().filter((d) => isDeviceOnline(d)).length;
   res.json({
     status: 'online',
     localIPs: getLocalIPs(),
     primaryIP: getPrimaryLocalIP(),
     port: process.env.PORT || 3000,
     connectedClients: clients.length,
+    onlinePcs,
     clients,
     uptimeSeconds: Math.floor(process.uptime()),
   });

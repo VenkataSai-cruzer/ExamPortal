@@ -114,7 +114,7 @@ export default function AdminLayout() {
         if (!mounted) return;
         setPrimaryIP(res.data.primaryIP);
         setPort(res.data.port);
-        setConnectedCount(res.data.connectedClients);
+        setConnectedCount(res.data.onlinePcs ?? res.data.connectedClients);
         const up = typeof res.data.uptimeSeconds === 'number' ? res.data.uptimeSeconds : null;
         const restarted = wasDownRef.current || (up !== null && lastUptimeRef.current !== null && up < lastUptimeRef.current);
         if (up !== null) lastUptimeRef.current = up;
@@ -332,10 +332,10 @@ export default function AdminLayout() {
             {/* Connected: unique students, not sockets or lab PCs */}
             <div
               className="flex items-center gap-1.5 text-xs font-medium text-gray-600"
-              title="Students currently connected (each student counted once)"
+              title="Lab PCs online (same count as Laboratory)"
             >
               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${serverState === 'down' ? 'bg-red-500' : 'bg-emerald-500'}`} />
-              {connectedCount ?? '—'}<span className="hidden sm:inline">students online</span>
+              {connectedCount ?? '—'}<span className="hidden sm:inline">PCs online</span>
             </div>
 
             {/* Account — top-right, like real product apps */}

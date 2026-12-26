@@ -68,8 +68,8 @@ npm run installers:validate
 npm run dist:teacher
 npm run dist:student
 ```
-Beta release: versions are aligned at `0.1.0-beta.7`. When the owner
-approves, push ONE tag `v0.1.0-beta.7` (tag must match `package.json`
+Beta release: versions are aligned at `0.1.0-beta.8`. When the owner
+approves, push ONE tag `v0.1.0-beta.8` (tag must match `package.json`
 versions exactly). The workflow publishes it as a GitHub
 **prerelease**; the website Downloads page lists prereleases labelled
 **Beta release**, and beta installs auto-update only to newer beta

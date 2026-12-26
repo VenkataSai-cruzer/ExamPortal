@@ -30,3 +30,21 @@ test('in-app update controls + update all student PCs',()=>{
  assert.match(read('apps/teacher/src/components/AdminLayout.tsx'),/Update now/);
  assert.match(read('apps/teacher/src/pages/admin/SystemUpdates.tsx'),/Restart &amp; install/);
  assert.match(read('apps/teacher/src/pages/admin/Kiosks.tsx'),/Update all student PCs/);});
+test('update feed is generic public Pages feed, not GitHub channel match',()=>{
+ // Regression (beta.6): GitHub provider + channel teacher/student never
+ // matches -beta.N tags -> "No published versions on GitHub" on every
+ // check, even though the repo and teacher.yml are public.
+ for(const [comp,pkg] of [['teacher','apps/teacher-installer/package.json'],['student','apps/student-kiosk/package.json']]){
+  const pub=JSON.parse(read(pkg)).build.publish[0];
+  assert.equal(pub.provider,'generic',comp);
+  assert.equal(pub.url,`https://proctify.pages.dev/updates/${comp}/`,comp);
+  assert.equal(pub.channel,comp,comp);
+  for(const suffix of ['','-linux']){
+   const feed=read(`apps/website/public/updates/${comp}/${comp}${suffix}.yml`);
+   assert.match(feed,/^version: \d+\.\d+\.\d+/m);
+   assert.match(feed,/url: https:\/\/github\.com\/VenkataSai-cruzer\/ExamPortal\/releases\/download\//);
+   assert.doesNotMatch(feed,/^\s*- url: Proctify-/m);
+  }
+ }
+ assert.match(read('apps/website/scripts/update-release-manifest.mjs'),/updates/);
+});

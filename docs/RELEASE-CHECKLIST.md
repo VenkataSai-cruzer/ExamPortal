@@ -35,7 +35,11 @@ website is only for first installs.
    AppImage, `teacher.yml`, `student.yml`, `teacher-linux.yml`,
    `student-linux.yml`, blockmaps, `SHA256SUMS.txt`. Missing Student
    AppImage (beta.4) breaks Student AppImage auto-update.
-5. **Update the website manifest after publish**:
+5. **Update the website manifest AND update feed after publish**:
+   the same script regenerates `apps/website/public/updates/<component>/`
+   (`teacher.yml`/`student.yml` + linux variants, absolute asset URLs).
+   Installed apps read that feed from proctify.pages.dev — if this step
+   is skipped, Downloads updates but auto-update never sees the release.
    `node apps/website/scripts/update-release-manifest.mjs v0.1.0-beta.N`
    then PR + merge. Never before publish — dead download links.
 6. **Prove auto-update**: previous beta installed → tray/portal
@@ -49,9 +53,15 @@ website is only for first installs.
   installed version, channel, last status/error. Raw log:
   `updater.log` + `updater-status.json` in the Teacher app data folder.
 - Student: Laboratory shows each PC's real version and update status.
-- Beta builds follow beta releases (`allowPrerelease`); stable builds
-  never see betas. Teacher checks 10 s after launch, then every
-  30 minutes; Student every 5 minutes, installs only when no exam runs.
+- Update feed: generic provider on the public website
+  (`proctify.pages.dev/updates/teacher|student/`), yml URLs pointing at
+  the public GitHub release assets. Do NOT switch back to the GitHub
+  provider with channel teacher/student: electron-updater matches the
+  channel against the tag prerelease identifier (`beta`), so checks
+  fail with "No published versions on GitHub" even on a public repo
+  (beta.6 root cause, 2026-12-26; see docs/UPDATE-FEED.md).
+- Teacher checks 10 s after launch, then every 15 minutes; Student
+  every 15 minutes, installs only when idle/no exam.
 - "Not checked yet" / empty status on Windows = restart the Teacher app
   once and re-check; an error line names the exact failure (usually an
   empty/incomplete latest release — see step 3).

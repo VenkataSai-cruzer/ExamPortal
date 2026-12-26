@@ -82,9 +82,8 @@
     },
     "publish": [
       {
-        "provider": "github",
-        "owner": "VenkataSai-cruzer",
-        "repo": "ExamPortal",
+        "provider": "generic",
+        "url": "https://proctify.pages.dev/updates/student/",
         "channel": "student"
       }
     ],

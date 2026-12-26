@@ -22,3 +22,11 @@ test('per-component bump script, validator aligns inside each group',()=>{
    assert.ok(bump.includes(p),p);
  assert.match(bump,/teacher-v/);assert.match(bump,/student-v/);
  assert.match(read('scripts/validate-installers.js'),/package versions aligned/);});
+test('in-app update controls + update all student PCs',()=>{
+ assert.match(read('services/backend/src/routes/releases.js'),/updater-command/);
+ assert.match(read('services/backend/src/routes/releases.js'),/student-update/);
+ assert.match(read('services/backend/src/routes/releases.js'),/kiosk:update-check/);
+ assert.match(read('services/kiosk-agent/agent.js'),/--check-update/);
+ assert.match(read('apps/teacher/src/components/AdminLayout.tsx'),/Update now/);
+ assert.match(read('apps/teacher/src/pages/admin/SystemUpdates.tsx'),/Restart &amp; install/);
+ assert.match(read('apps/teacher/src/pages/admin/Kiosks.tsx'),/Update all student PCs/);});

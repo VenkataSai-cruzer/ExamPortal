@@ -252,7 +252,40 @@ router.get('/updater-status', (req, res) => {
     } catch (_) { /* try next */ }
   }
   res.json({ available: false,
-    status: 'No updater status reported yet. On Windows/AppImage the Teacher checks 10 seconds after launch, then every 30 minutes; the .deb package updates manually. If this stays empty on Windows, restart the Teacher app once.' });
+    status: 'No updater status reported yet. On Windows/AppImage the Teacher checks 10 seconds after launch, then every 15 minutes; the .deb package updates manually. If this stays empty on Windows, restart the Teacher app once.' });
+});
+
+// In-app update controls (real-app flow): portal writes a command file the
+// Teacher Electron shell polls; no tray hunt, no manual download.
+router.post('/updater-command', requireFacultyScope, (req, res) => {
+  const action = req.body && req.body.action;
+  if (!['check', 'restart'].includes(action)) return res.status(400).json({ error: 'action must be check or restart' });
+  const file = process.env.CBT_UPDATER_COMMAND_FILE || path.join(DATA_DIR, '..', 'updater-command.json');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ id: Date.now(), action, at: new Date().toISOString() }));
+  } catch (e) { return res.status(500).json({ error: 'Could not reach Teacher app: ' + e.message }); }
+  res.json({ message: action === 'check' ? 'Checking for Teacher update…' : 'Restarting Teacher to install update…' });
+});
+
+// Update all / one student PC: command over the existing device channel;
+// agent triggers its updater, install only when idle/no exam, version +
+// update_status heartbeat back into Laboratory for confirmation.
+router.post('/student-update', requireFacultyScope, (req, res) => {
+  const deviceId = req.body && req.body.device_id;
+  const devices = deviceId
+    ? db.prepare('SELECT device_id FROM kiosk_devices WHERE device_id = ? AND is_active = 1').all(deviceId)
+    : db.prepare('SELECT device_id FROM kiosk_devices WHERE is_active = 1 AND approved = 1').all();
+  if (!devices.length) return res.status(404).json({ error: 'No approved student PCs found.' });
+  const io = req.app.get('io');
+  for (const d of devices) {
+    const cmd = db.prepare(`INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`)
+      .run(d.device_id, 'CHECK_UPDATE', JSON.stringify({}));
+    db.prepare(`UPDATE kiosk_devices SET update_status = 'Update requested from Teacher…' WHERE device_id = ?`).run(d.device_id);
+    if (io) io.to(`device:${d.device_id}`).emit('kiosk:update-check', { commandId: cmd.lastInsertRowid });
+  }
+  logActivity('admin', 'STUDENT_UPDATE_REQUESTED', `devices=${devices.length}`, req.ip);
+  res.json({ message: `Update requested on ${devices.length} student PC(s). Each installs when idle (no exam) and reports its new version in Laboratory.`, count: devices.length });
 });
 
 router.get('/:id', (req, res) => {

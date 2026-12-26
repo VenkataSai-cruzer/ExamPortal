@@ -70,6 +70,14 @@ export default function AdminLayout() {
   // "nobody online" even while students are connected.
   const [connectedCount, setConnectedCount] = useState<number | null>(null);
   const [serverState, setServerState] = useState<'ok' | 'down' | 'restarted'>('ok');
+  const [updateBanner, setUpdateBanner] = useState<any>(null);
+  useEffect(() => {
+    const poll = () => api.get('/admin/releases/updater-status').then((r) => {
+      const u = r.data;
+      setUpdateBanner(u && u.available && (u.updateReady || /downloading|ready/i.test(u.status || '')) ? u : null);
+    }).catch(() => {});
+    poll(); const t = setInterval(poll, 30000); return () => clearInterval(t);
+  }, []);
   const lastUptimeRef = useRef<number | null>(null);
   const wasDownRef = useRef(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -393,6 +401,12 @@ export default function AdminLayout() {
             {serverState === 'restarted' && (
               <div className="card p-3 mb-4 text-sm text-emerald-800 bg-emerald-50 border-emerald-200/40" role="status">
                 Server restarted / reconnected — live counts are fresh again. Reload the page if any figure still looks stale.
+              </div>
+            )}
+            {updateBanner && pathname !== '/admin/system-updates' && (
+              <div className="card p-3 mb-4 text-sm flex flex-wrap items-center justify-between gap-2" role="status">
+                <span>{updateBanner.updateReady ? 'Teacher update downloaded — restart to install. Exam data is kept.' : updateBanner.status}</span>
+                <NavLink to="/admin/system-updates" className="btn-primary btn-sm">Update now</NavLink>
               </div>
             )}
             <Outlet />

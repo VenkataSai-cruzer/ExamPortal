@@ -264,6 +264,7 @@ export default function Kiosks() {
           <p className="page-subtitle">One-time setup: install Student Kiosk on every lab PC, approve each PC here, set its permanent system number (PC-001) and physical row/seat. Normal seating follows this layout. <a className="text-brand-600 hover:underline" href="/admin/seating">Seating</a> · <a className="text-brand-600 hover:underline" href="/admin/cctv">CCTV</a> · <a className="text-brand-600 hover:underline" href="/admin/lab-companion">Lab Companion</a></p>
         </div>
         <div className="flex gap-2">
+          {tab === 'devices' && <button className="btn-primary" onClick={async () => { try { const r = await api.post('/admin/releases/student-update', {}); showToast(r.data.message); loadAll(); } catch (err) { showToast(apiErrorMessage(err), 'error'); } }}>Update all student PCs</button>}
           {tab === 'releases' && <button className="btn-primary" onClick={() => setReleaseModal(true)}>Upload kiosk update</button>}
           {tab === 'deployments' && <button className="btn-primary" onClick={() => setDeployModal(true)}>Record update</button>}
         </div>
@@ -373,6 +374,7 @@ export default function Kiosks() {
                           <button className="btn-ghost btn-sm" disabled={busyId === `device-${d.id}`} onClick={() => d.is_active
                             ? setConfirmAction({ title: 'Deactivate this PC?', message: `${d.system_number || d.hostname || d.device_id} will not be used for seating or exams until reactivated.`, label: 'Deactivate', run: () => toggleActive(d) })
                             : toggleActive(d)}>{d.is_active ? 'Deactivate' : 'Activate'}</button>
+                          {!!d.is_active && d.online && <button className="btn-secondary btn-sm" onClick={async () => { try { const r = await api.post('/admin/releases/student-update', { device_id: d.device_id }); showToast(r.data.message); loadAll(); } catch (err) { showToast(apiErrorMessage(err), 'error'); } }}>Update</button>}
                           <button className="btn-ghost btn-sm text-red-700" onClick={() => setConfirmAction({ title: 'Delete this PC?', message: `Delete ${d.system_number || d.hostname || d.device_id}? It must register again before it can be used. Seating assignments for it may break.`, label: 'Delete', run: () => deleteDevice(d) })}>Delete</button>
                         </div>
                       </td>

@@ -752,6 +752,7 @@ if (!gotLock) {
     for (const a of argv) {
       if (a.startsWith('--server-url=')) serverUrl = a.slice('--server-url='.length).replace(/\/+$/, '');
     }
+    if (argv.includes('--check-update')) { checkReleaseUpdate(); return; }
     if (argv.includes('--agent')) return; // autostart while already running
     if (!newToken) {
       // Plain double-click: always show visible status, even when the

@@ -1,12 +1,12 @@
-version: 0.1.0-beta.13
+version: 2.0.0-beta.1
 files:
-  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.13/Proctify-Teacher-0.1.0-beta.13-linux-x86_64.AppImage
-    sha512: 637z1+RtArimQZ5ClfyTG4w1rHQ2juhus089Ms+w/SAOT1H+iQ0iASBxtQ39UVdFYbQTntZSGX343UNrJqTYcQ==
-    size: 236652135
-    blockMapSize: 247419
-  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.13/Proctify-Teacher-0.1.0-beta.13-linux-amd64.deb
-    sha512: c9/1kIKESTVqcOwzKAynKxMzaHOnYbeLTGACg3NKoK3jRD9sV0qPOF3S95iJcGOIiyreqULXg+QaNC1bHjOKwg==
-    size: 157196650
-path: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.13/Proctify-Teacher-0.1.0-beta.13-linux-x86_64.AppImage
-sha512: 637z1+RtArimQZ5ClfyTG4w1rHQ2juhus089Ms+w/SAOT1H+iQ0iASBxtQ39UVdFYbQTntZSGX343UNrJqTYcQ==
-releaseDate: '2026-12-26T13:25:29.229Z'
+  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.1/Proctify-Teacher-2.0.0-beta.1-linux-x86_64.AppImage
+    sha512: /8UA16dZOvk8CXDNJsfyFdkx04xyReJaSJicLY5MHWAOV/JiZaLMRBqgmTYG5ic8DIMA2q6W/h9EsPODOOTsxw==
+    size: 236647990
+    blockMapSize: 247370
+  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.1/Proctify-Teacher-2.0.0-beta.1-linux-amd64.deb
+    sha512: /oODhLbv0Wx+y5eXYmWezan2xJAt3ZfhLESpDcLI+MaZtZ/QdTGC7xDRQ9CYlD4a9U6PtMlYKV6TOHXy3SmFKA==
+    size: 157172522
+path: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.1/Proctify-Teacher-2.0.0-beta.1-linux-x86_64.AppImage
+sha512: /8UA16dZOvk8CXDNJsfyFdkx04xyReJaSJicLY5MHWAOV/JiZaLMRBqgmTYG5ic8DIMA2q6W/h9EsPODOOTsxw==
+releaseDate: '2026-12-26T14:17:04.860Z'

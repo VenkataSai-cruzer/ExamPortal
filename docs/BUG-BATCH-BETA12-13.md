@@ -60,6 +60,15 @@ import-conflict UI, End Exam flush acknowledgement. Re-add one by one with
 regression tests; do not bulk-reintroduce. Remaining audit P1 list:
 faculty labels, CCTV retry, import resume, old-copy flag in Laboratory.
 
+Re-added since: End Exam flush acknowledgement + seating stability on
+re-receive (with regression tests in
+`services/backend/tests/end-flush-seating-stability.test.js`).
+Seating preservation keys on the existing title+subject+class exam
+match; exam identity on rename/republish is still NOT re-added, so
+renaming a draft before republish still creates a new lab exam.
+Still lost: per-lab package rows + Supabase migration, exam identity,
+import-conflict UI. Unproven on two laptops/lab until observed there.
+
 ## Proof still needed on two laptops (one batch)
 
 Student boots before Teacher → online by itself; Laboratory auto-refresh;

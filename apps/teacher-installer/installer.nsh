@@ -21,6 +21,15 @@
 ; On upgrade the old uninstaller runs customUnInstall first and the new
 ; installer re-adds the rules in customInstall; the app re-registers
 ; autostart on its next launch.
+!macro customInit
+  ; Force per-user install even when a legacy all-users copy exists:
+  ; otherwise NSIS detects the per-machine install and elevates to
+  ; remove it, so every silent auto-update shows a UAC prompt nobody
+  ; in the lab can approve. The legacy copy is left for a one-time
+  ; manual uninstall (warned about in customInstall).
+  StrCpy $isForceCurrentInstall "1"
+!macroend
+
 !macro customInstall
   ; Migration from the old per-machine install: this per-user copy
   ; installs beside it and cannot remove it without admin rights.

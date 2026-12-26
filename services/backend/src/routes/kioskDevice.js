@@ -179,7 +179,7 @@ router.post('/heartbeat', requireDevice, (req, res) => {
   // commandId, so re-sending the same id would be swallowed), bounded
   // so a truly broken PC still surfaces as need-attention.
   if (agent && compatibility.allowed) {
-    const retryMs = Number(process.env.CBT_KIOSK_LAUNCH_RETRY_MS) || 15000;
+    const retryMs = Number(process.env.CBT_KIOSK_LAUNCH_RETRY_MS) || 7000; // retry fast: 15s made Start Kiosk feel like 30-60s with cold Electron start
     const latest = db.prepare(`SELECT * FROM device_commands WHERE device_id = ?
       ORDER BY id DESC LIMIT 1`).get(canonical.device_id);
     if (latest && latest.command === 'START_KIOSK'

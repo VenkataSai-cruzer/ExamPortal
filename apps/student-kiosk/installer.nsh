@@ -12,6 +12,15 @@
 ; Uninstall removes the task and Run entry but preserves app data
 ; (device identity), so reinstalling keeps the same approved PC in
 ; the teacher's Laboratory.
+!macro customInit
+  ; Force per-user install even when a legacy all-users copy exists:
+  ; otherwise NSIS detects the per-machine install and elevates to
+  ; remove it, so every silent auto-update shows a UAC prompt nobody
+  ; in the lab can approve. The legacy copy is left for a one-time
+  ; manual uninstall (warned about in customInstall).
+  StrCpy $isForceCurrentInstall "1"
+!macroend
+
 !macro customInstall
   ; Migration from the old per-machine install: this per-user copy
   ; installs beside it and cannot remove it without admin rights.

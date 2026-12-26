@@ -1,6 +1,6 @@
 {
   "name": "cbt-examination-system",
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0-beta.2",
   "description": "Proctify \u2014 offline LAN examination system for college labs",
   "private": true,
   "scripts": {

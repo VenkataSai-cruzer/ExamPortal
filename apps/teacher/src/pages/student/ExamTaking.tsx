@@ -33,7 +33,11 @@ export default function ExamTaking() {
   const [tabWarning, setTabWarning] = useState(false);
   const [teacherWarning, setTeacherWarning] = useState<string | null>(null);
   const [tabSwitchCount, setTabSwitchCount] = useState(0);
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'failed' | 'blocked'>('idle');
+  // Terminal save failure (400/403): retrying the same answer can never
+  // succeed, so it leaves the pending queue and stays visible here until
+  // the teacher helps — it must not loop silently or block submission.
+  const [saveBlocked, setSaveBlocked] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [pendingCount, setPendingCount] = useState(0);
   const [adaptiveBusy, setAdaptiveBusy] = useState(false);
@@ -51,6 +55,8 @@ export default function ExamTaking() {
   const socketRef = useRef<Socket | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const submittedRef = useRef(false);
+  const examEndedRef = useRef(false);
+  const saveInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
   const handleSubmitRef = useRef<(auto?: boolean) => Promise<void>>(async () => {});
 
   const pendingStorageKey = session ? `cbt_pending_answers_${session.attemptId}` : '';
@@ -72,7 +78,16 @@ export default function ExamTaking() {
 
   const attemptSave = useCallback(
     async (questionId: number, selected: string | null, flagged: boolean, clientUpdatedAt: number, text?: string) => {
-      if (!session || pausedRef.current) return;
+      if (!session || pausedRef.current || submittedRef.current) return;
+      // The 5s retry must not stack duplicates of the same pending write
+      // while one is still in flight (a newer answer has a newer
+      // timestamp and is allowed through).
+      const flightKey = `${questionId}:${clientUpdatedAt}`;
+      const inFlight = saveInFlightRef.current.get(flightKey);
+      // Join the in-flight write instead of duplicating it, so the
+      // submit flush waits for it rather than seeing it still pending.
+      if (inFlight) return inFlight;
+      const run = (async () => {
       setSaveStatus('saving');
       try {
         const saveRes = await api.post(`/exam-session/attempt/${session.attemptId}/answer`, {
@@ -83,7 +98,13 @@ export default function ExamTaking() {
           isSkipped: selected === null && !(text && text.trim()),
           clientUpdatedAt,
         });
-        if (saveRes.data && saveRes.data.saved === false) throw new Error('stale');
+        // stale=true: a newer answer for this question is already on the
+        // server, so this write is superseded — that is success, not a
+        // failure. Clear the matching pending entry instead of retrying
+        // it forever and reporting the student offline.
+        if (saveRes.data && saveRes.data.saved === false && saveRes.data.stale !== true) {
+          throw new Error('Answer was not saved.');
+        }
         setIsOnline(true);
         const pending = readPending();
         if (pending[questionId] && pending[questionId].clientUpdatedAt === clientUpdatedAt) {
@@ -91,7 +112,7 @@ export default function ExamTaking() {
           writePending(pending);
         }
         setSaveStatus('saved');
-        window.setTimeout(() => setSaveStatus('idle'), 1500);
+        window.setTimeout(() => setSaveStatus((prev) => (prev === 'saved' ? 'idle' : prev)), 1500);
       } catch (err: any) {
         if (err?.response?.status === 410) {
           if (!submittedRef.current) handleSubmitRef.current(true);
@@ -104,15 +125,53 @@ export default function ExamTaking() {
           setPaused(true);
           setPauseReason(err.response.data.pauseReason || null);
           const pending = readPending();
-          pending[questionId] = { selected, flagged, text, clientUpdatedAt };
-          writePending(pending);
+          if (!pending[questionId] || pending[questionId].clientUpdatedAt <= clientUpdatedAt) {
+            pending[questionId] = { selected, flagged, text, clientUpdatedAt };
+            writePending(pending);
+          }
           return;
         }
-        setIsOnline(false);
+        if (err?.response?.status === 400 || err?.response?.status === 403) {
+          // Terminal: already submitted / locked answer / invalid answer /
+          // device mismatch. Retrying the identical write can never
+          // succeed, so stop retrying it (drop the matching pending entry;
+          // a newer pending answer for the same question is kept and gets
+          // its own attempt) and keep the failure visible. The server did
+          // respond, so this is not an offline state.
+          setIsOnline(true);
+          const pending = readPending();
+          if (pending[questionId] && pending[questionId].clientUpdatedAt === clientUpdatedAt) {
+            delete pending[questionId];
+            writePending(pending);
+          }
+          // An adaptive question that is already locked was finalized
+          // successfully; a leftover pending retry hitting the lock is
+          // not a student-visible failure.
+          const lockedAdaptive = examEndedRef.current || (!!session.adaptive
+            && session.questions.some((qq: any) => qq.id === questionId && qq.locked));
+          if (!lockedAdaptive) {
+            setSaveBlocked(err.response.data?.error || 'This answer could not be saved.');
+            setSaveStatus('blocked');
+          }
+          return;
+        }
+        // Transient (network drop, 5xx): keep the answer pending and let
+        // the retry loop flush it. Never overwrite a newer pending answer
+        // with this older failed write.
+        setIsOnline(!!err?.response);
         setSaveStatus('failed');
         const pending = readPending();
-        pending[questionId] = { selected, flagged, text, clientUpdatedAt };
-        writePending(pending);
+        if (!pending[questionId] || pending[questionId].clientUpdatedAt <= clientUpdatedAt) {
+          pending[questionId] = { selected, flagged, text, clientUpdatedAt };
+          writePending(pending);
+        }
+      }
+      })();
+      saveInFlightRef.current.set(flightKey, run);
+      try {
+        await run;
+      } finally {
+        if (saveInFlightRef.current.get(flightKey) === run) saveInFlightRef.current.delete(flightKey);
       }
     },
     [session, readPending, writePending]
@@ -295,16 +354,23 @@ export default function ExamTaking() {
   }, []);
 
   // ---------------- Retry pending saves ----------------
+  // Deliberately NOT gated on isOnline: on a lab LAN the browser can
+  // report offline while the teacher PC is reachable (and a failed save
+  // sets isOnline=false), so gating on it would strand pending answers
+  // forever with no probe ever succeeding to flip it back. The attempt
+  // itself is the probe — success sets isOnline=true, failure requeues.
   useEffect(() => {
-    if (!session || !isOnline || paused) return;
-    const interval = setInterval(() => {
+    if (!session || paused || result || resultHidden) return;
+    const flushPending = () => {
       const pending = readPending();
       Object.entries(pending).forEach(([qid, p]: any) => {
         attemptSave(Number(qid), p.selected, p.flagged, p.clientUpdatedAt, p.text);
       });
-    }, 5000);
+    };
+    flushPending();
+    const interval = setInterval(flushPending, 5000);
     return () => clearInterval(interval);
-  }, [session, isOnline, paused, readPending, attemptSave]);
+  }, [session, paused, result, resultHidden, readPending, attemptSave]);
 
   // ---------------- Reconnect synchronization ----------------
   useEffect(() => {
@@ -443,12 +509,38 @@ export default function ExamTaking() {
 
   // ---------------- Heartbeat (keeps connection tracked, detects server-side expiry) ----------------
   useEffect(() => {
-    if (!session || result) return;
+    if (!session || result || resultHidden) return;
     const interval = setInterval(() => {
       api
         .post(`/exam-session/attempt/${session.attemptId}/heartbeat`, {})
-        .then((res) => {
+        .then(async (res) => {
           setIsOnline(true);
+          // Teacher ended the exam / attempt was finalized server-side
+          // (submitted, auto_submitted, disconnected) and the socket
+          // event was missed: stop writing and go through the normal
+          // submit path once, which shows the result / submitted screen
+          // instead of leaving the student answering a finished exam
+          // whose autosaves all fail. Older servers omit attemptStatus.
+          const attemptStatus = res.data.attemptStatus ?? res.data.attempt_status ?? res.data.status;
+          const examEnded = res.data.examEnded ?? res.data.exam_ended ?? res.data.ended
+            ?? (res.data.flowState === 'ended' || res.data.flow_state === 'ended');
+          if ((attemptStatus && attemptStatus !== 'in_progress') || examEnded) {
+            if (!examEndedRef.current && !submittedRef.current) {
+              examEndedRef.current = true;
+              // An ended exam overrides a pause, otherwise submit is
+              // blocked by the paused guard forever.
+              pausedRef.current = false;
+              setPaused(false);
+              setPauseReason(null);
+              setSubmitConfirmOpen(false);
+              showToast('Your exam has ended. Submitting your saved answers…', 'info');
+              await handleSubmitRef.current(true);
+              // Submit failed (e.g. connection dropped): allow the next
+              // heartbeat to try again instead of stranding the student.
+              if (!submittedRef.current) examEndedRef.current = false;
+            }
+            return;
+          }
           if (typeof res.data.remainingSeconds === 'number') {
             setRemainingSeconds(res.data.remainingSeconds);
           }
@@ -464,16 +556,18 @@ export default function ExamTaking() {
             showToast('Exam resumed. Your remaining time was restored.');
           }
           if (res.data.timeExpired && !submittedRef.current) {
-            handleSubmit(true);
+            handleSubmitRef.current(true);
           }
         })
-        .catch(() => {
-          setIsOnline(false);
+        .catch((err: any) => {
+          // A response (even an error) means the server is reachable;
+          // only a network failure means offline.
+          setIsOnline(!!err?.response);
         });
     }, paused ? 5000 : 20000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, result, paused]);
+  }, [session, result, resultHidden, paused]);
 
   const selectOption = (questionId: number, optionKey: string | null) => {
     if (pausedRef.current) return;
@@ -506,6 +600,7 @@ export default function ExamTaking() {
     if (!session || adaptiveBusy) return;
     const q = session.questions[current];
     const selected = skip ? null : answers[q.id]?.selected || null;
+    const clientUpdatedAt = Date.now();
     setAdaptiveBusy(true);
     try {
       const res = await api.post(`/exam-session/attempt/${session.attemptId}/answer`, {
@@ -513,10 +608,28 @@ export default function ExamTaking() {
         selectedOption: selected,
         isFlagged: false,
         isSkipped: selected === null,
-        clientUpdatedAt: Date.now(),
+        clientUpdatedAt,
         finalize: true,
       });
       const data = res.data;
+      // stale=true here means the server did NOT lock this answer (a
+      // newer write exists); advancing would lose the lock step. Keep
+      // the pending entry and let the student lock again.
+      if (data && data.saved === false) { const staleErr: any = new Error('This answer was not locked yet. Please press Lock Answer again.'); staleErr.stale = true; throw staleErr; }
+      setIsOnline(true);
+      // The answer is locked on the server: clear its pending entry so
+      // the retry loop / submit flush never re-saves a locked question
+      // (which would 400 and strand pendingCount). The locked value is
+      // what the UI shows, even if the student tapped another option
+      // while the lock was in flight.
+      const pending = readPending();
+      if (pending[q.id]) {
+        delete pending[q.id];
+        writePending(pending);
+      }
+      setAnswers((prev) => ({ ...prev, [q.id]: { selected, flagged: false, text: prev[q.id]?.text || '' } }));
+      setSaveStatus('saved');
+      window.setTimeout(() => setSaveStatus((prev) => (prev === 'saved' ? 'idle' : prev)), 1500);
       setSession((prev) => {
         if (!prev) return prev;
         const questions = prev.questions.map((qq) => (qq.id === q.id ? { ...qq, locked: true } : qq));
@@ -532,6 +645,32 @@ export default function ExamTaking() {
         setCurrent(session.questions.length);
       }
     } catch (err: any) {
+      if (err?.response?.status === 400 || err?.response?.status === 403) {
+        // Terminal (already locked/submitted, device mismatch): stop
+        // retrying this answer and keep the failure visible.
+        setIsOnline(true);
+        const pending = readPending();
+        if (pending[q.id]) {
+          delete pending[q.id];
+          writePending(pending);
+        }
+        setSaveBlocked(err.response.data?.error || 'This answer could not be saved.');
+        setSaveStatus('blocked');
+      } else if (err?.response?.data?.code === 'EXAM_PAUSED') {
+        pausedRef.current = true;
+        setPaused(true);
+        setPauseReason(err.response.data.pauseReason || null);
+      } else {
+        // Transient: make sure the selected answer is pending so the
+        // retry loop / submit flush cannot lose it.
+        setIsOnline(!!err?.response || !!err?.stale);
+        const pending = readPending();
+        if (!pending[q.id] || pending[q.id].clientUpdatedAt <= clientUpdatedAt) {
+          pending[q.id] = { selected, flagged: false, clientUpdatedAt };
+          writePending(pending);
+        }
+        setSaveStatus('failed');
+      }
       showToast(apiErrorMessage(err) || 'Could not save this answer. Check the connection and try again.');
     } finally {
       setAdaptiveBusy(false);
@@ -551,6 +690,7 @@ export default function ExamTaking() {
       submittedRef.current = true;
       const res = await api.post(`/exam-session/attempt/${session.attemptId}/submit`, { auto });
       try { localStorage.removeItem(`cbt_pending_answers_${session.attemptId}`); } catch {}
+      setPendingCount(0);
       if (res.data.resultAvailable === false) {
         setMarkingPending(!!res.data.markingPending);
         setResultHidden(true);
@@ -729,11 +869,13 @@ export default function ExamTaking() {
     const currentRing = idx === current ? ' ring-2 ring-brand-600 ring-offset-1 font-extrabold underline underline-offset-2' : '';
     return base + flaggedRing + currentRing;
   };
-  const saveText = saveStatus === 'saving'
-    ? 'Saving…'
-    : saveStatus === 'failed' || pendingCount > 0
-      ? `${pendingCount || 1} answer${(pendingCount || 1) !== 1 ? 's' : ''} waiting to sync — kept safely on this PC`
-      : 'All answers saved';
+  const saveText = saveBlocked
+    ? 'An answer could not be saved — tell your teacher'
+    : saveStatus === 'saving'
+      ? 'Saving…'
+      : saveStatus === 'failed' || pendingCount > 0
+        ? `${pendingCount || 1} answer${(pendingCount || 1) !== 1 ? 's' : ''} waiting to sync — kept safely on this PC`
+        : 'All answers saved';
 
   return (
     <div ref={containerRef} className="min-h-screen bg-gray-50 select-none" onCopy={(e) => e.preventDefault()} onPaste={(e) => e.preventDefault()}>
@@ -781,6 +923,11 @@ export default function ExamTaking() {
       {!isOnline && (
         <div className="bg-amber-50 text-amber-900 text-sm px-4 sm:px-6 py-2.5 border-b border-amber-200" role="alert">
           Connection lost — please keep answering. Your answers are kept safely on this PC and will sync automatically when the connection returns. Tell your teacher if this message stays for more than a few minutes.
+        </div>
+      )}
+      {saveBlocked && (
+        <div className="bg-red-50 text-red-900 text-sm px-4 sm:px-6 py-2.5 border-b border-red-200" role="alert">
+          An answer could not be saved: {saveBlocked} It will not keep retrying — please raise your hand and tell your teacher. Your other answers keep saving.
         </div>
       )}
 

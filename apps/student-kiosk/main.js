@@ -42,6 +42,7 @@ const WINDOWED = process.env.CBT_KIOSK_WINDOWED === '1';
 // launches this same exe; single-instance routing opens the kiosk window.
 const AGENT_MODE = process.argv.includes('--agent');
 let agentProc = null;
+let installingUpdate = false;
 // Identity/config writes must survive a lab power cut mid-write: temp
 // file + rename, never truncate in place (a torn device-token.txt
 // silently un-registers an approved PC).
@@ -112,7 +113,7 @@ async function installDownloadedUpdateIfIdle() {
   // Downloaded update must not wait forever behind a status window or a
   // finished exam: retry on every schedule tick until truly idle.
   if (!updateDownloaded || anyWindowOpen() || await examActive()) return false;
-  isQuitting = true; autoUpdater.quitAndInstall(true, true); return true;
+  isQuitting = true; installingUpdate = true; autoUpdater.quitAndInstall(true, true); return true;
 }
 async function checkReleaseUpdate() {
   // Checking/downloading must never be blocked by exam state (that made
@@ -130,10 +131,17 @@ function startBundledAgent() {
     ? path.join(process.resourcesPath, 'kiosk-agent', 'agent.js')
     : path.join(__dirname, '..', '..', 'services', 'kiosk-agent', 'agent.js');
   if (!fs.existsSync(agentScript)) { console.error('[agent] bundled agent not found:', agentScript); return; }
+  // Detached + unref: the agent is an independent background process,
+  // NOT a child that dies with this window/host. Closing the kiosk or
+  // status window, the host crashing, or quitting the host must leave
+  // the agent heartbeating so Teacher still sees this PC online and
+  // Start Kiosk can launch a fresh window process. (Proven beta.10:
+  // window close killed the agent, PC went offline, Start did nothing.)
   agentProc = spawn(process.execPath, [agentScript], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', CBT_KIOSK_EXE: launchPath(), CBT_KIOSK_HOSTED: '1', CBT_AGENT_VERSION: app.getVersion() },
-    stdio: 'ignore', windowsHide: true,
+    stdio: 'ignore', windowsHide: true, detached: true,
   });
+  agentProc.unref();
   agentProc.on('error', (e) => console.error('[agent] spawn failed:', e.message));
   agentProc.on('exit', (code) => {
     agentProc = null;
@@ -383,6 +391,7 @@ async function checkForUpdates() {
     fs.writeFileSync(tmpPath, buf);
     // spawn installer silently
     const { spawn } = require('child_process');
+    installingUpdate = true; if (agentProc) { try { agentProc.kill(); } catch (e) {} agentProc = null; }
     const child = spawn(tmpPath, ['/S'], { detached: true, stdio: 'ignore' });
     child.on('error', (e) => report({ from_version: app.getVersion(), to_version: data.version, status: 'failed', details: e.message }));
     child.on('exit', (code) => {
@@ -835,6 +844,19 @@ app.whenReady().then(() => {
   // checked, and a 4-hour interval made a fresh release invisible.
   setTimeout(checkReleaseUpdate, 60000);
   updateTimer = setInterval(checkReleaseUpdate, 15 * 60 * 1000);
+  if (process.argv.includes('--stop-kiosk')) {
+    // Transient launch when no host was running: nothing to stop.
+    // Never open a status window for it; agent stays detached.
+    startBundledAgent();
+    setTimeout(() => app.quit(), 500);
+    return;
+  }
+  if (process.argv.includes('--check-update')) {
+    startBundledAgent();
+    deviceToken = loadDeviceToken();
+    setTimeout(checkReleaseUpdate, 1000); // hidden host, no window
+    return;
+  }
   if (AGENT_MODE) {
     startBundledAgent();
     deviceToken = loadDeviceToken();
@@ -851,15 +873,19 @@ app.whenReady().then(() => {
 
 try { const { ipcMain } = require('electron'); ipcMain.handle('close-kiosk', () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy(); mainWindow = null; kioskHasAssignment = false; if (setupWindow && !setupWindow.isDestroyed()) setupWindow.hide(); return true; }); } catch (e) {}
 app.on('window-all-closed', () => {
-  // Hidden agent host (and a manual launch that started the agent) keeps
-  // running between exams; double-clicking the app shows status again.
-  if (AGENT_MODE || agentProc) return;
-  if (process.platform !== 'darwin') app.quit();
+  // Never quit on window close: this host is the hidden agent host
+  // between exams. Closing kiosk/status windows returns to background
+  // (agent detached + host hidden), double-click shows status again,
+  // Start Kiosk reopens the window via second-instance.
+  return;
 });
 
 app.on('before-quit', () => {
   isQuitting = true;
-  if (agentProc) { try { agentProc.kill(); } catch (e) {} agentProc = null; }
+  // Agent survives host quit (detached). Kill it ONLY while an update
+  // installer replaces the exe it runs from; the installer's scheduled
+  // task restarts the agent immediately after install.
+  if (installingUpdate && agentProc) { try { agentProc.kill(); } catch (e) {} agentProc = null; }
 });
 
 ipcMain.handle('get-config', async () => {

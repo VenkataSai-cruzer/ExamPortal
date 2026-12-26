@@ -704,7 +704,7 @@ function readiness(db, examId) {
   // so online = ready + online-unassigned + other online PCs adds up.
   const online = db.prepare(`SELECT COUNT(*) c FROM kiosk_devices
     WHERE is_active=1 AND last_heartbeat IS NOT NULL
-      AND last_heartbeat>=datetime('now','-90 seconds')`).get().c;
+      AND last_heartbeat>=datetime('now','-20 seconds')`).get().c;
   const approved = db.prepare(`SELECT COUNT(*) c FROM kiosk_devices
     WHERE approved=1 AND is_active=1`).get().c;
   const cameras = db.prepare('SELECT COUNT(*) c FROM cctv_cameras WHERE enabled=1').get().c;
@@ -744,7 +744,7 @@ function readiness(db, examId) {
   }
   const seatedDevices = plan ? db.prepare(`SELECT kd.system_number,kd.hostname,
       kd.lab_row,kd.lab_seat,kd.approved,kd.is_active,
-      kd.last_heartbeat>=datetime('now','-90 seconds') AS online
+      kd.last_heartbeat>=datetime('now','-20 seconds') AS online
     FROM seating_assignments sa JOIN kiosk_devices kd ON kd.device_id=sa.device_id
     WHERE sa.plan_id=? ORDER BY sa.seat_position`).all(plan.id) : [];
   const offlineSeated = seatedDevices.filter((d) => !d.online);

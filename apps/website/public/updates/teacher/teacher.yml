@@ -1,8 +1,8 @@
-version: 0.1.0-beta.10
+version: 0.1.0-beta.11
 files:
-  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.10/Proctify-Teacher-0.1.0-beta.10-win-x64.exe
-    sha512: odQhm3nolP9hh4KnBjtfymB0iYeVCTLv3JGNECFak+esJjZykru0EYcNcGELeo057lZS43xsWG8EoaBVO8sRsQ==
-    size: 164815279
-path: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.10/Proctify-Teacher-0.1.0-beta.10-win-x64.exe
-sha512: odQhm3nolP9hh4KnBjtfymB0iYeVCTLv3JGNECFak+esJjZykru0EYcNcGELeo057lZS43xsWG8EoaBVO8sRsQ==
-releaseDate: '2026-12-26T06:30:21.915Z'
+  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.11/Proctify-Teacher-0.1.0-beta.11-win-x64.exe
+    sha512: cu5nXcq/rX6ZBO7puVyuxF6UveWowaY6BCeawjrGd8IgWcY9ohwOz/+urRL6ZWxE+3J2i1AwkWAOp4/NBIGzrw==
+    size: 164815381
+path: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v0.1.0-beta.11/Proctify-Teacher-0.1.0-beta.11-win-x64.exe
+sha512: cu5nXcq/rX6ZBO7puVyuxF6UveWowaY6BCeawjrGd8IgWcY9ohwOz/+urRL6ZWxE+3J2i1AwkWAOp4/NBIGzrw==
+releaseDate: '2026-12-26T08:00:27.745Z'

@@ -637,7 +637,7 @@ async function heartbeatOnce() {
   } catch (e) { maybeRediscover(); /* retry on next tick */ }
   finally { heartbeatInFlight = false; }
 }
-setInterval(heartbeatOnce, 5000);
+setInterval(heartbeatOnce, 2000); // 2s: Start Kiosk command pull fallback must feel instant on LAN
 
 (async function bootstrap() {
   await ensureServerUrl();

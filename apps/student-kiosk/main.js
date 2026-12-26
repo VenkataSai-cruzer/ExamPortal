@@ -693,6 +693,9 @@ function createKioskWindow(assignmentTokenOverride) {
   const loadWithRetry = async (attempt = 0) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     try {
+      // Instant local screen first: cold Electron + LAN page load took
+      // 30-60s of blank desktop; window must appear immediately.
+      if (attempt === 0) { try { await mainWindow.loadFile(path.join(__dirname, 'loading.html')); mainWindow.show(); mainWindow.focus(); } catch (e) {} }
       // Manual Open (no token passed): ask Teacher for this PC's
       // current assignment instead of showing Waiting forever.
       if (!assignmentToken) {

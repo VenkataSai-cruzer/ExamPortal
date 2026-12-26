@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Proctify Student Kiosk</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:#f4f6f8; color:#17202a; margin:0; display:flex; align-items:center; justify-content:center; min-height:100vh; }
+    .card { text-align:center; max-width:480px; padding:40px; }
+    .logo { width:64px; height:64px; margin:0 auto 16px; display:block; }
+    h1 { font-size:22px; margin:0 0 8px; font-weight:600; }
+    p { color:#5b6b7a; font-size:15px; margin:0; }
+    .bar { width:220px; height:4px; background:#dbe3ea; border-radius:2px; margin:24px auto 0; overflow:hidden; }
+    .bar span { display:block; height:100%; width:40%; background:#1d4e89; border-radius:2px; animation:slide 1.2s ease-in-out infinite; }
+    @keyframes slide { 0%{transform:translateX(-100%)} 100%{transform:translateX(320%)} }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <svg class="logo" viewBox="0 0 64 64" role="img" aria-label="Proctify">
+      <rect x="4" y="4" width="56" height="56" rx="12" fill="#1d4e89"/>
+      <path d="M32 16 L52 26 L32 36 L12 26 Z" fill="#ffffff"/>
+      <path d="M20 31 L20 42 C20 46 44 46 44 42 L44 31 L32 37 Z" fill="#ffffff" opacity="0.85"/>
+      <rect x="49" y="26" width="3" height="12" fill="#ffffff"/>
+    </svg>
+    <h1>Opening your exam…</h1>
+    <p>Connecting to the Teacher. This takes a few seconds.</p>
+    <div class="bar"><span></span></div>
+  </div>
+</body>
+</html>

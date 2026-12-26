@@ -30,6 +30,11 @@ let setupWindow = null;
 // it before the exam is trapped fullscreen with no way back (Teacher
 // Stop only reaches seated PCs in an exam).
 let kioskHasAssignment = false;
+// URL the kiosk window is currently showing/loading, and a generation
+// counter so a superseded load can never flip the window to the
+// unavailable page (second Start Kiosk white-screen bug).
+let currentKioskUrl = null;
+let kioskLoadGeneration = 0;
 let serverUrl = null;
 let isQuitting = false;
 // Dev/testing on the SAME PC as the teacher panel: CBT_KIOSK_WINDOWED=1
@@ -695,9 +700,9 @@ function createKioskWindow(assignmentTokenOverride) {
   const targetUrlFor = (tok) => tok
     ? `${serverUrl}/student-app/?at=${encodeURIComponent(tok)}`
     : `${serverUrl}/student-app/`;
-  const unavailableUrl = `file://${path.join(__dirname, 'unavailable.html')}`;
+  const generation = ++kioskLoadGeneration;
   const loadWithRetry = async (attempt = 0) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow || mainWindow.isDestroyed() || generation !== kioskLoadGeneration) return;
     try {
       // Manual Open (no token passed): ask Teacher for this PC's
       // current assignment instead of showing Waiting forever.
@@ -711,14 +716,34 @@ function createKioskWindow(assignmentTokenOverride) {
           }
         }
       }
-      await mainWindow.loadURL(targetUrlFor(assignmentToken));
+      if (attempt > 0) {
+        // Keep the loading/unavailable page on screen while retrying:
+        // probe the Teacher first and only navigate once it answers,
+        // so retries never flash a blank white window.
+        const health = await requestJson('GET', `${serverUrl}/api/health`, null, null).catch(() => null);
+        if (!health || !health.ok) throw new Error('Teacher not reachable yet');
+      }
+      if (!mainWindow || mainWindow.isDestroyed() || generation !== kioskLoadGeneration) return;
+      currentKioskUrl = targetUrlFor(assignmentToken);
+      await Promise.race([
+        mainWindow.loadURL(currentKioskUrl),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Kiosk page load timed out')), 20000)),
+      ]);
     } catch (err) {
-      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (!mainWindow || mainWindow.isDestroyed() || generation !== kioskLoadGeneration) return;
+      // ERR_ABORTED (-3): this navigation was superseded by a newer
+      // one (launch-retry re-issue, redirect). The newer load owns the
+      // window; showing unavailable here caused the white/unavailable
+      // flip-flop on the second Start Kiosk.
+      if (err && (err.code === 'ERR_ABORTED' || err.errno === -3)) return;
+      currentKioskUrl = null;
       try { await mainWindow.loadFile(path.join(__dirname, 'unavailable.html')); } catch (e) {}
       setTimeout(() => loadWithRetry(attempt + 1), 3000);
     }
   };
-  loadWithRetry();
+  // Instant local loading screen first: the window must never sit
+  // blank white while the LAN page loads (slow on second start).
+  mainWindow.loadFile(path.join(__dirname, 'loading.html')).catch(() => {}).finally(() => loadWithRetry());
 
   // Device registration + heartbeat + update checks
   (async () => {
@@ -749,6 +774,8 @@ function createKioskWindow(assignmentTokenOverride) {
     if (kioskInterval) clearInterval(kioskInterval);
     if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
     kioskHasAssignment = false;
+    currentKioskUrl = null;
+    kioskLoadGeneration += 1;
     mainWindow = null;
   });
 }
@@ -792,14 +819,21 @@ if (!gotLock) {
       if (serverUrl) { if (setupWindow && !setupWindow.isDestroyed()) setupWindow.hide(); createKioskWindow(newToken); }
       else createStatusWindow();
     }
-    if (mainWindow) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       if (!WINDOWED) { try { mainWindow.setKiosk(true); mainWindow.setFullScreen(true); mainWindow.setAlwaysOnTop(true, 'screen-saver'); } catch (e) {} }
       mainWindow.show(); mainWindow.focus();
       if (newToken && serverUrl) {
         kioskHasAssignment = true;
         const url = `${serverUrl}/student-app/?at=${encodeURIComponent(newToken)}`;
-        mainWindow.loadURL(url).catch(() => {});
+        // Launch-retry re-issues Start while the window is already
+        // opening the same assignment: reloading supersedes the
+        // in-flight load (ERR_ABORTED) and blanked the window.
+        if (url !== currentKioskUrl) {
+          currentKioskUrl = url;
+          kioskLoadGeneration += 1;
+          mainWindow.loadURL(url).catch(() => {});
+        }
       }
     }
   });

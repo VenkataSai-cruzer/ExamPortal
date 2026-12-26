@@ -327,6 +327,23 @@ export default function ExamTaking() {
       showToast('Your exam was submitted by your teacher.');
       handleSubmitRef.current(true);
     });
+    // End Exam phase 1: send every pending answer, THEN ack. Server
+    // finalizes only after acks (or its bounded deadline).
+    socket.on('exam:flush-request', async (data: any) => {
+      if (!data || Number(data.examId) !== Number(examId)) return;
+      try {
+        Object.values(textSaveTimers.current).forEach((t) => window.clearTimeout(t));
+        const pendingAnswers = Object.entries(readPending()).map(([qid, p]: any) => ({
+          questionId: Number(qid), selectedOption: p.selected, isFlagged: p.flagged,
+          textAnswer: p.text, clientUpdatedAt: p.clientUpdatedAt }));
+        await api.post(`/exam-session/attempt/${session.attemptId}/flush-answers`, { pendingAnswers });
+        try { localStorage.removeItem(`cbt_pending_answers_${session.attemptId}`); } catch {}
+        setPendingCount(0);
+      } catch { return; /* no ack: server reports this PC unconfirmed */ }
+      socket.emit('exam:flush-ack', {
+        flushId: data.flushId, examId: Number(examId), attemptId: session.attemptId,
+      });
+    });
 
     // Attempt fullscreen (best-effort; browsers may block without a user gesture)
     const el = containerRef.current;

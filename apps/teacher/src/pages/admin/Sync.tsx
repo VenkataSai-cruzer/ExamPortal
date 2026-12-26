@@ -144,14 +144,18 @@ export default function Sync() {
   });
   const pull = () => run(async () => {
     const r = await api.post('/sync/supabase/pull', supaPkgId ? { package_id: supaPkgId } : {});
-    showToast('Exam received and seating done. Check the preview in Step 2.');
+    showToast(r.data.unseated > 0
+      ? `Exam received. Seating incomplete: ${r.data.seated}/${r.data.expected_students} seated, ${r.data.unseated} waiting for a PC. Check Step 2.`
+      : `Exam received and seating done (${r.data.seated}/${r.data.expected_students}). Check the preview in Step 2.`);
     readinessSeq.current += 1; supabaseSeq.current += 1; readinessTarget.current = String(r.data.exam_id);
     setReady(r.data.readiness); setExamId(String(r.data.exam_id)); await loadExams();
   });
   const importFile = (file: File) => run(async () => {
     const pkg = JSON.parse(await file.text());
     const r = await api.post('/sync/import', { package: pkg });
-    showToast('Exam imported and seating done. Check the preview in Step 2.');
+    showToast(r.data.unseated > 0
+      ? `Exam imported. Seating incomplete: ${r.data.seated}/${r.data.expected_students} seated, ${r.data.unseated} waiting for a PC. Check Step 2.`
+      : `Exam imported and seating done (${r.data.seated}/${r.data.expected_students}). Check the preview in Step 2.`);
     readinessSeq.current += 1; supabaseSeq.current += 1; readinessTarget.current = String(r.data.exam_id);
     setReady(r.data.readiness); setExamId(String(r.data.exam_id)); await loadExams();
   });

@@ -643,6 +643,9 @@ function importSaver(ctx: Ctx, kind: ImportKind) {
       for (const r of rows) {
         const code = normalizeCode(r.code);
         const found = existing.find((x) => x.code === code);
+        if (found && found.name.trim().toLowerCase() !== r.name.trim().toLowerCase()) {
+          throw new Error(`${code} already exists as "${found.name}". Rename it in the registry first, or fix the import row.`);
+        }
         const row: RegistryRow = {
           id: found?.id || uid(), faculty_id: facultyId, code,
           name: r.name.trim(), aliases: parseAliases(r.aliases), updated_at: now(),
@@ -656,7 +659,10 @@ function importSaver(ctx: Ctx, kind: ImportKind) {
         const cls = ensureClass(r.class_code, r.class_name);
         const reg = r.registration_number.trim();
         const found = existing.find((s) =>
-          s.registration_number.toLowerCase() === reg.toLowerCase() && s.class_code === cls.code);
+          s.registration_number.toLowerCase() === reg.toLowerCase());
+        if (found && found.class_code !== cls.code) {
+          throw new Error(`${reg} already exists in ${found.class_code}, not ${cls.code}. Move the student explicitly first; import does not move students silently.`);
+        }
         const row: StudentRow = {
           id: found?.id || uid(), faculty_id: facultyId, registration_number: reg,
           name: r.name.trim(), class_id: cls.id, class_code: cls.code,
@@ -671,8 +677,10 @@ function importSaver(ctx: Ctx, kind: ImportKind) {
         const sub = ensureSubject(r.subject_code, (r as any).subject_name);
         const cls = r.class_code.trim() ? ensureClass(r.class_code) : null;
         const found = existing.find((q) =>
-          q.question_text.trim().toLowerCase() === r.question_text.trim().toLowerCase()
-          && q.subject_code === sub.code);
+          q.question_text.trim().toLowerCase() === r.question_text.trim().toLowerCase());
+        if (found && found.subject_code !== sub.code) {
+          throw new Error(`This question already exists under ${found.subject_code}, not ${sub.code}. Fix the import row or edit the question explicitly.`);
+        }
         const row: QuestionRow = {
           id: found?.id || uid(), faculty_id: facultyId,
           subject_id: sub.id, subject_code: sub.code,
@@ -781,7 +789,8 @@ function RegistrySection({ ctx, kind }: { ctx: Ctx; kind: 'classes' | 'subjects'
         </div>
       </section>
       {importing && (
-        <ImportPanel kind={kind} onSave={importSaver(ctx, kind)} onClose={() => setImporting(false)} />
+        <ImportPanel kind={kind} onSave={importSaver(ctx, kind)} onClose={() => setImporting(false)}
+          existing={rows.map((r) => ({ key: r.code.toUpperCase(), scope: r.name.trim().toLowerCase(), label: `${r.code} (${r.name})` }))} />
       )}
     </>
   );
@@ -811,9 +820,8 @@ function StudentsSection({ ctx }: { ctx: Ctx }) {
       return ctx.notify('Registration number, name and a class (add it in Classes first) are required.');
     }
     const dupe = data.students.find((s) => s.id !== editing
-      && s.class_code === cls.code
       && s.registration_number.toLowerCase() === form.registration_number.trim().toLowerCase());
-    if (dupe) return ctx.notify(`${form.registration_number} already exists in ${cls.code}.`);
+    if (dupe) return ctx.notify(`${form.registration_number} already exists in ${dupe.class_code}.`);
     await ctx.applyUpserts([['students', {
       id: editing || uid(), faculty_id: ctx.facultyId,
       registration_number: form.registration_number.trim(), name: form.name.trim(),
@@ -905,6 +913,7 @@ function StudentsSection({ ctx }: { ctx: Ctx }) {
           {data.classes.length === 0 && <p className="muted small">Add a class in Classes first, then import its students.</p>}
           {(importClass || filterClass) && (
             <ImportPanel kind="students" targetCode={importClass || filterClass}
+              existing={data.students.map((st) => ({ key: st.registration_number.trim().toLowerCase(), scope: st.class_code.toUpperCase(), label: `${st.registration_number} in ${st.class_code}` }))}
               targetLabel={byCode(data.classes, importClass || filterClass)?.name || importClass || filterClass}
               onSave={importSaver(ctx, 'students')} onClose={() => setImporting(false)} />
           )}
@@ -1067,6 +1076,7 @@ function QuestionsSection({ ctx }: { ctx: Ctx }) {
           {data.subjects.length === 0 && <p className="muted small">Add a subject in Subjects first, then import its questions.</p>}
           {(importSubject || filterSubject) && (
             <ImportPanel kind="questions" targetCode={importSubject || filterSubject}
+              existing={data.questions.map((q) => ({ key: q.question_text.trim().toLowerCase(), scope: q.subject_code.toUpperCase(), label: `question in ${q.subject_code}` }))}
               targetLabel={byCode(data.subjects, importSubject || filterSubject)?.name || importSubject || filterSubject}
               onSave={importSaver(ctx, 'questions')} onClose={() => setImporting(false)} />
           )}
@@ -1451,19 +1461,26 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
     finally { setBusy(''); }
   };
 
-  // Idempotent publish: one package row per draft. Re-publishing (or
-  // retrying after a network drop) replaces that row with the newest
-  // build instead of stacking duplicate packages the lab must dedupe.
+  // Idempotent publish: one package row per draft PER LAB. A package is
+  // sealed with the selected lab's key, so publishing to Lab B creates
+  // Lab B's row and never overwrites Lab A's; re-publishing to the same
+  // lab replaces only that lab's row (published_at refreshes server-side).
   const existingPackageRowId = () =>
-    data.packages.find((p) => draft && p.exam_draft_id === draft.id)?.id || uid();
+    data.packages.find((p) => draft && selectedLab
+      && p.exam_draft_id === draft.id
+      && p.lab_pairing_id === selectedLab.id)?.id || uid();
+  const packageRow = (pkg: Record<string, any>): PackageRow => ({
+    id: existingPackageRowId(), faculty_id: ctx.facultyId, package_id: pkg.package_id, kind: 'exam',
+    exam_draft_id: draft?.id || null,
+    lab_pairing_id: selectedLab?.id || null, lab_name: selectedLab?.lab_name || null,
+    seating_mode: pkg.summary.seating_mode || null, published_at: now(),
+    title: pkg.exam.title,
+    class_code: pkg.summary.class_code, subject_code: pkg.summary.subject_code,
+    checksum: pkg.checksum, summary: pkg.summary, package: pkg, created_at: now(),
+  });
 
   const recordPackage = async (pkg: Record<string, any>): Promise<PackageRow> => {
-    const row: PackageRow = {
-      id: existingPackageRowId(), faculty_id: ctx.facultyId, package_id: pkg.package_id, kind: 'exam',
-      exam_draft_id: draft?.id || null, title: pkg.exam.title,
-      class_code: pkg.summary.class_code, subject_code: pkg.summary.subject_code,
-      checksum: pkg.checksum, summary: pkg.summary, package: pkg, created_at: now(),
-    };
+    const row = packageRow(pkg);
     const entries: [TableName, any][] = [['packages', row]];
     if (draft && draft.status !== 'published') {
       entries.push(['exam_drafts', { ...draft, status: 'published', updated_at: now() }]);
@@ -1483,14 +1500,7 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
         questions, students, packageKey,
       });
       setBuilt(pkg);
-      // recordPackage uses draft state; inline the same upsert with pkg.
-      const row: PackageRow = {
-        id: existingPackageRowId(),
-        faculty_id: ctx.facultyId, package_id: pkg.package_id, kind: 'exam',
-        exam_draft_id: draft.id, title: pkg.exam.title,
-        class_code: pkg.summary.class_code, subject_code: pkg.summary.subject_code,
-        checksum: pkg.checksum, summary: pkg.summary, package: pkg, created_at: now(),
-      };
+      const row = packageRow(pkg);
       const entries: [TableName, any][] = [['packages', row]];
       if (draft.status !== 'published') entries.push(['exam_drafts', { ...draft, status: 'published', updated_at: now() }]);
       await ctx.applyUpserts(entries);
@@ -1588,16 +1598,17 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
         <h3>Published exams <span className="muted">({data.packages.length})</span></h3>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Exam</th><th>Class / Subject</th><th>Questions</th><th>Students</th><th>Seating</th><th>Published</th><th /></tr></thead>
+            <thead><tr><th>Exam</th><th>Lab</th><th>Class / Subject</th><th>Questions</th><th>Students</th><th>Seating</th><th>Published</th><th /></tr></thead>
             <tbody>
               {[...data.packages].reverse().map((p) => (
                 <tr key={p.id}>
                   <td>{p.title}<div className="muted small mono">{p.package_id.slice(0, 8)}…</div></td>
+                  <td>{p.lab_name || labs.find((l) => l.id === p.lab_pairing_id)?.lab_name || '—'}</td>
                   <td>{p.class_code} / {p.subject_code}</td>
                   <td>{String((p.summary as any).questions ?? '—')}</td>
                   <td>{String((p.summary as any).students ?? '—')}</td>
                   <td>{(p.summary as any).seating_mode === 'random' ? 'Toast' : 'Normal'}</td>
-                  <td className="small">{new Date(p.created_at).toLocaleString()}</td>
+                  <td className="small">{new Date(p.published_at || p.created_at).toLocaleString()}</td>
                   <td className="row gap">
                     <button className="btn ghost small"
                       onClick={() => downloadJson(packageFilename(p.package), p.package)}>Download</button>
@@ -1609,7 +1620,7 @@ function PublishSection({ ctx }: { ctx: Ctx }) {
                   </td>
                 </tr>
               ))}
-              {!data.packages.length && <tr><td colSpan={7} className="muted">Nothing published yet.</td></tr>}
+              {!data.packages.length && <tr><td colSpan={8} className="muted">Nothing published yet.</td></tr>}
             </tbody>
           </table>
         </div>

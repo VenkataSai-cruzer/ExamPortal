@@ -153,17 +153,45 @@ router.post('/plans/:id/regenerate', (req, res) => {
   if (!plan) return res.status(404).json({ error: 'Plan not found.' });
   if (!planAllowed(req, res, plan)) return;
   if (rejectIfExamRunning(req, res, plan.exam_id)) return;
-  if (plan.status !== 'draft') return res.status(400).json({ error: 'Only draft plans can be regenerated.' });
-  const exam = db.prepare('SELECT id, class_id, subject_id FROM exams WHERE id = ?').get(plan.exam_id);
-  const built = automaticPairs(exam, plan.mode);
-  if (built.error) return res.status(400).json({ error: built.error });
+  const exam = db.prepare('SELECT id, class_id, subject_id, flow_state FROM exams WHERE id = ?').get(plan.exam_id);
+  // A locked but INCOMPLETE plan (received before enough PCs were
+  // online) must be completable: preserve existing seats, fill the
+  // rest. A locked complete plan is final seating — regenerating it
+  // would shuffle students for no reason.
+  const existing = db.prepare('SELECT student_id, device_id FROM seating_assignments WHERE plan_id = ?').all(plan.id);
+  const classStudents = (exam.class_id
+    ? db.prepare('SELECT id, admission_number FROM students WHERE class_id = ? AND active = 1').all(exam.class_id)
+    : db.prepare('SELECT id, admission_number FROM students WHERE active = 1').all());
+  if (plan.status === 'locked' && existing.length >= classStudents.length && classStudents.length > 0) {
+    return res.status(400).json({ error: 'Seating is already complete and locked. Students keep their PCs.' });
+  }
+  if (plan.status !== 'draft' && plan.status !== 'locked') {
+    return res.status(400).json({ error: 'Only draft or incomplete locked plans can be regenerated.' });
+  }
+  const attempts = db.prepare('SELECT COUNT(*) c FROM exam_attempts WHERE exam_id = ?').get(plan.exam_id).c;
+  if (attempts > 0) return res.status(409).json({ error: 'Students already have attempts; seating cannot be regenerated.' });
+  const seatedIds = new Set(existing.map((a) => a.student_id));
+  const usedDevices = new Set(existing.map((a) => a.device_id));
+  const unseated = classStudents.filter((st) => !seatedIds.has(st.id))
+    .sort((a, b) => String(a.admission_number).localeCompare(String(b.admission_number), undefined, { numeric: true }));
+  const partition = seatingDevices(db);
+  const spares = partition.eligible.filter((d) => !usedDevices.has(d.device_id));
+  const ordered = plan.mode === 'random' ? shuffle(unseated) : unseated;
+  const add = ordered.slice(0, spares.length);
   db.transaction(() => {
-    db.prepare('DELETE FROM seating_assignments WHERE plan_id = ?').run(plan.id);
+    const maxPos = db.prepare('SELECT COALESCE(MAX(seat_position),0) m FROM seating_assignments WHERE plan_id=?').get(plan.id).m;
     const ins = db.prepare('INSERT INTO seating_assignments (plan_id, student_id, device_id, seat_position) VALUES (?,?,?,?)');
-    built.pairs.forEach((pair, i) => ins.run(plan.id, pair.studentId, pair.deviceId, i + 1));
+    add.forEach((st, i) => ins.run(plan.id, st.id, spares[i].device_id, maxPos + i + 1));
   })();
-  logActivity('admin', 'SEATING_PLAN_REGENERATED', `plan=${plan.id} mode=${plan.mode}`, req.ip);
-  res.json({ message: 'Plan regenerated automatically.', spareSystemCount: built.spareDevices.length });
+  const remaining = unseated.length - add.length;
+  logActivity('admin', 'SEATING_PLAN_REGENERATED', `plan=${plan.id} mode=${plan.mode} preserved=${existing.length} added=${add.length} remaining=${remaining}`, req.ip);
+  res.json({
+    message: remaining > 0
+      ? `Seating updated: ${existing.length + add.length}/${classStudents.length} seated, ${remaining} still waiting for an online PC. Existing seats kept.`
+      : `Seating complete: ${classStudents.length}/${classStudents.length} seated. Existing seats kept.`,
+    preserved: existing.length, added: add.length, remaining,
+    spareSystemCount: spares.length - add.length,
+  });
 });
 
 // Delete a draft plan (locked plans keep history for audits)

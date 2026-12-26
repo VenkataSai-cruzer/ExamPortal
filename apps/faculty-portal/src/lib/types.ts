@@ -80,6 +80,11 @@ export interface PackageRow {
   package_id: string;
   kind: 'exam';
   exam_draft_id: string | null;
+  /** Lab pairing this package was sealed for (per-lab row). */
+  lab_pairing_id?: string | null;
+  lab_name?: string | null;
+  seating_mode?: string | null;
+  published_at?: string;
   title: string;
   class_code: string;
   subject_code: string;

@@ -32,6 +32,28 @@ function rejectBinding(req, res, reason) {
   return res.status(403).json({ error: 'Device assignment required or invalid.' });
 }
 
+// End Exam stops every device session, so the binding is gone exactly
+// when the PR #97 client needs heartbeat attemptStatus/examEnded (and
+// its follow-up idempotent submit) to reach the submitted screen after
+// a missed socket event. Those two calls stay allowed for the student's
+// OWN finished attempt (or ended exam) when the token still carries
+// that student's device session for this exam — the session row is
+// stopped, not someone else's. A plain password login (no device
+// claims) stays blocked, and writing paths keep the live binding.
+// No answers can change either way; the submit result is still gated
+// by results visibility.
+function attemptClosed(req, attempt) {
+  const decoded = req.student;
+  if (!decoded.deviceId || !decoded.deviceSessionId) return false;
+  const session = db.prepare('SELECT * FROM device_sessions WHERE id = ?').get(decoded.deviceSessionId);
+  if (!session || session.student_id !== decoded.id) return false;
+  if (session.exam_id !== attempt.exam_id || session.device_id !== decoded.deviceId) return false;
+  if (attempt.device_id && attempt.device_id !== decoded.deviceId) return false;
+  if (attempt.status !== 'in_progress') return true;
+  const exam = db.prepare('SELECT flow_state FROM exams WHERE id = ?').get(attempt.exam_id);
+  return !!exam && exam.flow_state === 'ended';
+}
+
 function resultsVisible(exam) {
   return exam.results_visibility === 'immediate' || !!exam.results_published;
 }
@@ -548,12 +570,12 @@ router.post('/attempt/:attemptId/heartbeat', (req, res) => {
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ? AND student_id = ?').get(req.params.attemptId, req.student.id);
   if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
   const binding = getDeviceBinding(req, attempt.exam_id);
-  if (!binding) return rejectBinding(req, res, 'heartbeat without binding');
-  if (attempt.device_id && attempt.device_id !== binding.deviceId) {
+  if (!binding && !attemptClosed(req, attempt)) return rejectBinding(req, res, 'heartbeat without binding');
+  if (binding && attempt.device_id && attempt.device_id !== binding.deviceId) {
     return res.status(403).json({ error: 'Device mismatch.' });
   }
 
-  if (tabSwitch) {
+  if (tabSwitch && attempt.status === 'in_progress') {
     db.prepare('UPDATE exam_attempts SET tab_switch_count = tab_switch_count + 1 WHERE id = ?').run(req.params.attemptId);
     recordExamEvent(req, {
       examId: attempt.exam_id, attemptId: attempt.id, studentId: req.student.id,
@@ -562,14 +584,20 @@ router.post('/attempt/:attemptId/heartbeat', (req, res) => {
   }
   db.prepare(`UPDATE exam_attempts SET last_seen_at = datetime('now') WHERE id = ?`).run(req.params.attemptId);
 
-  const updated = db.prepare('SELECT tab_switch_count, expires_at FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
-  const exam = db.prepare('SELECT paused_at, pause_reason FROM exams WHERE id = ?').get(attempt.exam_id);
+  const updated = db.prepare('SELECT tab_switch_count, expires_at, status FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
+  const exam = db.prepare('SELECT paused_at, pause_reason, flow_state FROM exams WHERE id = ?').get(attempt.exam_id);
   const paused = isPaused(exam);
   const remainingSeconds = remainingSecondsFor(updated, exam);
   res.json({
     tabSwitchCount: updated.tab_switch_count, expiresAt: updated.expires_at,
     timeExpired: !paused && new Date(updated.expires_at) < new Date(),
     remainingSeconds, paused, pauseReason: exam ? exam.pause_reason || null : null,
+    // PR #97 client: a finished attempt / ended exam missed over the
+    // socket must still route the student to the submitted screen on
+    // the next heartbeat instead of leaving them writing a dead exam.
+    attemptStatus: updated.status,
+    examEnded: !!exam && exam.flow_state === 'ended',
+    flowState: exam ? exam.flow_state || null : null,
     serverTime: Date.now(),
   });
 });
@@ -580,8 +608,8 @@ router.post('/attempt/:attemptId/submit', (req, res) => {
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ? AND student_id = ?').get(req.params.attemptId, req.student.id);
   if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
   const binding = getDeviceBinding(req, attempt.exam_id);
-  if (!binding) return rejectBinding(req, res, 'submit without binding');
-  if (attempt.device_id && attempt.device_id !== binding.deviceId) {
+  if (!binding && !attemptClosed(req, attempt)) return rejectBinding(req, res, 'submit without binding');
+  if (binding && attempt.device_id && attempt.device_id !== binding.deviceId) {
     return res.status(403).json({ error: 'Device mismatch.' });
   }
 

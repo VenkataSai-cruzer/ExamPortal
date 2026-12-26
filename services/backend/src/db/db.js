@@ -261,8 +261,15 @@ db.exec(`CREATE TABLE IF NOT EXISTS exam_presence (
   PRIMARY KEY (exam_id, student_id))`);
 try { db.exec('CREATE INDEX IF NOT EXISTS idx_exam_presence_exam ON exam_presence(exam_id, status)'); } catch (e) {}
 
-// Seed admin account on first run only. Password must be provided securely via env.
-if (isNewDb) {
+// Seed the admin account whenever the admin table is EMPTY — not only
+// when the DB file is new. A first run that died after creating the
+// file (e.g. missing CBT_ADMIN_PASSWORD) or a restored DB with no
+// admin rows otherwise left the install with no way to log in, ever:
+// isNewDb was false on every later start, so seeding never retried.
+// An existing admin row is never touched (env password does not reset
+// it). Password must be provided securely via env.
+const adminCount = db.prepare('SELECT COUNT(*) AS c FROM admin').get().c;
+if (adminCount === 0) {
   const adminUsername = (process.env.CBT_ADMIN_USERNAME || 'admin').trim();
   const adminPassword = process.env.CBT_ADMIN_PASSWORD;
   if (!adminPassword || adminPassword.length < 8) {
@@ -275,8 +282,10 @@ if (isNewDb) {
 
   // Fresh install = clean product: no dummy classes/subjects/students.
   // Faculty creates their own class/subject (or imports) in setup.
-  // Starter registry only when explicitly requested (test harness).
-  if (process.env.CBT_SEED_STARTER === '1') {
+  // Starter registry only on a brand-new DB and only when explicitly
+  // requested (test harness) — an admin reseed on an existing DB must
+  // not inject dummy registry rows into real data.
+  if (isNewDb && process.env.CBT_SEED_STARTER === '1') {
     const insertClass = db.prepare(`INSERT OR IGNORE INTO classes (name) VALUES (?)`);
     ['I CSE-A', 'I CSE-B', 'II CSE-A', 'II CSE-B', 'III CSE-A', 'III CSE-B', 'IV CSE-A', 'IV CSE-B', 'III ECE-A', 'III EEE-A', 'III MECH-A', 'III CIVIL-A'].forEach((c) => insertClass.run(c));
     const insertSubject = db.prepare(`INSERT OR IGNORE INTO subjects (name) VALUES (?)`);
@@ -284,7 +293,7 @@ if (isNewDb) {
   }
 
   console.log('==============================================');
-  console.log(' First-time setup complete.');
+  console.log(isNewDb ? ' First-time setup complete.' : ' Admin account seeded (admin table was empty).');
   console.log(` Admin login -> username: ${adminUsername}`);
   console.log(' IMPORTANT: Keep this password secure and change it if needed.');
   console.log('==============================================');

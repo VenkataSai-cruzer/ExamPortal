@@ -86,9 +86,8 @@ test('descriptive question creation + adaptive guard', async () => {
     { headers: admin, validateStatus: () => true });
   assert.strictEqual(earlyPause.status, 409);
 
-  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: admin });
-
-  // Student + kiosk binding (same path as e2e-flow).
+  // Student + kiosk binding (same path as e2e-flow). Seating is
+  // prepared in Draft and published after lock (blocked once Live).
   const studentRes = await axios.post(`${BASE}/api/students`, {
     admission_number: 'PD001', surname: 'Pause', first_name: 'Student', class_id: classId,
   }, { headers: admin });
@@ -107,6 +106,7 @@ test('descriptive question creation + adaptive guard', async () => {
   const plan = await axios.post(`${BASE}/api/admin/seating/plans`,
     { exam_id: examId, mode: 'random' }, { headers: admin });
   await axios.post(`${BASE}/api/admin/seating/plans/${plan.data.planId}/lock`, {}, { headers: admin });
+  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: admin });
   const kioskStart = await axios.post(`${BASE}/api/admin/kiosks/start`,
     { examId, planId: plan.data.planId }, { headers: admin });
   const assignmentToken = kioskStart.data.results[0].assignmentToken;

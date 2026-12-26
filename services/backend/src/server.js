@@ -363,6 +363,8 @@ io.on('connection', (socket) => {
           let payloadObj = { examId: undefined };
           try { if (cmd.payload) payloadObj = JSON.parse(cmd.payload); } catch (e) {}
           io.to(socket.id).emit('kiosk:stop', { commandId: cmd.id, ...payloadObj });
+        } else if (cmd.command === 'CHECK_UPDATE') {
+          io.to(socket.id).emit('kiosk:update-check', { commandId: cmd.id });
         }
       }
     } catch (err) {}

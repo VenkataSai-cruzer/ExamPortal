@@ -62,8 +62,7 @@ before(async () => {
     num_questions: 3, adaptive: true, question_ids: questionIds,
   }, { headers: adminHeaders });
   examId = er.data.id;
-  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: adminHeaders });
-  await axios.post(`${BASE}/api/exams/${examId}/release`, {}, { headers: adminHeaders });
+  // Published after seating lock in the test (seating blocked once Live).
 });
 
 after(async () => {
@@ -91,6 +90,8 @@ test('adaptive exam: starts easy, steps up on correct, locks answers, weighted s
     throw new Error('seating plan failed: ' + JSON.stringify(err.response?.data) + ' student=' + JSON.stringify(student));
   }
   await axios.post(`${BASE}/api/admin/seating/plans/${planRes.data.planId}/lock`, {}, { headers: adminHeaders });
+  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: adminHeaders });
+  await axios.post(`${BASE}/api/exams/${examId}/release`, {}, { headers: adminHeaders });
   const ks = await axios.post(`${BASE}/api/admin/kiosks/start`,
     { examId, planId: planRes.data.planId }, { headers: adminHeaders });
   const assignmentToken = ks.data.results[0].assignmentToken;

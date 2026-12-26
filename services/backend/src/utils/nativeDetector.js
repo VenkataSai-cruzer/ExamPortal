@@ -38,6 +38,7 @@ let restartCount = 0;
 let restartTimer = null;
 let nextRestartAt = null;
 let startingPromise = null;
+let startingGeneration = 0;
 let startGeneration = 0; // bumped by stop() to cancel an in-flight start
 // Per-process secret shared only with the spawned detector; the webhook
 // also accepts CBT_CCTV_WEBHOOK_SECRET for external detectors/Frigate.
@@ -555,7 +556,18 @@ async function spawnDetector(args, generation = startGeneration) {
 
 async function start(args) {
   if (child) return { ok: true, alreadyRunning: true, status: status() };
-  if (startingPromise) return startingPromise;
+  if (startingPromise) {
+    // A start cancelled by stop() (camera saved/deleted mid-probe, then
+    // restarted with the fresh camera list) must not swallow this
+    // start: wait for the cancelled probe to settle, then fall through
+    // and spawn with the new args.
+    if (startingGeneration === startGeneration) return startingPromise;
+    await startingPromise.catch(() => {});
+    if (child) return { ok: true, alreadyRunning: true, status: status() };
+    if (startingPromise && startingGeneration === startGeneration) {
+      return startingPromise; // a concurrent restart already spawned
+    }
+  }
   if (!args.cameras || !args.cameras.length) {
     return { ok: false, error: 'Save Camera 1 (or 2) first, then start native detection.' };
   }
@@ -567,6 +579,7 @@ async function start(args) {
   lastExit = null;
   logLines = [];
   lastStartArgs = args;
+  startingGeneration = startGeneration;
   startingPromise = spawnDetector(args)
     .finally(() => { startingPromise = null; });
   return startingPromise;

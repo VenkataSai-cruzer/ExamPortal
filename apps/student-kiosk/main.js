@@ -64,17 +64,32 @@ let updateDownloaded = false;
 let updateStatus = 'Not checked yet';
 function logUpdate(m){ updateStatus=m; try{ fs.writeFileSync(path.join(sharedIdentityDir(),'updater-status.json'),
   JSON.stringify({ version: app.getVersion(), channel: 'student', status: m, updatedAt: new Date().toISOString() })); }catch(_){} try{fs.appendFileSync(path.join(app.getPath('userData'),'updater.log'),new Date().toISOString()+' '+m+'\n');}catch(_){} console.log('[updater]',m); if(typeof publishStatus==='function') publishStatus({}); }
+// Any visible window means a student/teacher is looking at this PC:
+// the fullscreen kiosk, or the status window someone opened. A hidden
+// (closed-to-tray) status window does not count — it exists for the
+// whole login session after one manual open.
+function anyWindowOpen() {
+  if (mainWindow && !mainWindow.isDestroyed()) return true;
+  return !!(setupWindow && !setupWindow.isDestroyed() && setupWindow.isVisible());
+}
 async function examActive() {
   deviceToken = loadDeviceToken() || deviceToken; // agent may have rotated it
-  if (!serverUrl || !deviceToken) return !!mainWindow;
+  if (!serverUrl || !deviceToken) return anyWindowOpen();
   try {
     // requestJson, not fetch: fetch rejects the Teacher's self-signed
     // lab certificate, so this always failed closed and a downloaded
     // update never installed while idle.
     const r = await requestJson('GET', `${serverUrl}/api/kiosk/exam-active`, null, deviceToken);
-    if (!r.ok) return true; // fail closed: never update on unknown state
+    // Teacher unreachable / token rejected: fail OPEN only when no
+    // window is open. With no kiosk window nobody is writing on this
+    // PC, so installing cannot interrupt an exam — but failing closed
+    // here stranded downloaded updates forever on PCs whose Teacher
+    // was off, moved, or had rotated this device's token. A visible
+    // window still blocks: unknown state + a student in front of the
+    // screen is exactly when we must not restart under them.
+    if (!r.ok) return anyWindowOpen();
     return !!(r.data && r.data.active);
-  } catch (_) { return true; }
+  } catch (_) { return anyWindowOpen(); }
 }
 function setupAutoUpdater() {
   if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) { updateStatus = CAN_AUTO_UPDATE ? 'Auto-update unavailable in this build' : 'Manual .deb update'; return; }
@@ -96,7 +111,7 @@ function setupAutoUpdater() {
 async function installDownloadedUpdateIfIdle() {
   // Downloaded update must not wait forever behind a status window or a
   // finished exam: retry on every schedule tick until truly idle.
-  if (!updateDownloaded || mainWindow || await examActive()) return false;
+  if (!updateDownloaded || anyWindowOpen() || await examActive()) return false;
   isQuitting = true; autoUpdater.quitAndInstall(true, true); return true;
 }
 async function checkReleaseUpdate() {
@@ -807,7 +822,11 @@ app.whenReady().then(() => {
         args: ['--agent'],
       });
     } catch (e) { console.error('[autostart]', e.message); }
-  } else if (app.isPackaged && process.platform === 'darwin') {
+  } else if (app.isPackaged && (process.platform === 'darwin' || process.platform === 'win32')) {
+    // Windows per-user install: the installer registers autostart only
+    // for the installing account, so re-register the login item (HKCU)
+    // on every launch — any lab account that opens the kiosk once then
+    // gets the hidden agent at its own next login.
     app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, args: ['--agent'] });
   }
   serverUrl = loadConfig();

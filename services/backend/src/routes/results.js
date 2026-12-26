@@ -357,7 +357,9 @@ router.get('/attempt/:attemptId/review', (req, res) => {
 // their assigned subjects' exams (examOr403). Re-marking is allowed and
 // audit-logged; if a certificate was already issued it keeps its signed
 // values and must be reissued (same rule as answer-key regrade).
-router.post('/attempt/:attemptId/mark', (req, res) => {
+// Completing marking on an ended exam auto-generates the certificate
+// (End Exam could not, while marking was pending).
+router.post('/attempt/:attemptId/mark', async (req, res) => {
   const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ?').get(req.params.attemptId);
   if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
   const exam = examOr403(req, res, attempt.exam_id);
@@ -428,21 +430,65 @@ router.post('/attempt/:attemptId/mark', (req, res) => {
   const issuedCert = db.prepare(
     `SELECT id FROM certificates WHERE attempt_id = ? AND status = 'issued'`
   ).get(attempt.id);
+  // Marking complete on an ended exam auto-generates the certificate:
+  // End Exam already issued for everyone whose marking was not pending,
+  // so this student must not wait for a second manual Certificates
+  // visit. Same eligibility as everywhere (passed, non-practice,
+  // idempotent — an issued certificate is never regenerated here;
+  // re-marking after issue still needs an explicit reissue so the
+  // signed values never change silently). Before End Exam nothing is
+  // issued: End Exam generates it then.
+  let certificate = null;
+  let certificateError = null;
+  if (updated.markingStatus === 'complete' && !issuedCert
+      && exam.flow_state === 'ended' && !exam.is_practice && updated.passed) {
+    try {
+      const result = await require('./certificates')
+        .generateCertificatesForExam(attempt.exam_id, req.admin.id,
+          { attemptIds: [attempt.id] });
+      certificate = result.generated[0] || null;
+      if (!certificate && result.failed.length) {
+        certificateError = result.failed[0].reason;
+      }
+      if (certificate) {
+        logActivity(req.admin.username || 'admin', 'CERTIFICATES_GENERATED',
+          `exam=${attempt.exam_id} generated=1 skipped=${result.skipped.length} `
+          + `failed=${result.failed.length} auto=marking-complete attempt=${attempt.id}`, req.ip);
+      }
+    } catch (e) {
+      certificateError = e.message;
+    }
+  }
   logActivity(req.admin.username || 'admin', 'MANUAL_MARKING',
     `attempt=${attempt.id} exam=${attempt.exam_id} marked=${marks.map((e) => `${e.questionId}:${e.marks}`).join(',')} `
     + `score=${updated.score}/${updated.totalMarks} marking=${updated.markingStatus}`
-    + (issuedCert ? ' certificate_already_issued=reissue_required' : ''), req.ip);
+    + (issuedCert ? ' certificate_already_issued=reissue_required' : '')
+    + (certificate ? ` certificate_generated=${certificate.certificate_number}` : '')
+    + (certificateError ? ` certificate_failed=${certificateError}` : ''), req.ip);
   res.json({
     ok: true,
     score: updated.score, totalMarks: updated.totalMarks,
     percentage: updated.percentage, passed: !!updated.passed,
     markingStatus: updated.markingStatus, pendingMarking: updated.pendingMarking,
     certificateAlreadyIssued: !!issuedCert,
+    certificateGenerated: !!certificate,
+    certificateNumber: certificate ? certificate.certificate_number : null,
+    certificateError,
     message: updated.markingStatus === 'pending'
       ? `Marks saved. ${updated.pendingMarking} descriptive answer(s) still to mark for this student.`
       : issuedCert
         ? 'Marking complete. A certificate was already issued with the old score — reissue it from Certificates.'
-        : 'Marking complete. Final score updated.',
+        : certificate
+          ? 'Marking complete. Certificate generated automatically.'
+          : certificateError
+            ? `Marking complete, but certificate generation failed (${certificateError}) — generate it from Certificates.`
+            : exam.is_practice
+              ? 'Marking complete. Practice exam — no certificate.'
+              : !updated.passed
+                ? 'Marking complete. Final score updated — no certificate (student did not pass).'
+                : exam.flow_state !== 'ended'
+                  ? 'Marking complete. Certificate will be generated automatically when the exam ends.'
+                  : 'Marking complete. Final score updated.',
   });
 });
 

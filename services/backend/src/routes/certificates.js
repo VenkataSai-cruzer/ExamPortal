@@ -127,7 +127,8 @@ async function storeCertificatePdf(result, attempt, exam) {
   db.prepare('UPDATE certificates SET file_path = ? WHERE id = ?').run(fp, certRow.id);
 }
 
-// Generate certificates for every eligible submitted attempt in an exam.
+// Generate certificates for every eligible submitted attempt in an exam
+// (or only opts.attemptIds / opts.studentIds when given).
 // Eligibility (issueForAttempt): submitted/auto_submitted + passed +
 // non-practice. Idempotent unless regenerate is explicitly requested:
 // an already-issued certificate is skipped, never duplicated. Used by
@@ -138,7 +139,10 @@ async function generateCertificatesForExam(examId, adminId, opts = {}) {
   if (exam.is_practice) return { generated: [], skipped: [], failed: [], practice: true };
   const admin = getAdmin(adminId);
   let attempts;
-  if (Array.isArray(opts.studentIds) && opts.studentIds.length > 0) {
+  if (Array.isArray(opts.attemptIds) && opts.attemptIds.length > 0) {
+    const placeholders = opts.attemptIds.map(() => '?').join(',');
+    attempts = db.prepare(`SELECT * FROM exam_attempts WHERE exam_id = ? AND id IN (${placeholders})`).all(examId, ...opts.attemptIds);
+  } else if (Array.isArray(opts.studentIds) && opts.studentIds.length > 0) {
     const placeholders = opts.studentIds.map(() => '?').join(',');
     attempts = db.prepare(`SELECT * FROM exam_attempts WHERE exam_id = ? AND student_id IN (${placeholders})`).all(examId, ...opts.studentIds);
   } else {

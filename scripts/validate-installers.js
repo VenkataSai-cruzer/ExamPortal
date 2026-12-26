@@ -42,7 +42,30 @@ check('Teacher NSIS include + firewall + uninstall cleanup', teacher.build.nsis.
   && teacherNsh.includes('advfirewall firewall add rule') && teacherNsh.includes('node-bin\\node.exe')
   && teacherNsh.includes('customUnInstall') && teacherNsh.includes('CurrentVersion\\Run'));
 check('Teacher deb pulls libasound (Electron audio dep)', teacher.build.deb.depends.some((d) => d.includes('libasound2')));
-check('Teacher update installs silent + relaunches', (read('apps/teacher-installer/main.js').match(/quitAndInstall\(true, true\)/g) || []).length >= 2);
+// Windows installs are per-user (perMachine=false, no elevation prompt):
+// lab/faculty accounts are standard users, so a per-machine install or
+// update would demand admin rights nobody in the lab can approve and
+// silent auto-update would never land. Autostart must therefore be
+// HKCU/login-item based, never HKLM.
+check('Windows per-user install both (no admin for install/update)',
+  teacher.build.nsis.perMachine === false && student.build.nsis.perMachine === false
+  && teacher.build.nsis.allowElevation === false && student.build.nsis.allowElevation === false);
+check('Student autostart per-user (HKCU + login item, no HKLM write)',
+  read('apps/student-kiosk/installer.nsh').includes('WriteRegStr HKCU')
+  && !read('apps/student-kiosk/installer.nsh').includes('WriteRegStr HKLM')
+  && read('apps/student-kiosk/main.js').includes("process.platform === 'win32'")
+  && read('apps/student-kiosk/main.js').includes('setLoginItemSettings'));
+check('Teacher update installs silent + relaunches via gated restart',
+  read('apps/teacher-installer/main.js').includes('quitAndInstall(true, true)')
+  && read('apps/teacher-installer/main.js').includes('restartToInstallUpdate')
+  && (read('apps/teacher-installer/main.js').match(/restartToInstallUpdate\('/g) || []).length >= 3);
+check('Teacher update restart gated on live exam',
+  read('apps/teacher-installer/main.js').includes('liveExam')
+  && read('services/backend/src/routes/releases.js').includes('liveExamState')
+  && read('services/backend/src/server.js').includes('liveExam'));
+check('Student idle install fail-open only with no window',
+  read('apps/student-kiosk/main.js').includes('anyWindowOpen()')
+  && read('apps/student-kiosk/main.js').includes('fail OPEN only when no'));
 check('Teacher first-run port probe + corrupt-env wizard', read('apps/teacher-installer/main.js').includes('checkPortAvailable')
   && read('apps/teacher-installer/main.js').includes("get('JWT_SECRET')"));
 check('Linux targets both', teacher.build.linux.target.includes('AppImage') && student.build.linux.target.includes('AppImage'));

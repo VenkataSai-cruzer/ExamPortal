@@ -93,27 +93,41 @@ distribution buy an Authenticode certificate and set `CSC_LINK` /
 `CSC_KEY_PASSWORD` GitHub secrets — the release workflow picks them up.
 Not required for college lab use.
 
-## Windows install scope (per-machine, deliberate)
-Both Windows installers are per-machine (`perMachine: true`), so an
-update shows one UAC prompt. Per-user was evaluated for beta.9 and
-rejected as an unsafe silent migration: Teacher's installer adds the
-private/domain firewall rules for the lab server (needs elevation;
-without them kiosks cannot connect), and Student's installer registers
-the agent in HKLM Run so it starts for every lab account, including a
-dedicated student login different from the installing admin. A per-user
-build would install beside the per-machine copy, leave the old HKLM
-autostart pointing at the old version, and break those two behaviours.
-Revisit only with a tested migration (elevated removal of the old
-per-machine install + firewall/autostart replacement) on a real
-Windows lab PC — do not flip `perMachine` alone.
+## Windows install scope (per-user, deliberate)
+Both Windows installers are per-user (`perMachine: false`,
+`allowElevation: false`, enforced by `scripts/validate-installers.js`),
+so installing and silent auto-update need no admin rights — lab and
+faculty accounts are usually standard users, and a per-machine update
+demands a UAC approval nobody in the lab can give, so it never lands.
+This supersedes the beta.9 per-machine decision; the trade-offs that
+decision flagged are handled, not ignored:
+
+- **Student autostart** is HKCU Run + a per-user scheduled task, and
+  the app re-registers its login item on every launch. Install while
+  logged in as the lab/student account that writes exams; any account
+  that opens the kiosk once gets the hidden agent at its next login.
+- **Teacher firewall rules** (`netsh advfirewall`, private/domain)
+  are best effort: they apply when the installer runs elevated and
+  fail harmlessly otherwise, leaving the normal Windows first-launch
+  prompt on the private network. Approve that prompt once, or no
+  kiosk can connect.
+- **Migrating a PC with the old per-machine copy:** the per-user
+  install lands beside it and cannot remove it without admin rights.
+  The installer warns interactively when it detects the old copy;
+  uninstall the old all-users copy (Settings > Apps, needs admin) so
+  its HKLM autostart does not keep launching the old version. Exam
+  data and device identity live in the user profile and are kept.
 
 ## Auto-update
 Teacher and Student Kiosk use separate electron-updater channels
 (`teacher` / `student`) from the same GitHub Release, so update metadata
 never collides. Release workflow publishes installers, channel YAML,
-blockmaps and SHA256SUMS. Kiosk checks only when no exam is active
-(fail-closed on unknown state) and installs from the hidden agent when
-idle; LAN-approved installer update remains an offline fallback on
+blockmaps and SHA256SUMS. Teacher update restart is blocked while an
+exam is live in the lab (checking/downloading is not). Kiosk installs
+only when idle: a live exam or any open window blocks it, but if the
+Teacher is unreachable and no window is open it fails open so a
+downloaded update is not stranded forever; LAN-approved installer
+update remains an offline fallback on
 Windows. Honest Linux limit: electron-updater supports AppImage only,
 so a `.deb` install never starts the updater (no error loop) — it
 updates by installing the new `.deb`, data preserved. The kiosk LAN

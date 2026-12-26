@@ -14,6 +14,7 @@ const {
 } = require('../utils/labDevices');
 
 const { evaluateStudent } = require('../utils/compatibility');
+const { liveExamState } = require('../utils/liveExam');
 const router = express.Router();
 
 function hashToken(t) { return crypto.createHash('sha256').update(String(t)).digest('hex'); }
@@ -275,10 +276,13 @@ router.get('/health', (req, res) => {
   res.json({ status: 'ok', server_time: Date.now() });
 });
 
-// Whether any exam attempt is currently in progress (blocks updates)
+// Whether an exam is live in the lab — kiosk lobby, running, or any
+// attempt in progress (blocks student update installs; the lobby
+// counts because students are already seated in front of kiosks).
 router.get('/exam-active', requireDevice, (req, res) => {
-  const c = db.prepare(`SELECT COUNT(*) as c FROM exam_attempts WHERE status = 'in_progress'`).get().c;
-  res.json({ active: c > 0 });
+  const live = liveExamState(db);
+  res.json({ active: live.active, flowState: live.flowState,
+    inProgressAttempts: live.inProgressAttempts });
 });
 
 // Latest approved update

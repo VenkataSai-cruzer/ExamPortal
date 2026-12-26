@@ -95,6 +95,58 @@ test('native start with saved phone root URL: /video, heartbeat health, stop', a
   assert.strictEqual(stopped.data.native.lastExit.stoppedByTeacher, true);
 });
 
+test('camera save/delete restart a running detector; stopped detector stays stopped', async () => {
+  // Camera 1 (192.168.1.50) is saved and detection was stopped above.
+  // Saving while stopped must NOT start detection (deliberate Stop).
+  const savedStopped = await axios.put(`${BASE}/api/cctv/setup/1`, {
+    name: 'Camera 1', zone_preset: 'rows',
+    stream_url: 'http://user:secretpw@192.168.1.50:8080',
+  }, { headers: adminHeaders });
+  assert.strictEqual(savedStopped.data.detector.wasRunning, false);
+  let status = (await axios.get(`${BASE}/api/cctv/native/status`,
+    { headers: adminHeaders })).data.native;
+  assert.strictEqual(status.running, false, 'save does not start a stopped detector');
+
+  await axios.post(`${BASE}/api/cctv/native/start`, {}, { headers: adminHeaders });
+  status = (await axios.get(`${BASE}/api/cctv/native/status`,
+    { headers: adminHeaders })).data.native;
+  assert.strictEqual(status.running, true);
+  const firstPid = status.pid;
+
+  // The hotspot-IP-changed fix: re-save with the new address while
+  // running — detector must restart onto the new stream by itself.
+  const saved = await axios.put(`${BASE}/api/cctv/setup/1`, {
+    name: 'Camera 1', zone_preset: 'rows',
+    stream_url: 'http://user:secretpw@192.168.1.99:8080',
+  }, { headers: adminHeaders });
+  assert.strictEqual(saved.data.detector.restarted, true);
+  assert.match(saved.data.message, /Detection restarted/);
+  for (let i = 0; i < 40; i++) {
+    status = (await axios.get(`${BASE}/api/cctv/native/status`,
+      { headers: adminHeaders })).data.native;
+    if (status.running && status.logs.some((l) => l.includes('192.168.1.99:8080/video'))) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  assert.strictEqual(status.running, true);
+  assert.notStrictEqual(status.pid, firstPid, 'detector process was replaced');
+  assert.ok(status.logs.some((l) => l.includes('192.168.1.99:8080/video')),
+    `detector should stream the new IP, logs: ${status.logs.join(' | ')}`);
+  assert.ok(!JSON.stringify(saved.data).includes('secretpw'), 'password never in save response');
+
+  // Deleting the only camera stops the detector (nothing to watch).
+  const setup = await axios.get(`${BASE}/api/cctv/setup`, { headers: adminHeaders });
+  const cameraId = setup.data.cameras[1].id;
+  const deleted = await axios.delete(`${BASE}/api/cctv/${cameraId}`,
+    { headers: adminHeaders });
+  assert.strictEqual(deleted.data.detector.wasRunning, true);
+  assert.strictEqual(deleted.data.detector.stopped, true);
+  assert.match(deleted.data.message, /Detection stopped/);
+  status = (await axios.get(`${BASE}/api/cctv/native/status`,
+    { headers: adminHeaders })).data.native;
+  assert.strictEqual(status.running, false);
+  assert.strictEqual(status.nextRestartAt, null, 'no stale crash-restart with deleted camera');
+});
+
 test('detector --mock posts real events to the server webhook', async (t) => {
   const python = process.platform === 'win32' ? 'python' : 'python3';
   const detector = path.join(__dirname, '..', '..', 'detector', 'proctify_detector.py');

@@ -830,7 +830,7 @@ router.post('/:id/end-exam', async (req, res) => {
   const certNote = exam.is_practice
     ? 'Practice exam — no certificates.'
     : pendingMarking > 0
-      ? `${pendingMarking} attempt(s) are waiting for manual marking (Results → Review → Mark). Certificates for those students are issued after marking is complete.`
+      ? `${pendingMarking} attempt(s) are waiting for manual marking (Results → Review → Mark). Certificates for those students are generated automatically when marking is complete.`
       : `Certificates: ${certificates.generated.length} generated, ${certificates.skipped.length} already issued.`;
   res.json({
     message: `${alreadyEnded ? 'Exam already ended.' : 'Exam ended. Kiosks closed;'} Results are ready. ${certNote}`,

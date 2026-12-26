@@ -356,30 +356,14 @@ function getLink(db, localExamId) {
     .get(localExamId) || null;
 }
 
-const PACKAGE_META = 'id,faculty_id,package_id,kind,exam_draft_id,lab_pairing_id,title,class_code,'
+const PACKAGE_META = 'id,faculty_id,package_id,kind,exam_draft_id,title,class_code,'
   + 'subject_code,checksum,summary,status,seating_mode,published_at,pulled_at,'
   + 'pull_count,last_pulled_by_lab,created_at';
-// Pre-migration Supabase has no lab_pairing_id column yet; service-key
-// mode retries once without it instead of breaking Receive Exam.
-const PACKAGE_META_LEGACY = PACKAGE_META.replace('lab_pairing_id,', '');
-async function requestPackages(params, fetchImpl) {
-  try {
-    return await request(`packages?${params}`, {}, fetchImpl);
-  } catch (e) {
-    if (!/lab_pairing_id/.test(e.message || '')) throw e;
-    const legacy = new URLSearchParams(params);
-    legacy.set('select', String(params.get('select') || '').replace('lab_pairing_id,', ''));
-    return request(`packages?${legacy}`, {}, fetchImpl);
-  }
-}
 
 function dedupePackages(rows) {
   const seen = new Set(); const out = [];
   for (const row of rows || []) {
-    // Per-lab rows: same draft published to two labs is two packages,
-    // never deduped into one. Legacy rows without a lab keep old key.
-    const draftKey = row.exam_draft_id || row.exam_id || `${row.title || ''}|${row.class_code || ''}|${row.subject_code || ''}`;
-    const key = row.lab_pairing_id ? `${draftKey}|lab:${row.lab_pairing_id}` : draftKey;
+    const key = row.exam_draft_id || row.exam_id || `${row.title || ''}|${row.class_code || ''}|${row.subject_code || ''}`;
     if (seen.has(key)) continue;
     seen.add(key); out.push(row);
   }
@@ -395,7 +379,7 @@ async function listPackages(fetchImpl) {
     order: 'published_at.desc.nullslast,created_at.desc', limit: '50',
   });
   if (c.facultyId) params.set('faculty_id', `eq.${c.facultyId}`);
-  return dedupePackages(await requestPackages(params, fetchImpl));
+  return dedupePackages(await request(`packages?${params}`, {}, fetchImpl));
 }
 
 async function fetchPackageRow(packageId, fetchImpl) {
@@ -418,7 +402,7 @@ async function fetchPackageRow(packageId, fetchImpl) {
     params.set('status', 'eq.published');
   }
   if (c.facultyId) params.set('faculty_id', `eq.${c.facultyId}`);
-  const rows = await requestPackages(params, fetchImpl);
+  const rows = await request(`packages?${params}`, {}, fetchImpl);
   return Array.isArray(rows) ? (rows[0] || null) : null;
 }
 

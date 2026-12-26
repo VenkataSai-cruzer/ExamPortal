@@ -329,22 +329,9 @@ export default function ImportPreview({ kind, classNames, subjectNames = [], onS
       const data = res.data ?? {};
       const extracted: PreviewRow[] = (Array.isArray(data.rows) ? data.rows : []).map(
         (raw: any, i: number) => toPreviewRow(raw, i + 1),
-      ).map((row: PreviewRow) => {
-        if (!targetName) return row;
-        // Fill the chosen target only where the file left it blank. A
-        // disagreeing file value stays and is flagged — never silently
-        // overwritten with the selected class/subject.
-        const field = isStudents ? 'class_name' : 'subject';
-        const label = isStudents ? 'class' : 'subject';
-        if (!row[field]?.trim()) return { ...row, [field]: targetName, _serverErrors: [] };
-        if (row[field].trim().toLowerCase() !== targetName.trim().toLowerCase()) {
-          return { ...row, _serverErrors: [
-            ...(row._serverErrors || []),
-            `File says ${label} "${row[field]}", selected target is "${targetName}" — edit this row or change the selection.`,
-          ] };
-        }
-        return row;
-      });
+      ).map((row: PreviewRow) => targetName
+        ? { ...row, ...(isStudents ? { class_name: targetName } : { subject: targetName }), _serverErrors: [] }
+        : row);
       setMeta({
         fileName: str(data.fileName ?? data.file_name) || file.name,
         sheetNames: Array.isArray(data.sheetNames) ? data.sheetNames.map(str).filter(Boolean) : [],

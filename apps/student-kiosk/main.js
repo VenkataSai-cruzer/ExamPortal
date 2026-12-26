@@ -409,13 +409,8 @@ async function checkForUpdates() {
 let kioskStatus = { state: 'starting', message: 'Starting…', serverUrl: null, approved: null, systemNumber: null };
 let statusRefreshPromise = null;
 function readAgentStatus() {
-  try {
-    const s = JSON.parse(fs.readFileSync(path.join(sharedIdentityDir(), 'status.json'), 'utf8'));
-    // Stale status (agent dead since yesterday) must not show "Ready":
-    // a live agent heartbeats every 2s and rewrites this file.
-    if (!s.updatedAt || Date.now() - new Date(s.updatedAt).getTime() > 30000) return null;
-    return s;
-  } catch (e) { return null; }
+  try { return JSON.parse(fs.readFileSync(path.join(sharedIdentityDir(), 'status.json'), 'utf8')); }
+  catch (e) { return null; }
 }
 function publishStatus(patch) {
   kioskStatus = { ...kioskStatus, ...patch, hostname: os.hostname(), version: app.getVersion(), updateStatus };
@@ -502,10 +497,6 @@ function createStatusWindow() {
   // Teacher can open the kiosk. Double-clicking the app shows it again.
   setupWindow.on('close', (event) => {
     if (!isQuitting) { event.preventDefault(); setupWindow.hide(); }
-    // Closing the status window is the idle moment: a downloaded
-    // update must install now, not wait for the 15-minute tick
-    // (beta.12: update ready, window closed, nothing installed).
-    setTimeout(() => installDownloadedUpdateIfIdle(), 500);
   });
   setupWindow.on('closed', () => { setupWindow = null; });
   setupWindow.webContents.on('did-finish-load', () => {
@@ -702,9 +693,6 @@ function createKioskWindow(assignmentTokenOverride) {
   const loadWithRetry = async (attempt = 0) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     try {
-      // Instant local screen first: cold Electron + LAN page load took
-      // 30-60s of blank desktop; window must appear immediately.
-      if (attempt === 0) { try { await mainWindow.loadFile(path.join(__dirname, 'loading.html')); mainWindow.show(); mainWindow.focus(); } catch (e) {} }
       // Manual Open (no token passed): ask Teacher for this PC's
       // current assignment instead of showing Waiting forever.
       if (!assignmentToken) {
@@ -856,7 +844,6 @@ app.whenReady().then(() => {
   // checked, and a 4-hour interval made a fresh release invisible.
   setTimeout(checkReleaseUpdate, 60000);
   updateTimer = setInterval(checkReleaseUpdate, 15 * 60 * 1000);
-  setInterval(() => { if (updateDownloaded) installDownloadedUpdateIfIdle(); }, 30000);
   if (process.argv.includes('--stop-kiosk')) {
     // Transient launch when no host was running: nothing to stop.
     // Never open a status window for it; agent stays detached.
@@ -931,14 +918,6 @@ ipcMain.handle('save-config', async (_event, serverUrlInput) => {
 ipcMain.handle('get-status', async () => kioskStatus);
 ipcMain.handle('refresh-status', async () => refreshKioskStatus());
 ipcMain.handle('check-update', async () => { await checkReleaseUpdate(); return publishStatus({}); });
-ipcMain.handle('install-update', async () => {
-  if (!updateDownloaded) { await checkReleaseUpdate(); return publishStatus({}); }
-  // Explicit click = install now even with this window open (never
-  // during a live exam: examActive still gates).
-  if (await examActive()) { logUpdate('Update ready — installs after the exam ends'); return publishStatus({}); }
-  isQuitting = true; installingUpdate = true; autoUpdater.quitAndInstall(true, true);
-  return publishStatus({});
-});
 ipcMain.handle('open-kiosk', async () => {
   if (!serverUrl) await refreshKioskStatus();
   if (!serverUrl) throw new Error('Teacher not found yet. Press Retry first.');

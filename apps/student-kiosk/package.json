@@ -1,6 +1,6 @@
 {
   "name": "proctify-student-kiosk",
-  "version": "0.1.0-beta.13",
+  "version": "2.0.0-beta.1",
   "description": "Proctify Student Kiosk for lab PCs",
   "author": {
     "name": "Proctify",
@@ -31,7 +31,6 @@
       "discover.js",
       "setup.html",
       "unavailable.html",
-      "loading.html",
       "package.json"
     ],
     "win": {

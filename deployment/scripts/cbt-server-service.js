@@ -347,7 +347,6 @@ async function stop() {
   if (!isPidAlive(pid)) {
     console.log('CBT server process is not alive (stale pid ' + pid + ').');
     writeState(null);
-    stopping = false;
     return statusSync();
   }
 
@@ -480,10 +479,6 @@ function ensureWatchdog() {
   if (typeof watchdog.unref === 'function') watchdog.unref();
 }
 
-function stopWatchdog() {
-  if (watchdog) { clearInterval(watchdog); watchdog = null; }
-}
-
 function init() {
   try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) {}
   ensureWatchdog();
@@ -506,7 +501,7 @@ function run() {
   setInterval(() => {}, 60000);
 }
 
-module.exports = { start, stop, restart, status, statusSync, install, uninstall, init, run, ensureWatchdog, stopWatchdog, backendRunning, healthCheck, taskExists, buildScheduledTaskCommand, findListeningPid, getProcessCommandLine, isCbServerProcess, reconcileState, PORT, DATA_DIR, STATE_FILE, LOG_FILE, ROOT };
+module.exports = { start, stop, restart, status, statusSync, install, uninstall, init, run, ensureWatchdog, backendRunning, healthCheck, taskExists, buildScheduledTaskCommand, findListeningPid, getProcessCommandLine, isCbServerProcess, reconcileState, PORT, DATA_DIR, STATE_FILE, LOG_FILE, ROOT };
 if (require.main === module) {
   const cmd = process.argv[2];
   init();

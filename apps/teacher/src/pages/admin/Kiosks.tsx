@@ -81,13 +81,8 @@ export default function Kiosks() {
 
   useEffect(() => {
     loadAll();
-    // Live list: a PC booting/connecting must appear online by itself
-    // within seconds, no manual refresh (heartbeat is 2s, online
-    // window 20s). Pause while the tab is hidden.
-    const t = setInterval(() => { if (!document.hidden) loadDevices().catch(() => {}); }, 3000);
-    const onFocus = () => loadDevices().catch(() => {});
-    window.addEventListener('focus', onFocus);
-    return () => { clearInterval(t); window.removeEventListener('focus', onFocus); };
+    const t = setInterval(() => { loadDevices().catch(() => {}); }, 10000);
+    return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

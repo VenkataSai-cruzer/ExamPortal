@@ -126,16 +126,6 @@ byte-compatible with `services/backend/src/services/hybridSync.js`.
 Apply migration `20261224010000_lab_package_key.sql` before creating
 new pairings; legacy pairings must be revoked and recreated.
 
-**Per-lab packages:** apply `20261226000000_per_lab_packages.sql`
-(`supabase db push`). A package is sealed with one lab's key, so each
-(draft, lab) pair has its own package row: publishing to Lab B never
-overwrites Lab A's row, a lab only lists/pulls packages sealed for it,
-and republishing to the same lab refreshes `published_at`. Legacy
-package rows without a lab are no longer served to paired labs —
-republish once to the intended lab. Until the migration is applied,
-Publish keeps working with separate rows but lab scoping is not yet
-enforced server-side.
-
 ## 5. Point the website "Faculty Login" at the portal
 
 The download website (`apps/website/`) has a **Faculty Login** link that is

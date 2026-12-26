@@ -106,6 +106,7 @@ function setupAutoUpdater() {
     updateDownloaded = true;
     logUpdate(`Update v${info.version} ready — installs when idle / on quit`);
     await installDownloadedUpdateIfIdle();
+    const t=setInterval(()=>{ installDownloadedUpdateIfIdle().then(ok=>{if(ok)clearInterval(t);}); },30000);
   });
   autoUpdater.on('error', (e) => logUpdate(`Update check failed: ${e.message}`));
 }
@@ -413,7 +414,7 @@ function readAgentStatus() {
   catch (e) { return null; }
 }
 function publishStatus(patch) {
-  kioskStatus = { ...kioskStatus, ...patch, hostname: os.hostname(), version: app.getVersion(), updateStatus };
+  kioskStatus = { ...kioskStatus, ...patch, hostname: os.hostname(), version: app.getVersion(), updateStatus, updateReady: updateDownloaded };
   if (setupWindow && !setupWindow.isDestroyed()) {
     setupWindow.webContents.send('kiosk-status', kioskStatus);
   }
@@ -496,7 +497,7 @@ function createStatusWindow() {
   // Closing hides the status window; the agent keeps running so the
   // Teacher can open the kiosk. Double-clicking the app shows it again.
   setupWindow.on('close', (event) => {
-    if (!isQuitting) { event.preventDefault(); setupWindow.hide(); }
+    if (!isQuitting) { event.preventDefault(); setupWindow.hide(); setTimeout(()=>installDownloadedUpdateIfIdle(),500); }
   });
   setupWindow.on('closed', () => { setupWindow = null; });
   setupWindow.webContents.on('did-finish-load', () => {
@@ -917,6 +918,7 @@ ipcMain.handle('save-config', async (_event, serverUrlInput) => {
 
 ipcMain.handle('get-status', async () => kioskStatus);
 ipcMain.handle('refresh-status', async () => refreshKioskStatus());
+ipcMain.handle('install-update', async () => { if(!updateDownloaded) return publishStatus({}); if(await examActive()){ logUpdate('Update ready — will install after the exam'); return publishStatus({}); } isQuitting=true; installingUpdate=true; autoUpdater.quitAndInstall(true,true); return publishStatus({}); });
 ipcMain.handle('check-update', async () => { await checkReleaseUpdate(); return publishStatus({}); });
 ipcMain.handle('open-kiosk', async () => {
   if (!serverUrl) await refreshKioskStatus();

@@ -28,6 +28,7 @@ export default function ExamTaking() {
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitFailed, setSubmitFailed] = useState(false);
   const [result, setResult] = useState<ExamResult | null>(null);
   const [resultHidden, setResultHidden] = useState(false);
   const [tabWarning, setTabWarning] = useState(false);
@@ -703,12 +704,15 @@ export default function ExamTaking() {
         setResult(res.data);
       }
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      setSubmitFailed(false);
     } catch (err) {
       showToast(apiErrorMessage(err), 'error');
       submittedRef.current = false;
+      setSubmitFailed(true);
+      if (auto) setTimeout(()=>handleSubmitRef.current(true), 5000);
     } finally {
       setSubmitting(false);
-      setSubmitConfirmOpen(false);
+      if (auto || submittedRef.current) setSubmitConfirmOpen(false);
     }
   };
   handleSubmitRef.current = handleSubmit;
@@ -1086,6 +1090,12 @@ export default function ExamTaking() {
         </aside>
       </div>
 
+      {submitFailed && !result && (
+        <div role="alert" className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 bg-red-700 text-white px-4 py-3 rounded-lg shadow flex items-center gap-3">
+          <span className="text-sm font-medium">Submit did not reach the Teacher. Your answers are saved on this PC.</span>
+          <button className="bg-white text-red-700 font-semibold px-3 py-1.5 rounded" disabled={submitting} onClick={()=>handleSubmit(false)}>{submitting?'Retrying…':'Retry submit'}</button>
+        </div>
+      )}
       <ConfirmDialog
         open={submitConfirmOpen}
         title="Submit your exam?"

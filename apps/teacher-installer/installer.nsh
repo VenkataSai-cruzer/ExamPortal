@@ -21,6 +21,11 @@
 ; On upgrade the old uninstaller runs customUnInstall first and the new
 ; installer re-adds the rules in customInstall; the app re-registers
 ; autostart on its next launch.
+!macro customInit
+  RequestExecutionLevel user
+  StrCpy $isForceCurrentInstall "1"
+!macroend
+
 !macro customInstall
   ; Migration from the old per-machine install: this per-user copy
   ; installs beside it and cannot remove it without admin rights.

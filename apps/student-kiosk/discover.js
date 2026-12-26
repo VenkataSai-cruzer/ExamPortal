@@ -76,6 +76,21 @@ async function probeLocalTeacher({ ports = [3000], timeoutMs = 1500 } = {}) {
   return null;
 }
 
+
+async function scanSubnetTeachers({ ports=[3000], timeoutMs=700 }={}) {
+  const bases=new Set();
+  for (const ifaces of Object.values(os.networkInterfaces())) for (const i of ifaces||[]) {
+    if(i.family!=='IPv4'||i.internal) continue;
+    const p=i.address.split('.'); if(p.length===4) bases.add(p.slice(0,3).join('.'));
+  }
+  const urls=[];
+  for(const b of bases) for(let n=1;n<255;n++) for(const port of ports) urls.push(`https://${b}.${n}:${port}`);
+  const found=[]; let idx=0;
+  async function worker(){ while(idx<urls.length && !found.length){ const u=urls[idx++]; const f=await probeServerUrl(u,{timeoutMs}); if(f) found.push(f);} }
+  await Promise.all(Array.from({length:32},worker));
+  return found;
+}
+
 async function discoverServers({ timeoutMs = 2500, discoveryPort = DEFAULT_DISCOVERY_PORT, localPorts, skipLocal = false, verify = false } = {}) {
   const local = skipLocal ? null : await probeLocalTeacher({ ports: localPorts });
   let udpFound = await discoverServersUdp({ timeoutMs, discoveryPort });
@@ -88,6 +103,7 @@ async function discoverServers({ timeoutMs = 2500, discoveryPort = DEFAULT_DISCO
       (await probeServerUrl(f.url, { timeoutMs: 2000 })) ? f : null));
     udpFound = checked.filter(Boolean);
   }
+  if (!local && !udpFound.length) udpFound = await scanSubnetTeachers({});
   const byUrl = new Map();
   if (local) byUrl.set(local.url, local);
   for (const f of udpFound) if (!byUrl.has(f.url)) byUrl.set(f.url, f);
@@ -135,4 +151,4 @@ function discoverServersUdp({ timeoutMs = 2500, discoveryPort = DEFAULT_DISCOVER
   });
 }
 
-module.exports = { discoverServers, probeLocalTeacher, probeServerUrl, DISCOVERY_MESSAGE, DEFAULT_DISCOVERY_PORT };
+module.exports = { discoverServers, scanSubnetTeachers, probeLocalTeacher, probeServerUrl, DISCOVERY_MESSAGE, DEFAULT_DISCOVERY_PORT };

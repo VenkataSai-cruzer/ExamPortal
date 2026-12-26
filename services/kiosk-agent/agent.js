@@ -164,10 +164,11 @@ async function ensureServerUrl() {
     // Stale saved address (Teacher moved / fresh install on this PC):
     // do not stay silent forever — search again, same PC first.
     log(`Saved Teacher address ${serverUrl} is not answering; searching again.`);
-    serverUrl = '';
+    // Keep saved address: Teacher may be updating/rebooting; re-probe it every round (UDP can be firewall-blocked, TCP works).
   }
   for (;;) {
     writeStatus({ state: 'searching', message: 'Searching for Teacher on this PC and the lab network…', serverUrl: null });
+    if (serverUrl && await probeServerUrl(serverUrl, { timeoutMs: 2000 })) return serverUrl;
     const found = await discoverServers({ verify: true });
     if (found.length) {
       serverUrl = found[0].url;
@@ -637,7 +638,7 @@ async function heartbeatOnce() {
   } catch (e) { maybeRediscover(); /* retry on next tick */ }
   finally { heartbeatInFlight = false; }
 }
-setInterval(heartbeatOnce, 5000);
+setInterval(heartbeatOnce, 2000);
 
 (async function bootstrap() {
   await ensureServerUrl();

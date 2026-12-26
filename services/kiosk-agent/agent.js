@@ -326,15 +326,7 @@ function connect() {
   socket.on('device:identify-failed', (p) => recoverRegistration((p && p.reason) || 'identify-failed'));
   socket.on('kiosk:start', (payload) => handleStart(payload));
   socket.on('kiosk:stop', (payload) => handleStop(payload));
-  socket.on('kiosk:update-check', (payload) => {
-    if (!claimCommand(payload, 'update-check-started')) return;
-    try {
-      const p = spawn(KIOSK_EXE, ['--check-update'], { detached: true, stdio: 'ignore', env: kioskLaunchEnv() });
-      p.on('error', (e) => log('Update check spawn failed: ' + e.message));
-      p.unref();
-      deviceAck(payload && payload.commandId, 'update-check-started');
-    } catch (e) { deviceAck(payload && payload.commandId, 'update-check-failed'); }
-  });
+  socket.on('kiosk:update-check', (payload) => handleCheckUpdate(payload));
   socket.on('device:ack', (payload) => log('device:ack ' + JSON.stringify(payload || {})));
 }
 
@@ -553,6 +545,16 @@ function handleStart(payload) {
   else launchNow();
 }
 
+function handleCheckUpdate(payload) {
+  if (!claimCommand(payload, 'update-check-started')) return;
+  try {
+    const p = spawn(KIOSK_EXE, ['--check-update'], { detached: true, stdio: 'ignore', env: kioskLaunchEnv() });
+    p.on('error', (e) => log('Update check spawn failed: ' + e.message));
+    p.unref();
+    deviceAck(payload && payload.commandId, 'update-check-started');
+  } catch (e) { deviceAck(payload && payload.commandId, 'update-check-failed'); }
+}
+
 function handleStop(payload) {
   if (!claimCommand(payload, 'stopped')) return;
   intentionalStop = true;
@@ -627,6 +629,7 @@ async function heartbeatOnce() {
         log(`Heartbeat command: ${c.type} #${c.commandId}`);
         if (c.type === 'start') handleStart(c);
         else if (c.type === 'stop') handleStop(c);
+        else if (c.type === 'check_update') handleCheckUpdate(c);
       }
     } else if (res.status !== 401 && res.status !== 403) {
       maybeRediscover();

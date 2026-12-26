@@ -12,6 +12,24 @@ const normalizeMode = (m) => (m === 'toast' ? 'random' : m);
 const modeLabel = (m) => (m === 'random' ? 'Toast (random)' : 'Normal (roll-number order)');
 function planAllowed(req,res,plan){const e=db.prepare('SELECT * FROM exams WHERE id=?').get(plan.exam_id);if(!e){res.status(404).json({error:'Exam not found.'});return false;}return requireExamAccess(req,res,e);}
 
+// Seating is frozen once kiosks open: creating/regenerating/deleting/
+// locking a plan while the exam is in Kiosk Lobby or Live would move
+// students under already-open kiosks (or strand the locked plan the
+// lobby was launched from). Stop Kiosk (lobby) / End Exam (live) first.
+function rejectIfExamRunning(req, res, examId) {
+  const exam = db.prepare('SELECT flow_state FROM exams WHERE id = ?').get(examId);
+  if (exam && ['kiosk_lobby', 'live'].includes(exam.flow_state)) {
+    res.status(409).json({
+      error: exam.flow_state === 'live'
+        ? 'Seating cannot be changed while the exam is Live. End the exam first.'
+        : 'Seating cannot be changed while kiosks are open (Kiosk Lobby). Stop Kiosk first, then change seating.',
+      flow_state: exam.flow_state,
+    });
+    return true;
+  }
+  return false;
+}
+
 const router = express.Router();
 router.use(requireAdmin);
 
@@ -78,6 +96,7 @@ router.post('/plans', (req, res) => {
   const exam = db.prepare('SELECT id, class_id, subject_id FROM exams WHERE id = ?').get(examId);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!requireExamAccess(req, res, exam)) return;
+  if (rejectIfExamRunning(req, res, examId)) return;
   const built = automaticPairs(exam, mode);
   if (built.error) return res.status(400).json({ error: built.error });
   const planId = db.transaction(() => {
@@ -133,6 +152,7 @@ router.post('/plans/:id/regenerate', (req, res) => {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(req.params.id);
   if (!plan) return res.status(404).json({ error: 'Plan not found.' });
   if (!planAllowed(req, res, plan)) return;
+  if (rejectIfExamRunning(req, res, plan.exam_id)) return;
   if (plan.status !== 'draft') return res.status(400).json({ error: 'Only draft plans can be regenerated.' });
   const exam = db.prepare('SELECT id, class_id, subject_id FROM exams WHERE id = ?').get(plan.exam_id);
   const built = automaticPairs(exam, plan.mode);
@@ -151,6 +171,7 @@ router.delete('/plans/:id', (req, res) => {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(req.params.id);
   if (!plan) return res.status(404).json({ error: 'Plan not found.' });
   if (!planAllowed(req, res, plan)) return;
+  if (rejectIfExamRunning(req, res, plan.exam_id)) return;
   if (plan.status !== 'draft') {
     return res.status(400).json({ error: 'Only draft plans can be deleted. Locked plans are kept as exam history.' });
   }
@@ -168,6 +189,7 @@ router.post('/plans/:id/lock', (req, res) => {
   const plan = db.prepare('SELECT * FROM seating_plans WHERE id = ?').get(req.params.id);
   if (!plan) return res.status(404).json({ error: 'Plan not found.' });
   if (!planAllowed(req, res, plan)) return;
+  if (rejectIfExamRunning(req, res, plan.exam_id)) return;
   if (plan.status === 'locked') return res.status(400).json({ error: 'Already locked.' });
   const assignments = db.prepare('SELECT * FROM seating_assignments WHERE plan_id = ?').all(plan.id);
   if (assignments.length === 0) return res.status(400).json({ error: 'Plan has no assignments.' });

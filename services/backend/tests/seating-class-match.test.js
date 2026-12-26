@@ -62,7 +62,8 @@ before(async () => {
     question_ids: [qr.data.id],
   }, { headers: adminHeaders });
   examId = er.data.id;
-  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: adminHeaders });
+  // Seating is prepared while Draft: once published/Live, seating
+  // mutations are blocked (see audit-backend.test.js).
 });
 
 after(async () => {

@@ -70,8 +70,8 @@ before(async () => {
     scheduled_date: '2026-12-01', scheduled_time: '09:00', duration_minutes: 30, num_questions: 2,
   }, { headers: adminHeaders });
   examId = er.data.id;
-  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: adminHeaders });
-  await axios.post(`${BASE}/api/exams/${examId}/release`, {}, { headers: adminHeaders });
+  // Published after seating lock in the wrong-student test below
+  // (seating mutations are blocked once the exam is Live).
 });
 
 after(async () => {
@@ -113,8 +113,11 @@ test('wrong student assignment token rejected', async () => {
 
   const planRes = await axios.post(`${BASE}/api/admin/seating/plans`, { exam_id: examId, mode: 'random' }, { headers: adminHeaders });
   await axios.post(`${BASE}/api/admin/seating/plans/${planRes.data.planId}/lock`, {}, { headers: adminHeaders });
+  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: adminHeaders });
+  await axios.post(`${BASE}/api/exams/${examId}/release`, {}, { headers: adminHeaders });
   const ks = await axios.post(`${BASE}/api/admin/kiosks/start`, { examId, planId: planRes.data.planId }, { headers: adminHeaders });
   const assignmentToken = ks.data.results[0].assignmentToken;
+  oldAssignmentToken = assignmentToken;
 
   // student 2 tries to use student 1's token
   let status;
@@ -126,21 +129,9 @@ test('wrong student assignment token rejected', async () => {
 });
 
 test('authorized lab device completes an entire exam', async () => {
-  const deviceId = 'dev-auth-' + Date.now();
-  const reg = await axios.post(`${BASE}/api/kiosk/register`, { device_id: deviceId, hostname: 'lab-'+deviceId });
-  const deviceToken = reg.data.device_token;
-  await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${deviceToken}` } });
-  const devs = (await axios.get(`${BASE}/api/admin/kiosks/devices`, { headers: adminHeaders })).data.devices;
-  const dev = devs.find((d) => d.device_id === deviceId);
-  await axios.patch(`${BASE}/api/admin/kiosks/devices/${dev.id}`, { approved: true, is_active: true }, { headers: adminHeaders });
-  await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${deviceToken}` } });
-
-  const planRes = await axios.post(`${BASE}/api/admin/seating/plans`, { exam_id: examId, mode: 'random' }, { headers: adminHeaders });
-  const planId = planRes.data.planId;
-  await axios.post(`${BASE}/api/admin/seating/plans/${planId}/lock`, {}, { headers: adminHeaders });
-  const ks = await axios.post(`${BASE}/api/admin/kiosks/start`, { examId, planId }, { headers: adminHeaders });
-  oldAssignmentToken = ks.data.results[0].assignmentToken;
-
+  // Reuse the locked seating/assignment from the previous test:
+  // seating cannot be recreated while the exam is Live (a stuck PC
+  // is handled by Live Monitor reassign-system, not a new plan).
   const loginRes = await axios.post(`${BASE}/api/auth/student/login`, { admissionNumber: student.admission_number, password: tempPassword, assignmentToken: oldAssignmentToken });
   authStudentToken = loginRes.data.token;
   const sh = { Authorization: `Bearer ${authStudentToken}` };

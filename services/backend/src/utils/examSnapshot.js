@@ -130,9 +130,23 @@ function applyKeyCorrection(examId, questionId, correctOption) {
   return rows.length;
 }
 
+// Back-to-Draft invalidation: publish-seating snapshots the question
+// set, so if the teacher goes back to Draft, edits questions/config
+// and re-publishes, ensureSnapshot must take a FRESH snapshot — reusing
+// the pre-edit one silently serves/scores the old set. Snapshots an
+// attempt is already bound to are never deleted: those attempts keep
+// scoring against exactly what they were served.
+function invalidateUnboundSnapshots(examId) {
+  const info = db.prepare(`DELETE FROM exam_snapshots WHERE exam_id = ?
+    AND id NOT IN (SELECT snapshot_id FROM exam_attempts
+                   WHERE snapshot_id IS NOT NULL)`).run(examId);
+  return info.changes;
+}
+
 module.exports = {
   buildSnapshotPayload,
   ensureSnapshot,
+  invalidateUnboundSnapshots,
   snapshotById,
   snapshotForAttempt,
   questionSource,

@@ -50,16 +50,9 @@ before(async () => {
     num_questions: 2, question_ids: qIds, results_visibility: 'immediate',
   }, { headers: admin });
   examId = er.data.id;
-  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: admin });
 
-  // Post-release edits: change text + key of question 1 through the API.
-  await axios.put(`${BASE}/api/questions/${qIds[0]}`, {
-    subject_id: subjectId, question_text: 'MUTATED after release',
-    option_a: 'Right', option_b: 'Wrong', option_c: 'Wrong', option_d: 'Wrong',
-    correct_option: 'B', difficulty: 'easy',
-  }, { headers: admin }).catch(() => {/* freeze guard may 409; snapshot still protects */});
-
-  // Kiosk device + seating + push, mirroring the real go-live path.
+  // Kiosk device + seating first (seating is blocked once Live),
+  // mirroring the real go-live path.
   const reg = await axios.post(`${BASE}/api/kiosk/register`, { device_id: 'dev-snap-1', hostname: 'lab' });
   await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${reg.data.device_token}` } });
   const devs = (await axios.get(`${BASE}/api/admin/kiosks/devices`, { headers: admin })).data.devices;
@@ -76,6 +69,16 @@ before(async () => {
   const plan = await axios.post(`${BASE}/api/admin/seating/plans`,
     { exam_id: examId, mode: 'random' }, { headers: admin });
   await axios.post(`${BASE}/api/admin/seating/plans/${plan.data.planId}/lock`, {}, { headers: admin });
+
+  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: admin });
+
+  // Post-release edits: change text + key of question 1 through the API.
+  await axios.put(`${BASE}/api/questions/${qIds[0]}`, {
+    subject_id: subjectId, question_text: 'MUTATED after release',
+    option_a: 'Right', option_b: 'Wrong', option_c: 'Wrong', option_d: 'Wrong',
+    correct_option: 'B', difficulty: 'easy',
+  }, { headers: admin }).catch(() => {/* freeze guard may 409; snapshot still protects */});
+
   const ks = await axios.post(`${BASE}/api/admin/kiosks/start`, { examId, planId: plan.data.planId }, { headers: admin });
   assignmentToken = ks.data.results[0].assignmentToken;
 

@@ -208,27 +208,42 @@ router.post('/heartbeat', requireDevice, (req, res) => {
   }
   let command = null;
   if (agent && compatibility.allowed) {
-    const cmd = db.prepare(`SELECT * FROM device_commands WHERE device_id = ? AND status = 'sent'
-      ORDER BY id DESC LIMIT 1`).get(canonical.device_id);
-    if (cmd) {
+    // A CHECK_UPDATE queued after a Start/Stop must never shadow it:
+    // heartbeat used to take only the newest 'sent' row, and an
+    // unhandled CHECK_UPDATE (socket missed) sat there forever while
+    // the older Start/Stop was never delivered. Urgent kiosk commands
+    // go first (newest wins, as before); CHECK_UPDATE is delivered on
+    // a later heartbeat once no Start/Stop is pending.
+    const pending = db.prepare(`SELECT * FROM device_commands
+      WHERE device_id = ? AND status = 'sent'
+        AND command IN ('START_KIOSK', 'STOP_EXAM', 'CHECK_UPDATE')
+      ORDER BY CASE WHEN command = 'CHECK_UPDATE' THEN 1 ELSE 0 END, id DESC`)
+      .all(canonical.device_id);
+    for (const cmd of pending) {
       let payload = {};
       try { payload = cmd.payload ? JSON.parse(cmd.payload) : {}; } catch (e) {}
       if (cmd.command === 'STOP_EXAM') {
         command = { type: 'stop', commandId: cmd.id, examId: payload.examId };
-      } else if (cmd.command === 'START_KIOSK') {
-        const { mintAssignment, currentAssignment } = require('../utils/kioskLaunch');
-        const cur = currentAssignment(canonical.device_id);
-        if (cur && Number(payload.examId) === Number(cur.examId)) {
-          command = { type: 'start', commandId: cmd.id, examId: cur.examId,
-            examTitle: cur.examTitle, studentId: cur.studentId,
-            assignmentToken: mintAssignment({ deviceId: canonical.device_id,
-              studentId: cur.studentId, examId: cur.examId }),
-            serverUrl: `${req.protocol}://${req.get('host')}` };
-        } else {
-          // Stale launch (exam stopped/moved): cancel, never open wrong exam.
-          db.prepare(`UPDATE device_commands SET status = 'acked', acked_at = datetime('now') WHERE id = ?`).run(cmd.id);
-        }
+        break;
       }
+      if (cmd.command === 'CHECK_UPDATE') {
+        command = { type: 'check_update', commandId: cmd.id };
+        break;
+      }
+      // START_KIOSK
+      const { mintAssignment, currentAssignment } = require('../utils/kioskLaunch');
+      const cur = currentAssignment(canonical.device_id);
+      if (cur && Number(payload.examId) === Number(cur.examId)) {
+        command = { type: 'start', commandId: cmd.id, examId: cur.examId,
+          examTitle: cur.examTitle, studentId: cur.studentId,
+          assignmentToken: mintAssignment({ deviceId: canonical.device_id,
+            studentId: cur.studentId, examId: cur.examId }),
+          serverUrl: `${req.protocol}://${req.get('host')}` };
+        break;
+      }
+      // Stale launch (exam stopped/moved): cancel, never open wrong
+      // exam, and keep scanning so it cannot shadow a queued command.
+      db.prepare(`UPDATE device_commands SET status = 'acked', acked_at = datetime('now') WHERE id = ?`).run(cmd.id);
     }
   }
   res.json({

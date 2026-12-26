@@ -4,7 +4,7 @@ const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
 const { autoLaunchKiosks, startKiosksForPlan } = require('../utils/kioskLaunch');
 const { seatingDevices, seatingShortageMessage } = require('../utils/labDevices');
-const { ensureSnapshot } = require('../utils/examSnapshot');
+const { ensureSnapshot, invalidateUnboundSnapshots } = require('../utils/examSnapshot');
 const { assignedSubjectIds, canAccessSubject, requireExamAccess, requireSubjectAccess } = require('../utils/facultyScope');
 const { sanitizeText } = require('../utils/sanitize');
 const labReadiness = require('../services/labReadiness');
@@ -516,6 +516,8 @@ router.post('/:id/publish', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!['draft','seating_published','kiosk_lobby'].includes(exam.flow_state||'draft')) return res.status(409).json({error:'Exam already live/ended. Use the conduct flow (Start Kiosk → Start Exam → End Exam).'});
+  const writingPublish = db.prepare(`SELECT COUNT(*) AS c FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).get(exam.id).c;
+  if (writingPublish > 0) return res.status(409).json({ error: `${writingPublish} student(s) are still writing this exam. End the exam before publishing again.`, inProgressAttempts: writingPublish });
   if (rejectIfLabBusy(req, res, exam.id)) return;
 
   const poolSize = db.prepare('SELECT COUNT(*) as c FROM exam_questions WHERE exam_id = ?').get(req.params.id).c;
@@ -618,6 +620,9 @@ router.post('/:id/unpublish', (req, res) => {
   }
   db.transaction(() => {
     db.prepare("UPDATE exams SET is_published = 0, is_released = 0, released_at = NULL, flow_state = 'draft', paused_at = NULL, pause_reason = NULL WHERE id = ?").run(req.params.id);
+    // Back to Draft: edits after this must be what the next publish
+    // snapshots. Bound snapshots (submitted attempts) are kept.
+    invalidateUnboundSnapshots(req.params.id);
     db.prepare(
       `UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now')
        WHERE exam_id = ? AND status IN ('pending','active')`
@@ -726,24 +731,44 @@ router.post('/:id/start-kiosk', (req, res) => {
   res.json({ message: `Start Kiosk sent to ${result.sent} system(s). Lobby opening is confirmed per PC below; students verify identity and wait. Next: Start Exam.`, flow_state: 'kiosk_lobby', kioskLaunch: { launched: result.sent, failed: results.filter((r) => r.status !== 'sent').length, planId: plan.id, results } });
 });
 
-// Stop Kiosk: close lobby kiosks and return to Seating Published, so the
-// teacher can fix seating/PCs and Start Kiosk again. Only from lobby —
-// a Live exam must be Ended (answers finalized), never just stopped.
-router.post('/:id/stop-kiosk', (req, res) => {
-  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
-  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
-  if (exam.flow_state === 'seating_published') return res.json({ message: 'Kiosks already stopped. PCs are Ready.', flow_state: 'seating_published', stopped: 0 });
-  if (!['kiosk_lobby','live','ended'].includes(exam.flow_state)) return res.status(409).json({ error: 'Kiosks are not open for this exam.' });
-  const nextFlow = exam.flow_state === 'kiosk_lobby' ? 'seating_published' : 'ended';
-  if (exam.flow_state === 'live') {
-    const { finalizeAttempt } = require('../utils/finalizeAttempt');
-    for (const a of db.prepare(`SELECT id FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).all(exam.id)) { try { finalizeAttempt(a.id, false); } catch (e) {} }
+// Shared End flow, used by End Exam AND by Stop Kiosk from Live/
+// Ended: Stop on a live exam IS ending it, so it must finalize
+// answers, auto-generate certificates, close kiosks and back up
+// exactly like End Exam — never a silent finalize with no
+// certificates. Finalize failures are collected and RETURNED (they
+// used to be swallowed), and finalizedCount counts only attempts
+// that actually left in_progress; a failed attempt stays
+// in_progress, which then blocks Publish Results until resolved.
+async function endExamFlow(req, exam) {
+  const alreadyEnded = exam.flow_state === 'ended';
+  const { finalizeAttempt } = require('../utils/finalizeAttempt');
+  const attempts = db.prepare(`SELECT id FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).all(exam.id);
+  let finalized = 0;
+  const finalizeFailures = [];
+  for (const a of attempts) {
+    try {
+      const updated = finalizeAttempt(a.id, false);
+      if (updated && updated.status !== 'in_progress') finalized++;
+      else finalizeFailures.push({ attemptId: a.id, error: 'Attempt remained in progress after finalization.' });
+    } catch (e) {
+      console.error(`Finalize attempt ${a.id} on end-exam failed:`, e);
+      finalizeFailures.push({ attemptId: a.id, error: e.message });
+    }
   }
-  const sessions = db.prepare(`SELECT DISTINCT device_id FROM device_sessions WHERE exam_id = ?`).all(exam.id);
+  const sessions = db.prepare('SELECT DISTINCT device_id FROM device_sessions WHERE exam_id = ?').all(exam.id);
   db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_released = 0, flow_state = ?, paused_at = NULL, pause_reason = NULL WHERE id = ?`).run(nextFlow, exam.id);
+    db.prepare(`UPDATE exams SET is_released = 0, flow_state = 'ended', paused_at = NULL, pause_reason = NULL WHERE id = ?`).run(exam.id);
     db.prepare(`UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now') WHERE exam_id = ? AND status IN ('pending','active')`).run(exam.id);
   })();
+  // Auto-certificates: never block ending the exam if issuance fails;
+  // faculty can use Certificates -> Generate Missing as the fallback.
+  let certificates = { generated: [], skipped: [], failed: [] };
+  try {
+    certificates = await require('./certificates').generateCertificatesForExam(exam.id, req.admin.id);
+  } catch (e) {
+    console.error('Auto certificate generation failed:', e);
+    certificates.failed.push({ student: null, reason: e.message });
+  }
   try {
     const io = req.app.get('io');
     io?.to('students').emit('exam:ended', { examId: exam.id, title: exam.title });
@@ -751,9 +776,69 @@ router.post('/:id/stop-kiosk', (req, res) => {
       const cmd = db.prepare(`INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`).run(sess.device_id, 'STOP_EXAM', JSON.stringify({ examId: exam.id }));
       if (io) io.to(`device:${sess.device_id}`).emit('kiosk:stop', { commandId: cmd.lastInsertRowid, examId: exam.id });
     }
-  } catch (e) { console.error('Kiosk close on stop-kiosk failed:', e); }
-  logActivity('admin', 'KIOSK_LOBBY_STOPPED', `${exam.title} (ID ${exam.id}) systems=${sessions.length}`, req.ip);
-  res.json({ message: `Kiosks stopped on ${sessions.length} system(s). PCs return to Ready.`, flow_state: nextFlow, stopped: sessions.length });
+  } catch (e) { console.error('Kiosk close on end-exam failed:', e); }
+  const autoBackup = alreadyEnded
+    ? { attempted: false, status: 'skipped_already_ended', reason: 'after-end-exam' }
+    : fireAutoBackup('after-end-exam', exam, req);
+  logActivity('admin', 'EXAM_ENDED', `${exam.title} (ID ${exam.id}) finalized=${finalized} finalizeFailures=${finalizeFailures.length} certificates=${certificates.generated.length}`, req.ip);
+  const pendingMarking = certificates.pendingMarking || 0;
+  const certNote = exam.is_practice
+    ? 'Practice exam — no certificates.'
+    : pendingMarking > 0
+      ? `${pendingMarking} attempt(s) are waiting for manual marking (Results → Review → Mark). Certificates for those students are issued after marking is complete.`
+      : `Certificates: ${certificates.generated.length} generated, ${certificates.skipped.length} already issued.`;
+  const failNote = finalizeFailures.length
+    ? ` ${finalizeFailures.length} attempt(s) could not be finalized and are still in progress — results cannot be published until they are resolved.`
+    : '';
+  return {
+    alreadyEnded, sessions, finalized, finalizeFailures, certificates,
+    pendingMarking, certNote, failNote, autoBackup,
+    payload: {
+      flow_state: 'ended', finalizedCount: finalized, finalizeFailures,
+      auto_backup: autoBackup,
+      certificates: {
+        generated: certificates.generated.length,
+        skipped: certificates.skipped.length,
+        failed: certificates.failed,
+        pendingMarking,
+      },
+    },
+  };
+}
+
+// Stop Kiosk: from Lobby, close kiosks and return to Seating
+// Published so the teacher can fix seating/PCs and Start Kiosk again.
+// From Live (or Ended) Stop is End: finalize + certificates via the
+// shared end flow above.
+router.post('/:id/stop-kiosk', async (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (exam.flow_state === 'seating_published') return res.json({ message: 'Kiosks already stopped. PCs are Ready.', flow_state: 'seating_published', stopped: 0 });
+  if (!['kiosk_lobby','live','ended'].includes(exam.flow_state)) return res.status(409).json({ error: 'Kiosks are not open for this exam.' });
+  if (exam.flow_state === 'kiosk_lobby') {
+    const sessions = db.prepare(`SELECT DISTINCT device_id FROM device_sessions WHERE exam_id = ?`).all(exam.id);
+    db.transaction(() => {
+      db.prepare(`UPDATE exams SET is_released = 0, flow_state = 'seating_published', paused_at = NULL, pause_reason = NULL WHERE id = ?`).run(exam.id);
+      db.prepare(`UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now') WHERE exam_id = ? AND status IN ('pending','active')`).run(exam.id);
+    })();
+    try {
+      const io = req.app.get('io');
+      io?.to('students').emit('exam:ended', { examId: exam.id, title: exam.title });
+      for (const sess of sessions) {
+        const cmd = db.prepare(`INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`).run(sess.device_id, 'STOP_EXAM', JSON.stringify({ examId: exam.id }));
+        if (io) io.to(`device:${sess.device_id}`).emit('kiosk:stop', { commandId: cmd.lastInsertRowid, examId: exam.id });
+      }
+    } catch (e) { console.error('Kiosk close on stop-kiosk failed:', e); }
+    logActivity('admin', 'KIOSK_LOBBY_STOPPED', `${exam.title} (ID ${exam.id}) systems=${sessions.length}`, req.ip);
+    return res.json({ message: `Kiosks stopped on ${sessions.length} system(s). PCs return to Ready.`, flow_state: 'seating_published', stopped: sessions.length });
+  }
+  const end = await endExamFlow(req, exam);
+  logActivity('admin', 'KIOSK_STOPPED_LIVE_AS_END', `${exam.title} (ID ${exam.id}) systems=${end.sessions.length}`, req.ip);
+  res.json({
+    message: `Kiosks stopped on ${end.sessions.length} system(s). Exam ended. Results are ready. ${end.certNote}${end.failNote}`,
+    stopped: end.sessions.length,
+    ...end.payload,
+  });
 });
 
 // Unpublish Seating: back to Draft to change exam/seating. Safe only
@@ -765,7 +850,13 @@ router.post('/:id/unpublish-seating', (req, res) => {
   if (exam.flow_state !== 'seating_published') return res.status(409).json({ error: 'Stop Kiosk first, then go back to Draft.' });
   const attempts = db.prepare('SELECT COUNT(*) as c FROM exam_attempts WHERE exam_id = ?').get(exam.id).c;
   if (attempts > 0) return res.status(409).json({ error: 'Students have attempts for this exam; seating cannot be unpublished.' });
-  db.prepare(`UPDATE exams SET is_published = 0, is_released = 0, released_at = NULL, flow_state = 'draft' WHERE id = ?`).run(exam.id);
+  db.transaction(() => {
+    db.prepare(`UPDATE exams SET is_published = 0, is_released = 0, released_at = NULL, flow_state = 'draft' WHERE id = ?`).run(exam.id);
+    // Back to Draft: the publish-seating snapshot is stale the moment
+    // the teacher edits anything; drop unbound snapshots so the next
+    // publish snapshots the edited exam (attempts are 0 here anyway).
+    invalidateUnboundSnapshots(exam.id);
+  })();
   logActivity('admin', 'SEATING_UNPUBLISHED', `${exam.title} (ID ${exam.id})`, req.ip);
   res.json({ message: 'Back to Draft. Edit exam/seating, then Start Kiosk when ready.', flow_state: 'draft' });
 });
@@ -795,52 +886,10 @@ router.post('/:id/end-exam', async (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (!['live', 'kiosk_lobby', 'ended'].includes(exam.flow_state)) return res.status(409).json({ error: 'Exam is not running.' });
-  const alreadyEnded = exam.flow_state === 'ended';
-  const { finalizeAttempt } = require('../utils/finalizeAttempt');
-  const attempts = db.prepare(`SELECT id FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).all(exam.id);
-  let finalized = 0;
-  for (const a of attempts) { try { finalizeAttempt(a.id, false); finalized++; } catch (e) {} }
-  const sessions = db.prepare('SELECT DISTINCT device_id FROM device_sessions WHERE exam_id = ?').all(exam.id);
-  db.transaction(() => {
-    db.prepare(`UPDATE exams SET is_released = 0, flow_state = 'ended', paused_at = NULL, pause_reason = NULL WHERE id = ?`).run(exam.id);
-    db.prepare(`UPDATE device_sessions SET status = 'stopped', stopped_at = datetime('now') WHERE exam_id = ? AND status IN ('pending','active')`).run(exam.id);
-  })();
-  // Auto-certificates: never block ending the exam if issuance fails;
-  // faculty can use Certificates -> Generate Missing as the fallback.
-  let certificates = { generated: [], skipped: [], failed: [] };
-  try {
-    certificates = await require('./certificates').generateCertificatesForExam(exam.id, req.admin.id);
-  } catch (e) {
-    console.error('Auto certificate generation failed:', e);
-    certificates.failed.push({ student: null, reason: e.message });
-  }
-  try {
-    const io = req.app.get('io');
-    io?.to('students').emit('exam:ended', { examId: exam.id, title: exam.title });
-    for (const sess of sessions) {
-      const cmd = db.prepare(`INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`).run(sess.device_id, 'STOP_EXAM', JSON.stringify({ examId: exam.id }));
-      if (io) io.to(`device:${sess.device_id}`).emit('kiosk:stop', { commandId: cmd.lastInsertRowid, examId: exam.id });
-    }
-  } catch (e) { console.error('Kiosk close on end-exam failed:', e); }
-  const autoBackup = alreadyEnded
-    ? { attempted: false, status: 'skipped_already_ended', reason: 'after-end-exam' }
-    : fireAutoBackup('after-end-exam', exam, req);
-  logActivity('admin', 'EXAM_ENDED', `${exam.title} (ID ${exam.id}) finalized=${finalized} certificates=${certificates.generated.length}`, req.ip);
-  const pendingMarking = certificates.pendingMarking || 0;
-  const certNote = exam.is_practice
-    ? 'Practice exam — no certificates.'
-    : pendingMarking > 0
-      ? `${pendingMarking} attempt(s) are waiting for manual marking (Results → Review → Mark). Certificates for those students are issued after marking is complete.`
-      : `Certificates: ${certificates.generated.length} generated, ${certificates.skipped.length} already issued.`;
+  const end = await endExamFlow(req, exam);
   res.json({
-    message: `${alreadyEnded ? 'Exam already ended.' : 'Exam ended. Kiosks closed;'} Results are ready. ${certNote}`,
-    flow_state: 'ended', finalizedCount: finalized, auto_backup: autoBackup,
-    certificates: {
-      generated: certificates.generated.length,
-      skipped: certificates.skipped.length,
-      failed: certificates.failed,
-      pendingMarking,
-    },
+    message: `${end.alreadyEnded ? 'Exam already ended.' : 'Exam ended. Kiosks closed;'} Results are ready. ${end.certNote}${end.failNote}`,
+    ...end.payload,
   });
 });
 
@@ -939,6 +988,16 @@ router.post('/:id/publish-results', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'Exam not found.' });
   if (exam.flow_state !== 'ended') { const pending0 = db.prepare(`SELECT COUNT(*) AS c FROM exam_attempts WHERE exam_id = ? AND marking_status = 'pending'`).get(exam.id).c; return res.status(409).json({error: pending0 ? `${pending0} attempt(s) still need manual marking. Mark descriptive answers in Results first, then publish results.` : 'End the exam before publishing results.', pendingMarking: pending0}); }
+  // An attempt still in_progress (finalize failed on End, or a late
+  // start) has no score yet: publishing now would present incomplete
+  // results as final and hide that student. Block until resolved.
+  const inProgress = db.prepare(`SELECT COUNT(*) AS c FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).get(exam.id).c;
+  if (inProgress > 0) {
+    return res.status(409).json({
+      error: `${inProgress} attempt(s) are still in progress and have not been finalized. End the exam again or resolve those attempts before publishing results.`,
+      inProgressAttempts: inProgress,
+    });
+  }
   // Descriptive answers must be marked first: publishing now would show
   // provisional scores as if they were final.
   const submitted = db.prepare(

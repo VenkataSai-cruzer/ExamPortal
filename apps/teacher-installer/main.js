@@ -1083,9 +1083,23 @@ async function checkForUpdates(manual = false) {
   try { await autoUpdater.checkForUpdates(); } catch (err) { /* error event reports */ }
   finally { updateCheckInFlight = false; }
 }
+let lastUpdaterCommandId = 0;
+function pollUpdaterCommand() {
+  try {
+    const cmd = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'updater-command.json'), 'utf8'));
+    if (!cmd || !cmd.id || cmd.id <= lastUpdaterCommandId) return;
+    lastUpdaterCommandId = cmd.id;
+    if (cmd.action === 'check') checkForUpdates(true);
+    else if (cmd.action === 'restart') {
+      if (updateReady) { isQuitting = true; stopBackend(true).finally(() => autoUpdater.quitAndInstall(true, true)); }
+      else checkForUpdates(true);
+    }
+  } catch (_) { /* no command yet */ }
+}
 function startUpdateSchedule() {
+  setInterval(pollUpdaterCommand, 3000);
   setTimeout(() => checkForUpdates(false), 10_000);
-  updateCheckTimer = setInterval(() => checkForUpdates(false), 30 * 60 * 1000);
+  updateCheckTimer = setInterval(() => checkForUpdates(false), 15 * 60 * 1000);
   if (typeof updateCheckTimer.unref === 'function') updateCheckTimer.unref();
 }
 // Probe-bind the chosen port the same way the backend will (0.0.0.0).

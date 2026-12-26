@@ -22,7 +22,17 @@ export default function SystemUpdates() {
     ]).finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); api.get('/health').then((r) => setAbout(r.data)).catch(() => {}); }, []);
+  useEffect(() => { load(); api.get('/health').then((r) => setAbout(r.data)).catch(() => {});
+    const t = setInterval(() => api.get('/admin/releases/updater-status').then((r) => setUpdater(r.data)).catch(() => {}), 5000);
+    return () => clearInterval(t); }, []);
+  const updaterCommand = async (action: string) => {
+    try { const r = await api.post('/admin/releases/updater-command', { action }); showToast(r.data.message); }
+    catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
+  const updateAllStudents = async () => {
+    try { const r = await api.post('/admin/releases/student-update', {}); showToast(r.data.message); }
+    catch (err) { showToast(apiErrorMessage(err), 'error'); }
+  };
 
   const downloadDiagnostics = async () => {
     try {
@@ -34,14 +44,6 @@ export default function SystemUpdates() {
       a.click();
       URL.revokeObjectURL(url);
       showToast('Diagnostics downloaded. Attach it when asking for support.');
-    } catch (err) { showToast(apiErrorMessage(err), 'error'); }
-  };
-
-  const checkUpdates = async () => {
-    try {
-      const res = await api.post('/admin/releases/check');
-      showToast(res.data.message);
-      load();
     } catch (err) { showToast(apiErrorMessage(err), 'error'); }
   };
 
@@ -64,7 +66,11 @@ export default function SystemUpdates() {
           <h1 className="page-title">System Updates</h1>
           <p className="page-subtitle">Updates install automatically when idle. Check manually only if needed.</p>
         </div>
-        <button className="btn-secondary" onClick={checkUpdates}>Check now</button>
+        <div className="flex gap-2">
+          <button className="btn-secondary" onClick={() => updaterCommand('check')}>Check for update</button>
+          <button className="btn-primary" disabled={!updater?.updateReady} onClick={() => updaterCommand('restart')}>Restart &amp; install</button>
+          <button className="btn-secondary" onClick={updateAllStudents}>Update all student PCs</button>
+        </div>
       </div>
 
       <div className="card p-4 mb-4">
@@ -88,7 +94,7 @@ export default function SystemUpdates() {
             <div className="text-gray-600">{updater.status}</div>
             {updater.lastError && <div className="text-red-700">{updater.lastError}</div>}
             {updater.updatedAt && <div className="text-xs text-gray-500">Last updater event: {new Date(updater.updatedAt).toLocaleString()}</div>}
-            <div className="text-xs text-gray-500">Checks 10 seconds after launch, then every 30 minutes. Student PCs show their update status in Laboratory. Linux .deb updates manually — data is kept.</div>
+            <div className="text-xs text-gray-500">Checks 10 seconds after launch, then every 15 minutes. Download is automatic; Restart & install applies it inside the app. Student PCs show their update status in Laboratory. Linux .deb updates manually — data is kept.</div>
           </div>
         ) : <div className="text-gray-400 text-sm px-2 pb-2">Loading…</div>}
       </div>

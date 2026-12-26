@@ -62,8 +62,9 @@ async function requestFlush(io, exam, attempts, timeoutMs) {
   }
   const flushId = crypto.randomUUID();
   const result = new Promise((resolve) => {
+    // Not unref'd: the deadline must fire even if nothing else keeps the
+    // event loop alive, otherwise the flush promise never resolves.
     const timer = setTimeout(() => finish(flushId), timeout);
-    if (timer.unref) timer.unref();
     pending.set(flushId, {
       examId: Number(exam.id),
       expected: new Set(expected.map((a) => Number(a.id))),

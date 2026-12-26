@@ -31,7 +31,7 @@ function hasActiveExam() {
 
 // ---------- Devices ----------
 router.get('/devices', (req, res) => {
-  const rows = db.prepare(`SELECT id, device_id, hostname, device_label, ip_address, app_version, update_status, protocol_version, os_info, is_active, approved, registration_status, system_number, lab_row, lab_seat, last_heartbeat, last_seen_ip, created_at, updated_at FROM kiosk_devices ORDER BY COALESCE(lab_row,9999), COALESCE(lab_seat,9999), system_number, hostname`).all();
+  const rows = db.prepare(`SELECT id, device_id, hostname, device_label, ip_address, app_version, update_status, protocol_version, legacy_copy, os_info, is_active, approved, registration_status, system_number, lab_row, lab_seat, last_heartbeat, last_seen_ip, created_at, updated_at FROM kiosk_devices ORDER BY COALESCE(lab_row,9999), COALESCE(lab_seat,9999), system_number, hostname`).all();
   // Latest command per device in one query (was one query per PC;
   // a 60-120 PC lab polls this list for health flags).
   const latestByDevice = new Map();
@@ -48,6 +48,7 @@ router.get('/devices', (req, res) => {
     if (d.approved && d.is_active && !online) flagReasons.push('Offline / no heartbeat');
     if (latest?.command === 'START_KIOSK' && latest.status === 'failed') flagReasons.push('Kiosk failed to open');
     if (d.approved && (!d.system_number || !d.lab_row || !d.lab_seat)) flagReasons.push('System number/row/seat not set');
+    if (d.legacy_copy) flagReasons.push('Old all-users copy installed — uninstall it on this PC (Settings > Apps, needs admin) so updates need no UAC');
     const compatibility = evaluateStudent(d);
     if (!compatibility.allowed) flagReasons.push(compatibility.message);
     else if (compatibility.status === 'update-needed') flagReasons.push('Student Kiosk update recommended');
@@ -57,7 +58,7 @@ router.get('/devices', (req, res) => {
 });
 
 router.get('/devices/:id', (req, res) => {
-  const d = db.prepare(`SELECT id, device_id, hostname, device_label, ip_address, app_version, update_status, protocol_version, os_info, is_active, approved, registration_status, system_number, lab_row, lab_seat, last_heartbeat, last_seen_ip, created_at, updated_at FROM kiosk_devices WHERE id = ?`).get(req.params.id);
+  const d = db.prepare(`SELECT id, device_id, hostname, device_label, ip_address, app_version, update_status, protocol_version, legacy_copy, os_info, is_active, approved, registration_status, system_number, lab_row, lab_seat, last_heartbeat, last_seen_ip, created_at, updated_at FROM kiosk_devices WHERE id = ?`).get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Device not found.' });
   const updates = db.prepare(`SELECT * FROM kiosk_update_results WHERE device_id = ? ORDER BY created_at DESC LIMIT 20`).all(d.device_id);
   res.json({ device: d, updates });

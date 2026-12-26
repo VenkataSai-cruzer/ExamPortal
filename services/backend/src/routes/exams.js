@@ -153,6 +153,9 @@ router.get('/', (req, res) => {
   const rows = db
     .prepare(
       `SELECT e.*, s.name as subject_name, c.name as class_name,
+        (SELECT GROUP_CONCAT(COALESCE(NULLIF(a.full_name, ''), a.username), ', ')
+           FROM faculty_subjects fs JOIN admin a ON a.id = fs.admin_id
+          WHERE fs.subject_id = e.subject_id AND a.active = 1 AND a.role != 'admin') as faculty_label,
         (SELECT COUNT(*) FROM exam_questions eq WHERE eq.exam_id = e.id) as pool_size,
         (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id) as attempt_count,
         (SELECT COUNT(*) FROM exam_attempts a WHERE a.exam_id = e.id
@@ -185,7 +188,11 @@ router.get('/', (req, res) => {
 router.get('/:id', (req, res) => {
   const exam = db
     .prepare(
-      `SELECT e.*, s.name as subject_name, c.name as class_name FROM exams e
+      `SELECT e.*, s.name as subject_name, c.name as class_name,
+        (SELECT GROUP_CONCAT(COALESCE(NULLIF(a.full_name, ''), a.username), ', ')
+           FROM faculty_subjects fs JOIN admin a ON a.id = fs.admin_id
+          WHERE fs.subject_id = e.subject_id AND a.active = 1 AND a.role != 'admin') as faculty_label
+       FROM exams e
        LEFT JOIN subjects s ON s.id = e.subject_id LEFT JOIN classes c ON c.id = e.class_id WHERE e.id = ?`
     )
     .get(req.params.id);

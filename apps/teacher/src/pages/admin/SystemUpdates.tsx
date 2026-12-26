@@ -94,7 +94,7 @@ export default function SystemUpdates() {
             <div className="text-gray-600">{updater.status}</div>
             {updater.lastError && <div className="text-red-700">{updater.lastError}</div>}
             {updater.updatedAt && <div className="text-xs text-gray-500">Last updater event: {new Date(updater.updatedAt).toLocaleString()}</div>}
-            <div className="text-xs text-gray-500">Checks 10 seconds after launch, then every 15 minutes. Download is automatic; Restart & install applies it inside the app. Student PCs show their update status in Laboratory. Linux .deb updates manually — data is kept.</div>
+            <div className="text-xs text-gray-500">Checks 10 seconds after launch, then every 15 minutes. Download is automatic; Restart & install applies it inside the app, and is blocked while an exam is live in the lab. Student PCs show their update status in Laboratory. Linux .deb updates manually — data is kept.</div>
           </div>
         ) : <div className="text-gray-400 text-sm px-2 pb-2">Loading…</div>}
       </div>

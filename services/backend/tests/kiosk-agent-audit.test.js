@@ -131,12 +131,22 @@ test('agent lock survives PID reuse and identity writes are atomic', () => {
   assert.match(main, /code !== 3 \? 5000 : 60000/, 'host retries slowly if the other agent dies');
 });
 
-test('windows autostart reaches every user, uninstall removes it', () => {
+test('windows per-user install: HKCU autostart, no admin, uninstall removes it', () => {
+  // perMachine=false: lab accounts are standard users; a per-machine
+  // install/update demands elevation nobody can approve, so silent
+  // auto-update never lands. Autostart is per installing account
+  // (HKCU + login item re-registered on launch), never HKLM.
   const nsh = read('apps/student-kiosk/installer.nsh');
-  assert.match(nsh, /WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "Proctify Student Kiosk Agent"/);
-  assert.match(nsh, /DeleteRegValue HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "Proctify Student Kiosk Agent"/);
+  assert.match(nsh, /WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "Proctify Student Kiosk Agent"/);
+  assert.doesNotMatch(nsh, /WriteRegStr HKLM/);
+  assert.match(nsh, /DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "Proctify Student Kiosk Agent"/);
   assert.match(nsh, /schtasks \/Run \/TN "Proctify Student Kiosk Agent"/);
   const pkg = JSON.parse(read('apps/student-kiosk/package.json'));
+  assert.strictEqual(pkg.build.nsis.perMachine, false);
+  assert.strictEqual(pkg.build.nsis.allowElevation, false);
   assert.strictEqual(pkg.build.nsis.deleteAppDataOnUninstall, false,
     'device identity preserved on uninstall/reinstall');
+  const main = read('apps/student-kiosk/main.js');
+  assert.match(main, /process\.platform === 'win32'[\s\S]{0,400}setLoginItemSettings/,
+    'login item re-registered per account on launch');
 });

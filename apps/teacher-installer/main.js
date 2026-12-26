@@ -506,11 +506,7 @@ function updateTray() {
     { type: 'separator' },
     ...(updateReady ? [{
       label: 'Restart to update',
-      async click() {
-        isQuitting = true;
-        await stopBackend(true);
-        autoUpdater.quitAndInstall(true, true);
-      },
+      click() { restartToInstallUpdate('tray'); },
     }] : []),
     { label: `Version ${app.getVersion()} — ${updateStatus}`, enabled: false },
     {
@@ -1039,6 +1035,61 @@ function pollHealth() {
 // ---------------------------------------------------------------------------
 // Auto-updater
 // ---------------------------------------------------------------------------
+// Restart-to-install is gated on NO live exam: restarting takes the
+// lab server down under seated students. Checking/downloading stays
+// ungated (background download during an exam is fine); only the
+// restart waits. The portal command is also gated server-side
+// (releases.js 409) — this re-check closes the race where an exam
+// starts between the click and the restart, and covers the tray and
+// the manual-check dialog, which never reach the backend route.
+function fetchLiveExamState() {
+  return new Promise((resolve) => {
+    const protocol = teacherProtocol();
+    const transport = protocol === 'https' ? https : http;
+    const req = transport.get(
+      `${protocol}://localhost:${serverPort}/api/health`,
+      { rejectUnauthorized: false, timeout: 3000 },
+      (res) => {
+        let body = '';
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => {
+          try {
+            const json = JSON.parse(body);
+            resolve(json && json.liveExam ? json.liveExam : null);
+          } catch (_) { resolve(null); }
+        });
+      }
+    );
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+  });
+}
+async function restartToInstallUpdate(source) {
+  if (!updateReady || !autoUpdater) return false;
+  const live = await fetchLiveExamState();
+  // Unknown state blocks only while the backend is believed running
+  // (it may be serving an exam we cannot see). A stopped backend
+  // cannot be serving an exam, and blocking then would strand the
+  // update behind the very failure a restart would fix.
+  const blocked = live ? !!live.active : serverState === 'running';
+  if (blocked) {
+    const message = live && live.active
+      ? 'Update ready — restart postponed: an exam is live in the lab. Restart to install after the exam ends.'
+      : 'Update ready — restart postponed: could not confirm the lab is idle. Try again in a moment.';
+    logUpdate(message);
+    // Tray/dialog clicks are a person waiting for feedback; a portal
+    // command must never pop a modal over a running exam (the status
+    // above is what the portal banner shows instead).
+    if (source === 'tray' || source === 'dialog') {
+      dialog.showMessageBox({ type: 'info', title: 'Update Ready', message, buttons: ['OK'] });
+    }
+    return false;
+  }
+  isQuitting = true;
+  await stopBackend(true);
+  autoUpdater.quitAndInstall(true, true);
+  return true;
+}
 function setupAutoUpdater() {
   if (!autoUpdater || !app.isPackaged || !CAN_AUTO_UPDATE) { updateStatus = CAN_AUTO_UPDATE ? 'Auto-update unavailable in this build' : 'Manual .deb update'; writeUpdaterStatus({}); return; }
   autoUpdater.channel = 'teacher';
@@ -1061,7 +1112,7 @@ function setupAutoUpdater() {
     if (!manualUpdateCheck) return;
     manualUpdateCheck = false;
     const r = await dialog.showMessageBox({ type:'info', title:'Update Ready', message:`Proctify Teacher v${info.version} downloaded.`, detail:'Restart now to install? Exam data is kept.', buttons:['Restart now','Later'], defaultId:0 });
-    if (r.response === 0) { isQuitting = true; await stopBackend(true); autoUpdater.quitAndInstall(true, true); }
+    if (r.response === 0) await restartToInstallUpdate('dialog');
   });
   autoUpdater.on('error', (err) => {
     logUpdate(`Update check failed: ${err.message}`);
@@ -1091,7 +1142,7 @@ function pollUpdaterCommand() {
     lastUpdaterCommandId = cmd.id;
     if (cmd.action === 'check') checkForUpdates(true);
     else if (cmd.action === 'restart') {
-      if (updateReady) { isQuitting = true; stopBackend(true).finally(() => autoUpdater.quitAndInstall(true, true)); }
+      if (updateReady) restartToInstallUpdate('portal');
       else checkForUpdates(true);
     }
   } catch (_) { /* no command yet */ }

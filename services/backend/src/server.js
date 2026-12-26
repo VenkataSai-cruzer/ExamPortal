@@ -160,15 +160,23 @@ try {
 
 app.get('/api/health', (req, res) => {
   let dbOk = true;
+  // The Teacher Electron shell gates its update restart on this: never
+  // restart the lab server under a live exam. No exam title/id here —
+  // health is reachable from the whole LAN.
+  let liveExam = { active: false, flowState: null, inProgressAttempts: 0 };
   try {
     const db = require('./db/db');
     const r = db.prepare('PRAGMA integrity_check').get();
     dbOk = r && r.integrity_check === 'ok';
+    const live = require('./utils/liveExam').liveExamState(db);
+    liveExam = { active: live.active, flowState: live.flowState,
+      inProgressAttempts: live.inProgressAttempts };
   } catch (e) {
     dbOk = false;
+    liveExam = { active: true, flowState: null, inProgressAttempts: 0, unknown: true };
   }
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ service: 'proctify-teacher', status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, frontendBuild: frontendBuildId(), uptimeSeconds: Math.floor(process.uptime()), apiLatency: apiLatency.snapshot() });
+  res.json({ service: 'proctify-teacher', status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, frontendBuild: frontendBuildId(), uptimeSeconds: Math.floor(process.uptime()), apiLatency: apiLatency.snapshot(), liveExam });
 });
 
 // -------------------- Sample import templates (downloadable from the UI) --------------------

@@ -6,6 +6,7 @@ const Database = require('better-sqlite3');
 const db = require('../db/db');
 const { requireAdmin, requireFacultyScope } = require('../middleware/auth');
 const { logActivity } = require('../utils/activityLog');
+const { liveExamState } = require('../utils/liveExam');
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -260,6 +261,20 @@ router.get('/updater-status', (req, res) => {
 router.post('/updater-command', requireFacultyScope, (req, res) => {
   const action = req.body && req.body.action;
   if (!['check', 'restart'].includes(action)) return res.status(400).json({ error: 'action must be check or restart' });
+  // Checking/downloading an update is always safe; RESTARTING the
+  // Teacher to install it is not — it takes the lab server down under
+  // seated students. Gate restart on no live exam (the Electron shell
+  // re-checks at install time in case an exam starts in between).
+  if (action === 'restart') {
+    const live = liveExamState(db);
+    if (live.active) {
+      return res.status(409).json({
+        error: 'An exam is live in the lab — the Teacher update will restart after the exam ends. End the exam first, then restart to install.',
+        liveExam: true, flowState: live.flowState,
+        inProgressAttempts: live.inProgressAttempts,
+      });
+    }
+  }
   const file = process.env.CBT_UPDATER_COMMAND_FILE || path.join(DATA_DIR, '..', 'updater-command.json');
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });

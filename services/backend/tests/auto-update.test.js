@@ -48,3 +48,30 @@ test('update feed is generic public Pages feed, not GitHub channel match',()=>{
  }
  assert.match(read('apps/website/scripts/update-release-manifest.mjs'),/updates/);
 });
+test('windows installers are per-user, teacher restart gated, student fail-open idle',()=>{
+ // Per-user both: silent update must not need admin elevation in the lab.
+ for(const pkg of ['apps/teacher-installer/package.json','apps/student-kiosk/package.json']){
+  const nsis=JSON.parse(read(pkg)).build.nsis;
+  assert.strictEqual(nsis.perMachine,false,pkg);
+  assert.strictEqual(nsis.allowElevation,false,pkg);
+ }
+ assert.match(read('scripts/validate-installers.js'),/Windows per-user install both/);
+ // Teacher: every restart-to-install path (tray, dialog, portal
+ // command) goes through the live-exam gate; exactly one
+ // quitAndInstall call site, inside the gate.
+ const t=read('apps/teacher-installer/main.js');
+ assert.strictEqual((t.match(/quitAndInstall\(true, true\)/g)||[]).length,1);
+ for(const src of ['tray','dialog','portal'])
+  assert.ok(t.includes(`restartToInstallUpdate('${src}')`),src);
+ assert.match(t,/restart postponed: an exam is live/);
+ assert.match(read('services/backend/src/routes/releases.js'),/liveExamState\(db\)[\s\S]{0,300}status\(409\)/);
+ assert.match(read('services/backend/src/server.js'),/liveExam/);
+ // Student: teacher unreachable fails open only with no window open;
+ // a visible window still blocks on unknown state.
+ const s=read('apps/student-kiosk/main.js');
+ assert.match(s,/function anyWindowOpen\(\)/);
+ assert.match(s,/if \(!r\.ok\) return anyWindowOpen\(\);/);
+ assert.match(s,/catch \(_\) \{ return anyWindowOpen\(\); \}/);
+ assert.doesNotMatch(s,/fail closed: never update on unknown state/);
+ assert.match(s,/if \(!updateDownloaded \|\| anyWindowOpen\(\) \|\| await examActive\(\)\) return false;/);
+});

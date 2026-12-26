@@ -423,7 +423,7 @@ router.get('/setup', async (req, res) => {
 });
 
 // Save Camera 1 or 2 from a pasted stream URL + zone preset.
-router.put('/setup/:slot', requireFacultyScope, (req, res) => {
+router.put('/setup/:slot', requireFacultyScope, async (req, res) => {
   const slot = Number(req.params.slot);
   if (![1, 2].includes(slot)) return res.status(400).json({ error: 'Slot must be 1 or 2.' });
   const name = String(req.body.name || `Camera ${slot}`).trim().slice(0, 80) || `Camera ${slot}`;
@@ -452,9 +452,14 @@ router.put('/setup/:slot', requireFacultyScope, (req, res) => {
     ).run(name, parsed.protocol, parsed.host, parsed.port, parsed.path,
       parsed.username, passwordEnc, slot, zonePreset);
   }
-  logActivity('admin', 'CCTV_CAMERA_SAVED', `slot=${slot} name=${name}`, req.ip);
+  const detector = await restartDetectorIfRunning(process.env.PORT || 3000);
+  logActivity('admin', 'CCTV_CAMERA_SAVED',
+    `slot=${slot} name=${name}` + (detector.wasRunning
+      ? ` detector=${detector.restarted ? 'restarted' : detector.stopped ? 'stopped-no-cameras' : 'restart-failed'}`
+      : ''), req.ip);
   const saved = db.prepare('SELECT * FROM cctv_cameras WHERE slot = ?').get(slot);
-  res.json({ camera: cameraRow(saved), message: `Camera ${slot} saved.` });
+  res.json({ camera: cameraRow(saved), detector,
+    message: `Camera ${slot} saved.` + detectorRestartNote(detector) });
 });
 
 // Download a ready Frigate config.yml generated from saved Camera 1/2
@@ -610,6 +615,40 @@ async function resumeNativeDetection(port) {
   return result;
 }
 
+// The detector reads its camera list once, from stdin at spawn: saving
+// a corrected camera IP (the common hotspot-IP-changed fix) or deleting
+// a camera while detection runs otherwise leaves it streaming the OLD
+// address until the teacher happens to stop/start it — detection looks
+// ON but sees nothing. Restart it with the fresh list whenever it is
+// running, including a pending crash-restart (which would respawn with
+// the stale list). Never START a stopped detector here: a deliberate
+// Stop is respected, and first-time setup stays an explicit Start.
+// Deleting the last camera stops the detector (nothing to watch) but
+// keeps native_enabled, so one-time auto-resume still applies once a
+// camera is saved again and Teacher restarts.
+async function restartDetectorIfRunning(port) {
+  const before = nativeDetector.status();
+  if (!before.running && !before.nextRestartAt) {
+    return { restarted: false, wasRunning: false };
+  }
+  nativeDetector.stop();
+  if (!nativeCameraList().length) {
+    return { restarted: false, wasRunning: true, stopped: true,
+      reason: 'no cameras saved' };
+  }
+  const result = await startNativeDetection(port);
+  return { restarted: !!result.ok, wasRunning: true,
+    error: result.ok ? null : (result.error || 'detector restart failed'),
+    running: nativeDetector.status().running,
+    pid: nativeDetector.status().pid };
+}
+function detectorRestartNote(detector) {
+  if (!detector || !detector.wasRunning) return '';
+  if (detector.restarted) return ' Detection restarted with the updated camera.';
+  if (detector.stopped) return ' Detection stopped — no cameras saved.';
+  return ` Detection restart failed: ${detector.error} Press Start detection on the CCTV page.`;
+}
+
 router.post('/native/start', requireFacultyScope, async (req, res) => {
   const port = process.env.PORT || 3000;
   const result = await startNativeDetection(port);
@@ -705,7 +744,7 @@ router.get('/', (req, res) => {
 });
 
 // Create
-router.post('/', requireFacultyScope, (req, res) => {
+router.post('/', requireFacultyScope, async (req, res) => {
   const errors = validateCamera(req.body);
   if (errors.length) return res.status(400).json({ error: errors.join(' ') });
 
@@ -728,12 +767,14 @@ router.post('/', requireFacultyScope, (req, res) => {
     enabled === false ? 0 : 1
   );
 
+  const detector = await restartDetectorIfRunning(process.env.PORT || 3000);
   logActivity('admin', 'CCTV_CAMERA_CREATED', `id=${result.lastInsertRowid} name=${name}`, req.ip);
-  res.status(201).json({ id: result.lastInsertRowid, message: 'Camera added.' });
+  res.status(201).json({ id: result.lastInsertRowid, detector,
+    message: 'Camera added.' + detectorRestartNote(detector) });
 });
 
 // Update
-router.put('/:id', requireFacultyScope, (req, res) => {
+router.put('/:id', requireFacultyScope, async (req, res) => {
   const existing = db.prepare('SELECT * FROM cctv_cameras WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Camera not found.' });
 
@@ -762,17 +803,22 @@ router.put('/:id', requireFacultyScope, (req, res) => {
     req.params.id
   );
 
+  const detector = await restartDetectorIfRunning(process.env.PORT || 3000);
   logActivity('admin', 'CCTV_CAMERA_UPDATED', `id=${req.params.id}`, req.ip);
-  res.json({ message: 'Camera updated.' });
+  res.json({ detector, message: 'Camera updated.' + detectorRestartNote(detector) });
 });
 
 // Delete
-router.delete('/:id', requireFacultyScope, (req, res) => {
+router.delete('/:id', requireFacultyScope, async (req, res) => {
   const existing = db.prepare('SELECT * FROM cctv_cameras WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Camera not found.' });
   db.prepare('DELETE FROM cctv_cameras WHERE id = ?').run(req.params.id);
-  logActivity('admin', 'CCTV_CAMERA_DELETED', `id=${req.params.id}`, req.ip);
-  res.json({ message: 'Camera deleted.' });
+  const detector = await restartDetectorIfRunning(process.env.PORT || 3000);
+  logActivity('admin', 'CCTV_CAMERA_DELETED',
+    `id=${req.params.id}` + (detector.wasRunning
+      ? ` detector=${detector.restarted ? 'restarted' : detector.stopped ? 'stopped-no-cameras' : 'restart-failed'}`
+      : ''), req.ip);
+  res.json({ detector, message: 'Camera deleted.' + detectorRestartNote(detector) });
 });
 
 // Test connection (server-side, no creds in response)

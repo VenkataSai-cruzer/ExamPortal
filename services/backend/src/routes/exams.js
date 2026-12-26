@@ -742,7 +742,13 @@ router.post('/:id/start-kiosk', (req, res) => {
 async function endExamFlow(req, exam) {
   const alreadyEnded = exam.flow_state === 'ended';
   const { finalizeAttempt } = require('../utils/finalizeAttempt');
-  const attempts = db.prepare(`SELECT id FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).all(exam.id);
+  const attempts = db.prepare(`SELECT id, student_id FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'`).all(exam.id);
+  // Phase 1 of End: connected PCs flush pending answers and ack
+  // BEFORE finalize. Bounded wait; offline PCs are reported unacked,
+  // never silently assumed flushed. Already-ended re-runs skip it.
+  const flush = alreadyEnded
+    ? { requested: 0, acked: 0, unackedAttemptIds: [], timedOut: false, skipped: true }
+    : await require('../utils/endFlush').requestFlush(req.app.get('io'), exam, attempts);
   let finalized = 0;
   const finalizeFailures = [];
   for (const a of attempts) {
@@ -780,7 +786,7 @@ async function endExamFlow(req, exam) {
   const autoBackup = alreadyEnded
     ? { attempted: false, status: 'skipped_already_ended', reason: 'after-end-exam' }
     : fireAutoBackup('after-end-exam', exam, req);
-  logActivity('admin', 'EXAM_ENDED', `${exam.title} (ID ${exam.id}) finalized=${finalized} finalizeFailures=${finalizeFailures.length} certificates=${certificates.generated.length}`, req.ip);
+  logActivity('admin', 'EXAM_ENDED', `${exam.title} (ID ${exam.id}) finalized=${finalized} finalizeFailures=${finalizeFailures.length} certificates=${certificates.generated.length} flushAcked=${flush.acked}/${flush.requested}`, req.ip);
   const pendingMarking = certificates.pendingMarking || 0;
   const certNote = exam.is_practice
     ? 'Practice exam — no certificates.'
@@ -790,11 +796,15 @@ async function endExamFlow(req, exam) {
   const failNote = finalizeFailures.length
     ? ` ${finalizeFailures.length} attempt(s) could not be finalized and are still in progress — results cannot be published until they are resolved.`
     : '';
+  const flushNote = flush.requested
+    ? ` Answer flush: ${flush.acked}/${flush.requested} connected PC(s) confirmed${flush.timedOut ? `, ${flush.unackedAttemptIds.length} did not confirm in time (their autosaved answers were finalized)` : ''}.`
+    : '';
   return {
     alreadyEnded, sessions, finalized, finalizeFailures, certificates,
-    pendingMarking, certNote, failNote, autoBackup,
+    pendingMarking, certNote, failNote, flushNote, flush, autoBackup,
     payload: {
       flow_state: 'ended', finalizedCount: finalized, finalizeFailures,
+      flush: { requested: flush.requested, acked: flush.acked, unackedAttemptIds: flush.unackedAttemptIds, timedOut: flush.timedOut },
       auto_backup: autoBackup,
       certificates: {
         generated: certificates.generated.length,
@@ -835,7 +845,7 @@ router.post('/:id/stop-kiosk', async (req, res) => {
   const end = await endExamFlow(req, exam);
   logActivity('admin', 'KIOSK_STOPPED_LIVE_AS_END', `${exam.title} (ID ${exam.id}) systems=${end.sessions.length}`, req.ip);
   res.json({
-    message: `Kiosks stopped on ${end.sessions.length} system(s). Exam ended. Results are ready. ${end.certNote}${end.failNote}`,
+    message: `Kiosks stopped on ${end.sessions.length} system(s). Exam ended. Results are ready. ${end.certNote}${end.failNote}${end.flushNote}`,
     stopped: end.sessions.length,
     ...end.payload,
   });
@@ -904,7 +914,7 @@ router.post('/:id/end-exam', async (req, res) => {
   if (!['live', 'kiosk_lobby', 'ended'].includes(exam.flow_state)) return res.status(409).json({ error: 'Exam is not running.' });
   const end = await endExamFlow(req, exam);
   res.json({
-    message: `${end.alreadyEnded ? 'Exam already ended.' : 'Exam ended. Kiosks closed;'} Results are ready. ${end.certNote}${end.failNote}`,
+    message: `${end.alreadyEnded ? 'Exam already ended.' : 'Exam ended. Kiosks closed;'} Results are ready. ${end.certNote}${end.failNote}${end.flushNote}`,
     ...end.payload,
   });
 });

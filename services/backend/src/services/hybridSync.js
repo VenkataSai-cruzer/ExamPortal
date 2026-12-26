@@ -30,6 +30,16 @@ function ensureTable(db) {
     status TEXT NOT NULL DEFAULT 'ready',
     summary TEXT,
     created_at TEXT NOT NULL DEFAULT(datetime('now')))`);
+  // Exam identity column for DBs created before external_ref existed
+  // (db.js migration does the same at server start).
+  const cols = db.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+  if (cols.length && !cols.includes('external_ref')) {
+    db.exec('ALTER TABLE exams ADD COLUMN external_ref TEXT');
+  }
+  try {
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_exams_external_ref
+      ON exams(external_ref) WHERE external_ref IS NOT NULL`);
+  } catch { /* duplicate legacy refs: lookup below still resolves one */ }
 }
 // Package-key sources, in order:
 //   1. Cached key auto-retrieved from Supabase for this lab's pairing
@@ -265,7 +275,7 @@ function buildExamPackage(db, examId, options = {}) {
     // both sides agree on what III-CSE-A / DATA-STRUCTURES mean.
     registry: registrySnapshot,
     exam: {
-      external_ref: `exam-${exam.id}`, title: exam.title,
+      external_ref: exam.external_ref || `exam-${exam.id}`, title: exam.title,
       subject_name: exam.subject_name, subject_code: exam.subject_code,
       subject_canonical_code: exam.subject_code,
       subject_aliases: registry.parseAliases(exam.subject_aliases),
@@ -457,9 +467,36 @@ function importExamPackage(db, pkg) {
       studentIds.set(String(s.admission_number), row.id);
     }
 
-    let exam = db.prepare(`SELECT id,flow_state FROM exams
-      WHERE title=? AND subject_id=? AND class_id IS ? ORDER BY id DESC LIMIT 1`)
-      .get(pkg.exam.title, subjectId, classId);
+    // Exam identity is the draft external_ref, never title+subject+class:
+    // renaming a draft and republishing updates the SAME lab exam, and
+    // two drafts with the same title never overwrite each other. Legacy
+    // packages without external_ref fall back to title match only when
+    // it is unambiguous (exactly one candidate).
+    const externalRef = String(pkg.exam.external_ref || '').trim() || null;
+    let exam = externalRef
+      ? db.prepare('SELECT id,flow_state FROM exams WHERE external_ref=? ORDER BY id DESC LIMIT 1')
+          .get(externalRef)
+      : null;
+    if (!exam && !externalRef) {
+      const candidates = db.prepare(`SELECT id,flow_state FROM exams
+        WHERE title=? AND subject_id=? AND class_id IS ? ORDER BY id DESC`)
+        .all(pkg.exam.title, subjectId, classId);
+      if (candidates.length > 1) {
+        throw new Error('This package has no exam identity and matches more than one lab exam with the same title. Publish again from Faculty Portal so the package carries its exam identity.');
+      }
+      exam = candidates[0] || null;
+    }
+    // Capture the existing locked seating BEFORE anything deletes it:
+    // re-receiving the same exam must keep students on their PCs.
+    const previousPlan = exam
+      ? db.prepare(`SELECT * FROM seating_plans WHERE exam_id=?
+          ORDER BY(status='locked') DESC,id DESC LIMIT 1`).get(exam.id)
+      : null;
+    const previousAssignments = previousPlan
+      ? db.prepare(`SELECT st.admission_number,sa.device_id
+          FROM seating_assignments sa JOIN students st ON st.id=sa.student_id
+          WHERE sa.plan_id=?`).all(previousPlan.id)
+      : [];
     if (exam && ['kiosk_lobby', 'live', 'ended'].includes(exam.flow_state)) {
       throw new Error('This exam is already in lobby/live/ended on the lab server; package import is locked.');
     }
@@ -480,18 +517,19 @@ function importExamPackage(db, pkg) {
     if (!exam) {
       exam = {
         id: db.prepare(`INSERT INTO exams
-          (title,subject_id,class_id,scheduled_date,scheduled_time,duration_minutes,
+          (external_ref,title,subject_id,class_id,scheduled_date,scheduled_time,duration_minutes,
            num_questions,pass_mark_percent,shuffle_questions,shuffle_options,instructions,
            description,negative_marking,adaptive,question_delivery,is_practice,
            results_visibility,flow_state)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft')`).run(...examValues).lastInsertRowid,
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft')`)
+          .run(externalRef, ...examValues).lastInsertRowid,
       };
     } else {
-      db.prepare(`UPDATE exams SET title=?,subject_id=?,class_id=?,scheduled_date=?,
+      db.prepare(`UPDATE exams SET external_ref=COALESCE(?,external_ref),title=?,subject_id=?,class_id=?,scheduled_date=?,
           scheduled_time=?,duration_minutes=?,num_questions=?,pass_mark_percent=?,
           shuffle_questions=?,shuffle_options=?,instructions=?,description=?,
           negative_marking=?,adaptive=?,question_delivery=?,is_practice=?,
-          results_visibility=? WHERE id=?`).run(...examValues, exam.id);
+          results_visibility=? WHERE id=?`).run(externalRef, ...examValues, exam.id);
     }
 
     db.prepare('DELETE FROM exam_questions WHERE exam_id=?').run(exam.id);
@@ -562,18 +600,50 @@ function importExamPackage(db, pkg) {
       }
       pairs.sort((a, b) => physicalOrder(a.device, b.device));
     } else {
+      // Seating stability on re-receive: keep every previous assignment
+      // whose student is still expected and whose PC is still approved,
+      // active and layout-assigned — even if that PC is momentarily
+      // offline (readiness names it as blocker; students do not shuffle
+      // because one PC blinked). Only new/unseated students take the
+      // remaining online PCs. A mode change (Normal<->Toast) is an
+      // explicit faculty choice and reseats from scratch.
+      const approvedById = new Map(partition.approved
+        .filter((d) => d.system_number).map((d) => [d.device_id, d]));
+      const expectedByAdmission = new Map(expectedStudents
+        .map((st) => [String(st.admission_number), st]));
+      const preserved = [];
+      if (previousPlan && previousPlan.mode === mode) {
+        const used = new Set();
+        for (const a of previousAssignments) {
+          const student = expectedByAdmission.get(String(a.admission_number));
+          const device = approvedById.get(a.device_id);
+          if (!student || !device || used.has(device.device_id)) continue;
+          if (preserved.some((x) => x.student === student)) continue;
+          used.add(device.device_id);
+          preserved.push({ student, device });
+        }
+      }
+      const preservedAdmissions = new Set(preserved.map((x) => String(x.student.admission_number)));
+      const preservedDevices = new Set(preserved.map((x) => x.device.device_id));
+      const remainingStudents = expectedStudents
+        .filter((st) => !preservedAdmissions.has(String(st.admission_number)));
+      const remainingDevices = devices.filter((d) => !preservedDevices.has(d.device_id));
+      // Toast seed is the exam identity + roster, never package_id or
+      // the online device set: republishing must not reshuffle.
       const orderedStudents = mode === 'random'
-        ? seededShuffle(expectedStudents,
-          `${pkg.package_id}|${devices.map((d) => d.device_id).join(',')}|${[...expectedAdmissions].join(',')}`)
-        : expectedStudents;
-      pairs = orderedStudents.slice(0, devices.length)
-        .map((student, i) => ({ student, device: devices[i] }))
+        ? seededShuffle(remainingStudents,
+          `${externalRef || pkg.exam.title}|${[...expectedAdmissions].sort().join(',')}`)
+        : remainingStudents;
+      pairs = [...preserved,
+        ...orderedStudents.slice(0, remainingDevices.length)
+          .map((student, i) => ({ student, device: remainingDevices[i] }))]
         .sort((a, b) => physicalOrder(a.device, b.device));
     }
     const seatedAdmissions = new Set(pairs.map((p) => String(p.student.admission_number)));
     const unseated = expectedStudents.filter((s) => !seatedAdmissions.has(String(s.admission_number)));
     const usedDeviceIds = new Set(pairs.map((p) => p.device.device_id));
     const spareDevices = devices.filter((d) => !usedDeviceIds.has(d.device_id));
+    const preservedCount = pairs.filter((p) => !devices.some((d) => d.device_id === p.device.device_id)).length;
 
     db.prepare('DELETE FROM seating_plans WHERE exam_id=?').run(exam.id);
     const planId = db.prepare(`INSERT INTO seating_plans(exam_id,mode,status,locked_at)
@@ -623,6 +693,7 @@ function importExamPackage(db, pkg) {
       online_systems: devices.length,
       offline_systems: partition.offlineAssigned.map((d) => d.system_number),
       spare_systems: spareDevices.length,
+      preserved_offline_systems: preservedCount,
       assignments: pairs.map((pair, i) => ({
         admission_number: pair.student.admission_number,
         system_number: pair.device.system_number || null,
@@ -1019,7 +1090,7 @@ function buildResultsPackage(db, examId) {
     created_at: new Date().toISOString(), source: 'lab-server', online_student_mode: false,
     registry: registry.registrySnapshot(db),
     exam: {
-      external_ref: `exam-${exam.id}`, title: exam.title,
+      external_ref: exam.external_ref || `exam-${exam.id}`, title: exam.title,
       subject_name: exam.subject_name, subject_code: exam.subject_code,
       subject_canonical_code: exam.subject_code,
       subject_aliases: registry.parseAliases(exam.subject_aliases),

@@ -64,6 +64,10 @@ addColumnIfMissing('exams', 'results_published_at', 'TEXT');
 addColumnIfMissing('exams', 'is_released', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('exams', 'released_at', 'TEXT');
 addColumnIfMissing('exams', 'common_ends_at', 'TEXT');
+// Exam identity: faculty draft external_ref survives rename/republish;
+// title+subject+class is no longer identity for imported exams.
+addColumnIfMissing('exams', 'external_ref', 'TEXT');
+try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_exams_external_ref ON exams(external_ref) WHERE external_ref IS NOT NULL'); } catch (e) {}
 // Rollback: remove adaptive columns added by Milestone 12 (safe, preserves data)
 function dropColumnIfPresent(table, column) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);

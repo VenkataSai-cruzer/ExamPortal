@@ -112,6 +112,7 @@ CREATE INDEX IF NOT EXISTS idx_questions_class ON questions(class_id);
 -- ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS exams (
   id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  external_ref        TEXT,
   title               TEXT NOT NULL,
   subject_id          INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
   class_id            INTEGER REFERENCES classes(id) ON DELETE SET NULL,
@@ -146,6 +147,8 @@ CREATE TABLE IF NOT EXISTS exams (
 );
 
 CREATE INDEX IF NOT EXISTS idx_exams_subject ON exams(subject_id);
+-- idx_exams_external_ref is created by db.js AFTER the external_ref
+-- column migration, so existing DBs (table without the column) boot.
 CREATE INDEX IF NOT EXISTS idx_exams_published ON exams(is_published);
 
 -- Which specific questions belong to an exam (fixed pool the exam draws from)

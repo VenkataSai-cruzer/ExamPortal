@@ -723,7 +723,7 @@ router.post('/:id/start-kiosk', (req, res) => {
   if (result.error) return res.status(result.status || 400).json({ error: result.error });
   const results = (result.results || []).map(({ assignmentToken, ...rest }) => rest);
   logActivity('admin', 'KIOSK_LOBBY_STARTED', `${exam.title} (ID ${exam.id}) sent=${result.sent}`, req.ip);
-  res.json({ message: `Kiosk lobby opened on ${result.sent} system(s). Students verify identity and wait. Next: Start Exam.`, flow_state: 'kiosk_lobby', kioskLaunch: { launched: result.sent, failed: results.filter((r) => r.status !== 'sent').length, planId: plan.id, results } });
+  res.json({ message: `Start Kiosk sent to ${result.sent} system(s). Lobby opening is confirmed per PC below; students verify identity and wait. Next: Start Exam.`, flow_state: 'kiosk_lobby', kioskLaunch: { launched: result.sent, failed: results.filter((r) => r.status !== 'sent').length, planId: plan.id, results } });
 });
 
 // Stop Kiosk: close lobby kiosks and return to Seating Published, so the

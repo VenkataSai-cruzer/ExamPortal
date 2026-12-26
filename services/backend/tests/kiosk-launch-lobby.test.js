@@ -14,10 +14,12 @@ test('agent launch env strips ELECTRON_RUN_AS_NODE (Windows kiosk never opened)'
 
 test('teacher launch result times out to need-attention, live flags unopened kiosk', () => {
   const exams = read('apps/teacher/src/pages/admin/Exams.tsx');
-  assert.match(exams, /Kiosk did not open within 20s/);
-  assert.match(exams, /status: 'attention'/);
+  // Auto-retry window first; need-attention only after retries, and a
+  // sent command never rewrites the sent count to 0.
+  assert.match(exams, /Kiosk did not open after automatic retries/);
+  assert.match(exams, /status: 'attention', sentOnce: true/);
   const live = read('services/backend/src/routes/live.js');
-  assert.match(live, /Kiosk did not open within 20s/);
+  assert.match(live, /Kiosk did not open within 20s — Teacher is retrying automatically/);
 });
 
 test('kiosk lobby shows only bound exam/device assignment', () => {

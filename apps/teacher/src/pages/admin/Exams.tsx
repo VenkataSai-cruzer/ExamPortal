@@ -178,8 +178,9 @@ export default function Exams() {
   };
 
   // Launch result must not say "waiting" forever: poll Live Monitor
-  // presence; opened = confirmed, failed/timeout (20s) = need attention
-  // with the manual-open workaround.
+  // presence; opened = confirmed. Teacher auto-retries a launch whose
+  // lobby never confirms (15s apart, twice), so need-attention only
+  // after that window; a late open still flips attention -> opened.
   useEffect(() => {
     if (!launchResult?.examId || !(launchResult.results || []).some((r: any) => r.status === 'sent')) return;
     let cancelled = false;
@@ -188,20 +189,23 @@ export default function Exams() {
         const res = await api.get(`/admin/live/exams/${launchResult.examId}`);
         if (cancelled) return;
         const byStudent = new Map((res.data.students || []).map((st: any) => [st.student_id, st]));
-        const timedOut = Date.now() - (launchResult.startedAt || 0) > 20000;
+        const timedOut = Date.now() - (launchResult.startedAt || 0) > 50000;
         setLaunchResult((prev: any) => {
           if (!prev) return prev;
           const results = (prev.results || []).map((r: any) => {
-            if (r.status !== 'sent') return r;
+            if (!['sent', 'attention'].includes(r.status)) return r;
             const st: any = byStudent.get(r.studentId);
             if (st?.identity_status === 'confirmed') return { ...r, status: 'opened', reason: 'Kiosk lobby is open on this PC.' };
+            if (r.status === 'attention') return r;
             const failed = (st?.flag_reasons || []).find((f: string) => /Kiosk (failed|did not open)/.test(f));
-            if (failed) return { ...r, status: 'attention', reason: failed };
-            if (timedOut) return { ...r, status: 'attention', reason: 'Kiosk did not open within 20s — on that PC open Proctify Student Kiosk and tap Open Exam Kiosk, then check the agent.' };
+            // sentOnce: the launch command WAS sent; timing out must
+            // not rewrite the count to "0 PC(s) sent launch command".
+            if (failed && timedOut) return { ...r, status: 'attention', sentOnce: true, reason: failed };
+            if (timedOut) return { ...r, status: 'attention', sentOnce: true, reason: 'Kiosk did not open after automatic retries — on that PC open Proctify Student Kiosk and tap Open Exam Kiosk, then check the agent.' };
             return r;
           });
           return { ...prev, results,
-            launched: results.filter((r: any) => ['sent', 'opened'].includes(r.status)).length,
+            launched: results.filter((r: any) => ['sent', 'opened'].includes(r.status) || r.sentOnce).length,
             failed: results.filter((r: any) => !['sent', 'opened'].includes(r.status)).length };
         });
       } catch { /* keep waiting state; timeout tick still applies next poll */ }

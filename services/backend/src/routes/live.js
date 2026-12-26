@@ -122,7 +122,7 @@ router.get('/exams/:examId', (req, res) => {
       if (latestCommand?.command === 'START_KIOSK' && latestCommand.status !== 'failed'
           && identityStatus !== 'confirmed' && latestCommand.created_at
           && now - new Date(String(latestCommand.created_at).replace(' ', 'T') + 'Z').getTime() > 20000) {
-        flagReasons.push('Kiosk did not open within 20s — on that PC open Proctify Student Kiosk and tap Open Exam Kiosk, then check the agent');
+        flagReasons.push('Kiosk did not open within 20s — Teacher is retrying automatically; if it stays, on that PC open Proctify Student Kiosk and tap Open Exam Kiosk, then check the agent');
       }
       if (stale) flagReasons.push('Student screen has no signal');
     }

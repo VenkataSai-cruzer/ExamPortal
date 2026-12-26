@@ -12,8 +12,9 @@ child.stdout.on('data', (d) => { out += d; process.stdout.write(d); });
 child.stderr.on('data', (d) => { out += d; process.stderr.write(d); });
 child.on('close', (code) => {
   if (code !== 0 && process.env.GITHUB_ACTIONS) {
+    const bad = out.split('\n').filter((l) => /^not ok /.test(l)).join('\n');
     const idx = out.lastIndexOf('failing tests:');
-    const summary = (idx >= 0 ? out.slice(idx, idx + 3000) : out.slice(-3000))
+    const summary = ((bad ? bad + '\n' : '') + (idx >= 0 ? out.slice(idx, idx + 2000) : out.slice(-2000))).slice(0, 3000)
       .replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
     console.log(`::error title=Backend test failures::${summary}`);
   }

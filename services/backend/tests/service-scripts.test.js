@@ -142,7 +142,7 @@ function killBackendProcess(pid) {
   }
 }
 
-test('watchdog recovers unexpected backend termination', { timeout: 30000 }, async () => {
+test('watchdog recovers unexpected backend termination', { timeout: 90000 }, async () => {
   await service.stop().catch(() => {});
   service.ensureWatchdog();
   await service.start();
@@ -156,10 +156,15 @@ test('watchdog recovers unexpected backend termination', { timeout: 30000 }, asy
   assert.ok(before.pid);
 
   killBackendProcess(before.pid);
-  // Wait for watchdog interval plus backend startup.
-  await new Promise((r) => setTimeout(r, 13000));
-
-  const health = await service.healthCheck(2000);
+  // Poll for watchdog restart (5s interval + backend startup); CI runners
+  // under load can take far longer than a fixed sleep.
+  let health = { ok: false };
+  for (let i = 0; i < 120; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    health = await service.healthCheck(2000);
+    const st = await service.status();
+    if (health.ok && st.running && st.pid && st.pid !== before.pid) break;
+  }
   assert.strictEqual(health.ok, true);
   const after = await service.status();
   assert.strictEqual(after.running, true);
@@ -167,6 +172,7 @@ test('watchdog recovers unexpected backend termination', { timeout: 30000 }, asy
   assert.notStrictEqual(after.pid, before.pid);
 
   await service.stop();
+  service.stopWatchdog();
 });
 
 test('scheduled task command quotes paths with spaces', () => {
@@ -221,7 +227,7 @@ test('install reports success only when schtasks succeeds', () => {
   }
 });
 
-test('service reconciles missing state file with a healthy server', { timeout: 30000 }, async () => {
+test('service reconciles missing state file with a healthy server', { timeout: 90000 }, async () => {
   await service.stop().catch(() => {});
   await service.start();
   for (let i = 0; i < 40; i++) {

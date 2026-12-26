@@ -608,50 +608,6 @@ router.post('/attempt/:attemptId/heartbeat', (req, res) => {
   });
 });
 
-// Apply pending (not-yet-autosaved) answers: newer clientUpdatedAt
-// only, answered before expiry, received within 60s grace, locked
-// answers untouched. Shared by submit and End Exam flush.
-function applyPendingAnswers(attempt, pendingAnswers) {
-  if (attempt.status !== 'in_progress' || !Array.isArray(pendingAnswers)) return 0;
-  const expiresMs = new Date(attempt.expires_at).getTime();
-  let applied = 0;
-  db.transaction(() => {
-    for (const pa of pendingAnswers.slice(0, 500)) {
-      const qid = Number(pa.questionId); if (!qid) continue;
-      const clientMs = Number(pa.clientUpdatedAt) || Date.now();
-      if (clientMs > expiresMs + 5000) continue;
-      if (Date.now() > expiresMs + 60000 && clientMs > expiresMs) continue;
-      const existing = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id=? AND question_id=?').get(attempt.id, qid);
-      if (!existing || existing.locked) continue;
-      if (existing.client_updated_at && clientMs < Number(existing.client_updated_at)) continue;
-      const opt = ['A','B','C','D'].includes(pa.selectedOption) ? pa.selectedOption : null;
-      const text = typeof pa.textAnswer === 'string' ? pa.textAnswer.slice(0,20000) : null;
-      db.prepare(`UPDATE attempt_answers SET selected_option=?, is_flagged=?,
-        text_answer=CASE WHEN ? IS NOT NULL THEN ? ELSE text_answer END,
-        answered_at=datetime('now'), client_updated_at=? WHERE attempt_id=? AND question_id=?`)
-        .run(opt, pa.isFlagged?1:0, text, text, String(Math.min(clientMs, Date.now()+300000)), attempt.id, qid);
-      applied++;
-    }
-  })();
-  return applied;
-}
-
-// End Exam phase 1 flush: teacher asked every PC to send pending
-// answers before finalize. Does NOT finalize; client acks over socket
-// after this succeeds. Allowed while paused (answers were made before
-// the pause; ending a paused exam must not lose them).
-router.post('/attempt/:attemptId/flush-answers', (req, res) => {
-  const attempt = db.prepare('SELECT * FROM exam_attempts WHERE id = ? AND student_id = ?').get(req.params.attemptId, req.student.id);
-  if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
-  const binding = getDeviceBinding(req, attempt.exam_id);
-  if (!binding && !attemptClosed(req, attempt)) return rejectBinding(req, res, 'flush without binding');
-  if (binding && attempt.device_id && attempt.device_id !== binding.deviceId) {
-    return res.status(403).json({ error: 'Device mismatch.' });
-  }
-  const applied = applyPendingAnswers(attempt, req.body?.pendingAnswers);
-  res.json({ flushed: true, applied, attemptId: attempt.id, examId: attempt.exam_id });
-});
-
 // Submit / finish exam (manual or auto on timeout)
 router.post('/attempt/:attemptId/submit', (req, res) => {
   const { auto } = req.body;
@@ -665,7 +621,30 @@ router.post('/attempt/:attemptId/submit', (req, res) => {
 
   const examForPause = db.prepare('SELECT paused_at, pause_reason FROM exams WHERE id = ?').get(attempt.exam_id);
   if (attempt.status === 'in_progress' && isPaused(examForPause)) return pausedResponse(res, examForPause);
-  applyPendingAnswers(attempt, req.body?.pendingAnswers);
+  // Flush-before-finalize: pending answers ride with submit and are
+  // applied (newer clientUpdatedAt only, answered before expiry,
+  // received within 60s grace) BEFORE scoring, in one transaction.
+  // Auto-submit/End paths previously discarded the pending queue.
+  if (attempt.status === 'in_progress' && Array.isArray(req.body?.pendingAnswers)) {
+    const expiresMs = new Date(attempt.expires_at).getTime();
+    db.transaction(() => {
+      for (const pa of req.body.pendingAnswers.slice(0, 500)) {
+        const qid = Number(pa.questionId); if (!qid) continue;
+        const clientMs = Number(pa.clientUpdatedAt) || Date.now();
+        if (clientMs > expiresMs + 5000) continue;
+        if (Date.now() > expiresMs + 60000 && clientMs > expiresMs) continue;
+        const existing = db.prepare('SELECT * FROM attempt_answers WHERE attempt_id=? AND question_id=?').get(attempt.id, qid);
+        if (!existing || existing.locked) continue;
+        if (existing.client_updated_at && clientMs < Number(existing.client_updated_at)) continue;
+        const opt = ['A','B','C','D'].includes(pa.selectedOption) ? pa.selectedOption : null;
+        const text = typeof pa.textAnswer === 'string' ? pa.textAnswer.slice(0,20000) : null;
+        db.prepare(`UPDATE attempt_answers SET selected_option=?, is_flagged=?,
+          text_answer=CASE WHEN ? IS NOT NULL THEN ? ELSE text_answer END,
+          answered_at=datetime('now'), client_updated_at=? WHERE attempt_id=? AND question_id=?`)
+          .run(opt, pa.isFlagged?1:0, text, text, String(Math.min(clientMs, Date.now()+300000)), attempt.id, qid);
+      }
+    })();
+  }
   const wasInProgress = attempt.status === 'in_progress';
   const updatedAttempt = finalizeAttempt(attempt.id, !!auto);
 

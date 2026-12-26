@@ -1,13 +1,13 @@
 {
   "name": "cbt-backend",
-  "version": "0.1.0-beta.13",
+  "version": "2.0.0-beta.1",
   "description": "Offline CBT Examination System - Backend Server",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
     "seed": "node src/scripts/seedAdmin.js",
     "dev": "node src/server.js",
-    "test": "node scripts/run-tests.js"
+    "test": "node --test \"tests/*.test.js\""
   },
   "dependencies": {
     "archiver": "^8.0.0",

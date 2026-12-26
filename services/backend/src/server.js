@@ -266,8 +266,6 @@ io.on('connection', (socket) => {
         examId: payload.examId || null,
       });
 
-      socket.data.studentId = student.id;
-      socket.studentId = student.id;
       socket.join('students');
       socket.join(`student:${student.id}`);
 
@@ -278,23 +276,6 @@ io.on('connection', (socket) => {
     } catch (err) {
       // invalid token - ignore silently, REST auth still governs real actions
     }
-  });
-
-  // End Exam phase 1: client flushed pending answers, then acks.
-  // Ack is accepted only for that student's own in-progress attempt.
-  socket.on('exam:flush-ack', (payload) => {
-    try {
-      const studentId = socket.data.studentId;
-      if (!studentId || !payload) return;
-      const attempt = db.prepare(
-        'SELECT id, exam_id FROM exam_attempts WHERE id = ? AND student_id = ?'
-      ).get(Number(payload.attemptId), studentId);
-      if (!attempt || attempt.exam_id !== Number(payload.examId)) return;
-      require('./utils/endFlush').ackFlush({
-        flushId: payload.flushId, examId: payload.examId,
-        attemptId: attempt.id, studentId,
-      });
-    } catch (err) {}
   });
 
   socket.on('student:examStarted', (payload) => {

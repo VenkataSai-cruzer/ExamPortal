@@ -51,10 +51,7 @@ function remoteRow(table: TableName, row: any): Record<string, any> {
         question_ids: row.question_ids || [], status: row.status };
     case 'packages':
       return { ...base, package_id: row.package_id, kind: row.kind,
-        exam_draft_id: row.exam_draft_id, lab_pairing_id: row.lab_pairing_id || null,
-        seating_mode: row.seating_mode || row.summary?.seating_mode || null,
-        status: 'published', published_at: row.published_at || row.created_at,
-        title: row.title,
+        exam_draft_id: row.exam_draft_id, title: row.title,
         class_code: row.class_code, subject_code: row.subject_code,
         checksum: row.checksum, summary: row.summary, package: row.package,
         created_at: row.created_at };
@@ -98,21 +95,9 @@ function normalizeRow(table: TableName, r: any): any {
 
 export async function upsertRemote(table: TableName, row: any): Promise<void> {
   if (!supabase) return;
-  const payload = remoteRow(table, row);
   const { error } = await supabase.from(REMOTE_TABLE[table])
-    .upsert(payload, { onConflict: 'id' });
-  if (!error) return;
-  // Per-lab packages migration not applied yet: keep publishing working
-  // (separate row per lab locally) instead of breaking Publish; lab
-  // scoping activates as soon as 20261226000000_per_lab_packages runs.
-  if (table === 'packages' && /lab_pairing_id/.test(error.message || '')) {
-    const { lab_pairing_id, ...legacy } = payload;
-    const retry = await supabase.from(REMOTE_TABLE[table])
-      .upsert(legacy, { onConflict: 'id' });
-    if (!retry.error) return;
-    throw new Error(`${table}: ${retry.error.message}`);
-  }
-  throw new Error(`${table}: ${error.message}`);
+    .upsert(remoteRow(table, row), { onConflict: 'id' });
+  if (error) throw new Error(`${table}: ${error.message}`);
 }
 
 export async function deleteRemote(table: TableName, id: string, facultyId: string): Promise<void> {
@@ -128,14 +113,7 @@ export async function pushAllRemote(data: PortalData): Promise<void> {
   for (const table of TABLES) {
     const rows=(data as any)[table].map((r:any)=>remoteRow(table,r));
     for(let i=0;i<rows.length;i+=200){
-      const chunk=rows.slice(i,i+200);
-      const {error}=await supabase.from(REMOTE_TABLE[table]).upsert(chunk,{onConflict:'id'});
-      if(error && table==='packages' && /lab_pairing_id/.test(error.message||'')){
-        const legacy=chunk.map(({lab_pairing_id,...rest}:any)=>rest);
-        const retry=await supabase.from(REMOTE_TABLE[table]).upsert(legacy,{onConflict:'id'});
-        if(!retry.error) continue;
-        throw new Error(`${table}: ${retry.error.message}`);
-      }
+      const {error}=await supabase.from(REMOTE_TABLE[table]).upsert(rows.slice(i,i+200),{onConflict:'id'});
       if(error) throw new Error(`${table}: ${error.message}`);
     }
   }

@@ -12,8 +12,6 @@ interface Props {
   /** Chosen BEFORE upload (subject code for questions, class code for students). */
   targetCode?: string;
   targetLabel?: string;
-  /** Existing identities for conflict checks: key + scope (class/subject/name). */
-  existing?: { key: string; scope: string; label: string }[];
 }
 
 const TITLES: Record<ImportKind, string> = {
@@ -25,7 +23,7 @@ const TITLES: Record<ImportKind, string> = {
  * Upload CSV/Excel/PDF or paste rows -> editable preview below -> save only
  * after review. Nothing is written while previewing.
  */
-export default function ImportPanel({ kind, onSave, onClose, targetCode = '', targetLabel = '', existing = [] }: Props) {
+export default function ImportPanel({ kind, onSave, onClose, targetCode = '', targetLabel = '' }: Props) {
   const [paste, setPaste] = useState('');
   const [rows, setRows] = useState<PreviewRow[] | null>(null);
   const [source, setSource] = useState('');
@@ -34,63 +32,24 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
   const fileRef = useRef<HTMLInputElement>(null);
   const fields = IMPORT_FIELDS[kind];
 
-  // Identity is ONE key everywhere (portal, Supabase, lab): student =
-  // registration number alone, question = text, registry = code. The
-  // scope (class/subject/name) must agree with what already exists —
-  // a mismatch is a visible conflict, never a silent move/overwrite.
-  const normCode = (v: string) => String(v || '').trim().toUpperCase().replace(/\s+/g, '-');
-  const keyOf = (r: PreviewRow) => kind === 'students'
-    ? r.registration_number.trim().toLowerCase()
-    : kind === 'questions'
-      ? r.question_text.trim().toLowerCase()
-      : normCode(r.code);
-  const scopeOf = (r: PreviewRow) => kind === 'students'
-    ? normCode(r.class_code)
-    : kind === 'questions' ? normCode(r.subject_code) : r.name.trim().toLowerCase();
-  const { errors, warnings, dupes } = useMemo(() => {
-    const seen = new Map<string, number>();
-    const existingByKey = new Map(existing.map((e) => [e.key, e]));
-    let dupeCount = 0;
-    const errs: string[] = []; const warns: string[] = [];
-    (rows || []).forEach((r, i) => {
-      let err = validatePreviewRow(kind, r);
-      let warn = '';
-      const key = keyOf(r);
-      if (key) {
-        if (seen.has(key)) {
-          dupeCount++;
-          err = err || `Duplicate in this file (first at row ${(seen.get(key) || 0) + 1}) — remove or fix this row.`;
-        } else seen.set(key, i);
-        const found = existingByKey.get(key);
-        if (found) {
-          if (found.scope !== scopeOf(r)) {
-            err = err || `Already exists as ${found.label} — scope does not match this row. Fix the row or remove it; nothing is moved silently.`;
-          } else {
-            warn = `Will update existing ${found.label}.`;
-          }
-        }
-      }
-      if (targetCode && (kind === 'students' || kind === 'questions')) {
-        const field = kind === 'students' ? 'class_code' : 'subject_code';
-        if (r[field] && normCode(r[field]) !== normCode(targetCode)) {
-          err = err || `File says ${r[field]}, selected target is ${targetCode} — edit this row to ${targetCode} or change the selection.`;
-        }
-      }
-      errs.push(err); warns.push(warn);
-    });
-    return { errors: errs, warnings: warns, dupes: dupeCount };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, kind, existing, targetCode]);
+  const errors = useMemo(
+    () => (rows || []).map((r) => validatePreviewRow(kind, r)), [rows, kind]);
   const invalid = errors.filter(Boolean).length;
+  const dupes = useMemo(() => {
+    if (!rows) return 0;
+    const keyOf = (r: PreviewRow) => kind === 'students'
+      ? `${r.registration_number.toLowerCase()}|${r.class_code.toUpperCase()}`
+      : kind === 'questions'
+        ? `${r.question_text.toLowerCase()}|${r.subject_code.toUpperCase()}`
+        : r.code.toUpperCase();
+    const seen = new Set<string>(); let n = 0;
+    rows.forEach((r) => { const k = keyOf(r); if (seen.has(k)) n++; seen.add(k); });
+    return n;
+  }, [rows, kind]);
 
   const showPreview = (rawPreview: PreviewRow[], from: string) => {
-    // Fill the chosen target only where the file left it blank. A file
-    // value that disagrees stays visible as a conflict above.
     const preview = targetCode
-      ? rawPreview.map((r) => {
-          const field = kind === 'students' ? 'class_code' : 'subject_code';
-          return r[field]?.trim() ? r : { ...r, [field]: targetCode };
-        })
+      ? rawPreview.map((r) => ({ ...r, [kind === 'students' ? 'class_code' : 'subject_code']: targetCode }))
       : rawPreview;
     if (!preview.length) { setError('No rows found. Check the file/paste and column headers.'); return; }
     setError(''); setRows(preview); setSource(from);
@@ -154,7 +113,7 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
             <p className="small">
               <strong>{rows.length}</strong> row(s) from {source}
               {invalid > 0 && <> · <span className="bad">{invalid} need fixing</span></>}
-              {dupes > 0 && <> · <span className="bad">{dupes} duplicate(s) in preview — fix or remove them</span></>}
+              {dupes > 0 && <> · {dupes} duplicate(s) in preview (later row wins on save)</>}
               {invalid === 0 && <> · <span className="good">all rows valid</span></>}
             </p>
             <button className="btn ghost small" onClick={() => { setRows(null); setSource(''); }}>
@@ -180,8 +139,8 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
                           onChange={(e) => setCell(i, f.key, e.target.value)} />
                       </td>
                     ))}
-                    <td className={errors[i] ? 'bad small' : warnings[i] ? 'small' : 'good small'}>
-                      {errors[i] || warnings[i] || 'OK'}
+                    <td className={errors[i] ? 'bad small' : 'good small'}>
+                      {errors[i] || 'OK'}
                     </td>
                     <td>
                       <button className="btn ghost small" title="Remove row"

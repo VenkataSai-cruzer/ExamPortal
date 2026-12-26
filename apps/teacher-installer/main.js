@@ -1135,20 +1135,11 @@ async function checkForUpdates(manual = false) {
   finally { updateCheckInFlight = false; }
 }
 let lastUpdaterCommandId = 0;
-// Seed from any command file left by a previous run: it was already
-// acted on (or is stale), and replaying it after every restart popped
-// the "up to date" dialog at every login. Only commands written after
-// this process starts may trigger a manual check.
-try {
-  const prev = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'updater-command.json'), 'utf8'));
-  if (prev && prev.id) lastUpdaterCommandId = prev.id;
-} catch (_) { /* no previous command */ }
 function pollUpdaterCommand() {
   try {
     const cmd = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'updater-command.json'), 'utf8'));
     if (!cmd || !cmd.id || cmd.id <= lastUpdaterCommandId) return;
     lastUpdaterCommandId = cmd.id;
-    try { fs.unlinkSync(path.join(app.getPath('userData'), 'updater-command.json')); } catch (_) {}
     if (cmd.action === 'check') checkForUpdates(true);
     else if (cmd.action === 'restart') {
       if (updateReady) restartToInstallUpdate('portal');

@@ -420,8 +420,14 @@ async function checkForUpdates() {
 let kioskStatus = { state: 'starting', message: 'Starting…', serverUrl: null, approved: null, systemNumber: null };
 let statusRefreshPromise = null;
 function readAgentStatus() {
-  try { return JSON.parse(fs.readFileSync(path.join(sharedIdentityDir(), 'status.json'), 'utf8')); }
-  catch (e) { return null; }
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(sharedIdentityDir(), 'status.json'), 'utf8'));
+    // Stale status must never be shown as current (beta.12: window said
+    // "Ready" from an old status.json while Teacher saw the PC offline).
+    // The agent rewrites status on every heartbeat cycle; >30s old = dead.
+    if (s && s.updatedAt && Date.now() - Date.parse(s.updatedAt) > 30000) return null;
+    return s;
+  } catch (e) { return null; }
 }
 function publishStatus(patch) {
   kioskStatus = { ...kioskStatus, ...patch, hostname: os.hostname(), version: app.getVersion(), updateStatus, updateReady: updateDownloaded };

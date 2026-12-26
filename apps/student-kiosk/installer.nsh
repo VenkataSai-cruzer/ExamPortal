@@ -15,6 +15,19 @@
 !macro customInit
   RequestExecutionLevel user
   StrCpy $isForceCurrentInstall "1"
+  ; Root cause of "Failed to uninstall old application files" (beta.12/13
+  ; update on the student laptop): the detached background agent (and a
+  ; status/kiosk host started by an earlier launch or the watchdog) keeps
+  ; running from the installed exe while NSIS uninstalls the old copy, so
+  ; the exe is locked and uninstall fails. The host only kills an agent it
+  ; spawned itself. Real updaters close the running app first: disable the
+  ; watchdog so it cannot relaunch the agent mid-install (customInstall
+  ; re-creates both tasks), then stop every process running this exe.
+  ; Best effort: failures here must never block the install itself.
+  nsExec::ExecToLog 'schtasks /Change /TN "Proctify Student Kiosk Watchdog" /DISABLE'
+  nsExec::ExecToLog 'schtasks /Change /TN "Proctify Student Kiosk Agent" /DISABLE'
+  nsExec::ExecToLog 'taskkill /F /IM "Proctify Student Kiosk.exe" /T'
+  Sleep 500
 !macroend
 
 !macro customInstall

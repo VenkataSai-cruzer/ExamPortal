@@ -16,7 +16,7 @@
 //    row on heartbeat; references move, the duplicate is deleted.
 //  - Seating only ever uses approved PCs that have a system number
 //    AND are online. Offline assigned PCs are named as blockers.
-const ONLINE_WINDOW_MS = 90000; // heartbeat is every 15s; matches readiness
+const ONLINE_WINDOW_MS = 20000; // heartbeat is every 15s; matches readiness
 
 function physicalOrder(a, b) {
   const row = (a.lab_row ?? 9999) - (b.lab_row ?? 9999);

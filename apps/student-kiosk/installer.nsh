@@ -28,6 +28,10 @@
   ; into the admin profile, so the desktop app for the real user finds
   ; nothing and the PC never registers under that user.
   nsExec::ExecToLog 'schtasks /Run /TN "Proctify Student Kiosk Agent"'
+  ; Watchdog: if host+agent ever die (crash/update), relaunch hidden
+  ; agent within 5 minutes without anyone opening the app. When already
+  ; running, the single-instance --agent launch exits immediately.
+  nsExec::ExecToLog 'schtasks /Create /F /TN "Proctify Student Kiosk Watchdog" /SC MINUTE /MO 5 /RL LIMITED /TR "\"$INSTDIR\Proctify Student Kiosk.exe\" --agent"'
 !macroend
 
 !macro customUnInstall
@@ -36,4 +40,5 @@
   ; needs elevation and fails silently without it (best effort).
   DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "Proctify Student Kiosk Agent"
   nsExec::ExecToLog 'schtasks /Delete /F /TN "Proctify Student Kiosk Agent"'
+  nsExec::ExecToLog 'schtasks /Delete /F /TN "Proctify Student Kiosk Watchdog"'
 !macroend

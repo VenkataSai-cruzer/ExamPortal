@@ -97,9 +97,7 @@ test('complete exam flow, one connected journey', async () => {
     num_questions: 4, question_ids: questionIds,
   }, { headers: teacher });
   const examId = exam.data.id;
-  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: teacher });
-  await axios.post(`${BASE}/api/exams/${examId}/release`, {}, { headers: teacher });
-  step('exam created, published, released');
+  step('exam created (seating first; publish after lock — seating is blocked once Live)');
 
   // 5. Kiosk device register -> approve -> seating -> start
   const deviceId = 'dev-e2e-' + Date.now();
@@ -115,6 +113,8 @@ test('complete exam flow, one connected journey', async () => {
     { exam_id: examId, mode: 'random' },
     { headers: teacher });
   await axios.post(`${BASE}/api/admin/seating/plans/${plan.data.planId}/lock`, {}, { headers: teacher });
+  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: teacher });
+  await axios.post(`${BASE}/api/exams/${examId}/release`, {}, { headers: teacher });
   const kioskStart = await axios.post(`${BASE}/api/admin/kiosks/start`,
     { examId, planId: plan.data.planId }, { headers: teacher });
   const assignmentToken = kioskStart.data.results[0].assignmentToken;

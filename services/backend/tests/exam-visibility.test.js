@@ -79,7 +79,7 @@ before(async () => {
     scheduled_date: '2026-12-31', scheduled_time: '09:00', duration_minutes: 30, num_questions: 1,
   }, { headers: H });
   examId = er.data.id;
-  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: H });
+  // Published after seating lock below (seating blocked once Live).
 
   // devices
   deviceA = 'vis-dev-a-' + Date.now();
@@ -104,6 +104,7 @@ before(async () => {
   }, { headers: H });
   planId = planRes.data.planId;
   await axios.post(`${BASE}/api/admin/seating/plans/${planId}/lock`, {}, { headers: H });
+  await axios.post(`${BASE}/api/exams/${examId}/publish`, {}, { headers: H });
   const ks = await axios.post(`${BASE}/api/admin/kiosks/start`, { examId, planId }, { headers: H });
   assignmentToken = ks.data.results[0].assignmentToken;
 });
@@ -207,14 +208,23 @@ test('student from another class cannot see or enter a class-scoped exam via ses
 
 test('draft seating plan can be deleted; locked plan is kept as history', async () => {
   const statusOf = (p) => p.then((r) => r.status).catch((e) => e.response ? e.response.status : 0);
+  // Draft-plan deletion is a Draft-state action: seating mutations
+  // are blocked while the exam above is Live, so use a draft exam.
+  const er = await axios.post(`${BASE}/api/exams`, {
+    title: 'Draft Seating Exam', subject_id: subjectId, class_id: classId,
+    scheduled_date: '2026-12-31', scheduled_time: '11:00', duration_minutes: 30, num_questions: 1,
+  }, { headers: H });
+  await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${deviceTokenA}` } });
+  await axios.post(`${BASE}/api/kiosk/heartbeat`, {}, { headers: { Authorization: `Bearer ${deviceTokenB}` } });
   const draft = await axios.post(`${BASE}/api/admin/seating/plans`, {
-    exam_id: examId, mode: 'normal',
+    exam_id: er.data.id, mode: 'normal',
   }, { headers: H });
   const draftId = draft.data.planId;
   assert.strictEqual(await statusOf(axios.delete(`${BASE}/api/admin/seating/plans/${draftId}`, { headers: H })), 200);
   assert.strictEqual(await statusOf(axios.get(`${BASE}/api/admin/seating/plans/${draftId}`, { headers: H })), 404);
-  // The locked plan backing the running exam must not be deletable.
-  assert.strictEqual(await statusOf(axios.delete(`${BASE}/api/admin/seating/plans/${planId}`, { headers: H })), 400);
+  // The locked plan backing the running exam must not be deletable
+  // (409: seating frozen while Live).
+  assert.strictEqual(await statusOf(axios.delete(`${BASE}/api/admin/seating/plans/${planId}`, { headers: H })), 409);
 });
 
 test('bound kiosk lobby shows only its current exam, not other published exams', async () => {

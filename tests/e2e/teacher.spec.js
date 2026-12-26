@@ -8,7 +8,7 @@ const ADMIN = { username: 'admin', password: 'e2e-admin-password' };
 
 async function signIn(page, password = ADMIN.password) {
   await page.goto('/admin/login');
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
   await page.getByLabel('Username').fill(ADMIN.username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -32,7 +32,7 @@ test('landing page loads and offers sign-in', async ({ page }) => {
 test('wrong password is rejected and stays on sign-in', async ({ page }) => {
   await signIn(page, 'not-the-password');
   await expect(page).toHaveURL(/\/admin\/login/);
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
   // An error message must be shown, not a silent failure.
   await expect(page.locator('body')).toContainText(/invalid|incorrect|failed|wrong/i);
 });
@@ -40,19 +40,19 @@ test('wrong password is rejected and stays on sign-in', async ({ page }) => {
 test('teacher signs in, sees dashboard, Exams and Laboratory', async ({ page }) => {
   await signIn(page);
   await expect(page).toHaveURL(/\/admin\/dashboard/);
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'Exams' }).first().click();
   await expect(page).toHaveURL(/\/admin\/exams/);
-  await expect(page.getByRole('heading', { name: 'Exams' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Exams', exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'Laboratory' }).first().click();
   await expect(page).toHaveURL(/\/admin\/kiosks/);
-  await expect(page.getByRole('heading', { name: 'Laboratory' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Laboratory', exact: true })).toBeVisible();
 });
 
 test('protected admin pages redirect to sign-in when logged out', async ({ page }) => {
   await page.goto('/admin/dashboard');
   await expect(page).toHaveURL(/\/admin\/login/);
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
 });

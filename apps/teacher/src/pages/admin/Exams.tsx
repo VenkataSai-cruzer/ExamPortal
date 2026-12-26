@@ -168,7 +168,14 @@ export default function Exams() {
     setBusyAction(true);
     const { exam, endpoint } = flowTarget;
     try {
-      const res = await api.post(`/exams/${exam.id}/${endpoint}`);
+      let res;
+      try { res = await api.post(`/exams/${exam.id}/${endpoint}`); }
+      catch (err: any) {
+        if (endpoint === 'start-exam' && err?.response?.data?.code === 'LOBBY_NOT_READY'
+          && window.confirm(`${err.response.data.error}\n\nStart anyway? Late students get only the remaining common time.`)) {
+          res = await api.post(`/exams/${exam.id}/${endpoint}`, { confirmOverride: true });
+        } else throw err;
+      }
       if (res.data.kioskLaunch) setLaunchResult({ title: exam.title, examId: exam.id, startedAt: Date.now(), message: res.data.message, ...res.data.kioskLaunch });
       else showToast(res.data.message);
       setFlowTarget(null);

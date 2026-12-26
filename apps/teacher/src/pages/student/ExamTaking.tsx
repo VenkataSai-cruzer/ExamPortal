@@ -688,7 +688,12 @@ export default function ExamTaking() {
       }
       if (Object.keys(readPending()).length && !auto) { showToast('Some answers could not be saved yet. Check connection and submit again.','error'); setSubmitting(false); return; }
       submittedRef.current = true;
-      const res = await api.post(`/exam-session/attempt/${session.attemptId}/submit`, { auto });
+      // Pending answers ride with submit; server applies them before
+      // finalize (auto-submit must never discard the queue).
+      const pendingAnswers = Object.entries(readPending()).map(([qid,p]:any)=>({
+        questionId:Number(qid), selectedOption:p.selected, isFlagged:p.flagged,
+        textAnswer:p.text, clientUpdatedAt:p.clientUpdatedAt }));
+      const res = await api.post(`/exam-session/attempt/${session.attemptId}/submit`, { auto, pendingAnswers });
       try { localStorage.removeItem(`cbt_pending_answers_${session.attemptId}`); } catch {}
       setPendingCount(0);
       if (res.data.resultAvailable === false) {

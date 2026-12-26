@@ -172,6 +172,34 @@ function autoLaunchKiosks({ exam, io, serverUrl, actorId, ip }) {
       `exam=${exam.id} plan=${plan.id} seats=${pairs.length}`, ip || '');
   }
 
+  // Receive-seating auto-complete: package received before all PCs
+  // were online left a locked but incomplete plan. At Start Kiosk,
+  // seat remaining students on now-online spare approved PCs instead
+  // of forcing re-import/regenerate.
+  if (plan) {
+    const studentsAll = (exam.class_id
+      ? db.prepare('SELECT id, admission_number FROM students WHERE class_id = ? AND active = 1').all(exam.class_id)
+      : db.prepare('SELECT id, admission_number FROM students WHERE active = 1').all())
+      .sort((a,b)=>String(a.admission_number).localeCompare(String(b.admission_number),undefined,{numeric:true}));
+    const seatedRows = db.prepare('SELECT student_id, device_id FROM seating_assignments WHERE plan_id=?').all(plan.id);
+    const seatedIds = new Set(seatedRows.map(r=>r.student_id));
+    const usedDevices = new Set(seatedRows.map(r=>r.device_id));
+    const unseated = studentsAll.filter(st=>!seatedIds.has(st.id));
+    if (unseated.length) {
+      const { eligible } = seatingDevices(db);
+      const spares = eligible.filter(d=>!usedDevices.has(d.device_id)).sort(physicalOrder);
+      const add = unseated.slice(0, spares.length);
+      if (add.length) {
+        const maxPos = db.prepare('SELECT COALESCE(MAX(seat_position),0) m FROM seating_assignments WHERE plan_id=?').get(plan.id).m;
+        db.transaction(()=>{
+          const ins=db.prepare('INSERT INTO seating_assignments (plan_id, student_id, device_id, seat_position) VALUES (?,?,?,?)');
+          add.forEach((st,i)=>ins.run(plan.id, st.id, spares[i].device_id, maxPos+i+1));
+        })();
+        logActivity('admin','SEATING_AUTO_COMPLETED',`exam=${exam.id} added=${add.length} remaining=${unseated.length-add.length}`, ip||'');
+      }
+      var unseatedStudents = unseated.slice(add.length);
+    }
+  }
   const result = startKiosksForPlan({ examId: exam.id, planId: plan.id, io, serverUrl, actorId, ip });
   const results = (result.results || []).map(({ assignmentToken, ...rest }) => rest);
   if (typeof unseatedStudents !== 'undefined') {

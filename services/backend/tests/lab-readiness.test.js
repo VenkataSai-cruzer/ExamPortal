@@ -358,7 +358,7 @@ test('API: Start Exam and End Exam fire non-blocking auto backups', async () => 
     return null;
   };
 
-  const started = await axios.post(`${BASE}/api/exams/${examId}/start-exam`, {}, { headers: admin });
+  const started = await axios.post(`${BASE}/api/exams/${examId}/start-exam`, { confirmOverride: true }, { headers: admin });
   assert.strictEqual(started.data.flow_state, 'live');
   assert.strictEqual(started.data.auto_backup.attempted, true);
   assert.strictEqual(started.data.auto_backup.status, 'started');

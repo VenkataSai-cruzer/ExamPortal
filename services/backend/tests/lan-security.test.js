@@ -157,7 +157,7 @@ test('questions only to assigned student after Start Exam; no answer key while e
   assert.strictEqual(early.s, 403, 'no questions before Start Exam');
   assert.ok(!/SecretQ|correct_option/.test(early.t));
 
-  assert.strictEqual((await req('POST', `/api/exams/${examId}/start-exam`, { token: admin, body: {} })).s, 200);
+  assert.strictEqual((await req('POST', `/api/exams/${examId}/start-exam`, { token: admin, body: { confirmOverride: true } })).s, 200);
   const startA = await req('POST', `/api/exam-session/${examId}/start`, { token: loginA.j.token, body: {} });
   assert.strictEqual(startA.s, 200);
   assert.strictEqual(startA.j.questions.length, 2);

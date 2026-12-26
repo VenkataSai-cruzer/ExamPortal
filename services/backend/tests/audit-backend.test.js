@@ -187,7 +187,7 @@ test('seating blocked in lobby; CHECK_UPDATE does not shadow Start on heartbeat'
 });
 
 test('seating blocked live; Stop from Live == End with certificates', async () => {
-  await axios.post(`${BASE}/api/exams/${examId}/start-exam`, {}, { headers: admin });
+  await axios.post(`${BASE}/api/exams/${examId}/start-exam`, { confirmOverride: true }, { headers: admin });
   const create = await req('post', '/api/admin/seating/plans', { exam_id: examId, mode: 'toast' });
   assert.strictEqual(create.status, 409, 'seating create blocked while Live');
   assert.strictEqual(create.data.flow_state, 'live');
@@ -267,7 +267,7 @@ test('finalize failures are returned and block publish-results', async () => {
   }, { headers: admin });
   const exam2 = exam.data.id;
   await axios.post(`${BASE}/api/exams/${exam2}/start-kiosk`, {}, { headers: admin });
-  await axios.post(`${BASE}/api/exams/${exam2}/start-exam`, {}, { headers: admin });
+  await axios.post(`${BASE}/api/exams/${exam2}/start-exam`, { confirmOverride: true }, { headers: admin });
   const attemptId = await studentAttempt(exam2, 1, 'B', false);
 
   // Corrupt the bound snapshot so finalization throws.

@@ -146,7 +146,7 @@ test('lifecycle: draft -> start kiosk (seating automatic) -> start exam -> end',
     assert.strictEqual(busy.status, 409, 'second exam cannot open kiosks while lab is in lobby');
     assert.match(busy.data.error, /Lab is busy/);
   }
-  const start = await axios.post(`${BASE}/api/exams/${examId}/start-exam`, {}, { headers: admin });
+  const start = await axios.post(`${BASE}/api/exams/${examId}/start-exam`, { confirmOverride: true }, { headers: admin });
   assert.strictEqual(start.data.flow_state, 'live');
   // Live fallback preserves attempt, answers and expiry.
   live = (await axios.get(`${BASE}/api/admin/live/exams/${examId}`, { headers: admin })).data;

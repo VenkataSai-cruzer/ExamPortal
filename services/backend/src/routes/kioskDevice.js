@@ -168,6 +168,44 @@ router.post('/heartbeat', requireDevice, (req, res) => {
   // acks over HTTP. Only the agent asks (agent:true) so the kiosk
   // window's own heartbeat can never steal a launch command.
   const compatibility = evaluateStudent(canonical);
+  // Self-healing launch retry: the agent acks START_KIOSK 'started' on
+  // spawn, which closes the command — if the kiosk window/lobby then
+  // never opens (host hiccup after an update restart, page load fail),
+  // neither socket nor heartbeat ever redelivered it and Teacher sat at
+  // "did not open within 20s" until someone walked to the PC. Presence
+  // in the lobby is the only proof the window opened; while it is
+  // missing, re-issue START as a NEW command (agent dedupes by
+  // commandId, so re-sending the same id would be swallowed), bounded
+  // so a truly broken PC still surfaces as need-attention.
+  if (agent && compatibility.allowed) {
+    const retryMs = Number(process.env.CBT_KIOSK_LAUNCH_RETRY_MS) || 15000;
+    const latest = db.prepare(`SELECT * FROM device_commands WHERE device_id = ?
+      ORDER BY id DESC LIMIT 1`).get(canonical.device_id);
+    if (latest && latest.command === 'START_KIOSK'
+        && ['acked', 'failed'].includes(latest.status)) {
+      let payload = {};
+      try { payload = latest.payload ? JSON.parse(latest.payload) : {}; } catch (e) {}
+      const retries = Number(payload.retry) || 0;
+      const ackedAt = latest.acked_at || latest.created_at;
+      const ageMs = ackedAt
+        ? Date.now() - new Date(String(ackedAt).replace(' ', 'T') + 'Z').getTime() : 0;
+      if (retries < 2 && ageMs > retryMs && payload.examId && payload.studentId) {
+        const { currentAssignment } = require('../utils/kioskLaunch');
+        const { getPresence } = require('../utils/presence');
+        const cur = currentAssignment(canonical.device_id);
+        const presence = getPresence(db, payload.examId, payload.studentId);
+        if (cur && Number(cur.examId) === Number(payload.examId)
+            && !presence) {
+          db.prepare(`INSERT INTO device_commands (device_id, command, payload, status)
+            VALUES (?,?,?, 'sent')`)
+            .run(canonical.device_id, 'START_KIOSK',
+              JSON.stringify({ ...payload, retry: retries + 1 }));
+          logActivity('kiosk', 'KIOSK_LAUNCH_RETRY',
+            `${canonical.device_id} exam=${payload.examId} retry=${retries + 1} (no lobby presence)`, ip);
+        }
+      }
+    }
+  }
   let command = null;
   if (agent && compatibility.allowed) {
     const cmd = db.prepare(`SELECT * FROM device_commands WHERE device_id = ? AND status = 'sent'

@@ -233,6 +233,21 @@ function logCompatibility(data) {
   const c = data && data.compatibility;
   if (c && c.status !== 'compatible') log(`Compatibility: ${c.status} — ${c.message}`);
 }
+// Old all-users (per-machine) install still present? The current copy is
+// per-user (%LOCALAPPDATA%\Programs); anything under Program Files is the
+// legacy copy the installer warns about locally. Report it so Teacher →
+// Laboratory can flag exactly which PCs still need it uninstalled.
+function detectLegacyCopy() {
+  if (process.platform !== 'win32') return 0;
+  const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'],
+    'C:\\Program Files', 'C:\\Program Files (x86)'].filter(Boolean);
+  for (const root of roots) {
+    try {
+      if (fs.existsSync(path.join(root, 'Proctify Student Kiosk', 'Proctify Student Kiosk.exe'))) return 1;
+    } catch (e) { /* unreadable root: treat as not present */ }
+  }
+  return 0;
+}
 function readUpdaterStatus() {
   try { return JSON.parse(fs.readFileSync(path.join(CFG_DIR, 'updater-status.json'), 'utf8')).status || null; }
   catch (_) { return null; }
@@ -249,6 +264,7 @@ async function registerDevice() {
       app_version: process.env.CBT_AGENT_VERSION || (cfg && cfg.agentVersion) || 'unknown',
       update_status: readUpdaterStatus(),
       protocol_version: PROTOCOL_VERSION,
+      legacy_copy: detectLegacyCopy(),
       os_info: `${process.platform} ${os.release()}`,
     }),
   });
@@ -607,7 +623,7 @@ async function heartbeatOnce() {
     const res = await fetchTeacher(`${serverUrl}/api/kiosk/heartbeat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deviceToken}` },
-      body: JSON.stringify({ app_version: process.env.CBT_AGENT_VERSION || (cfg && cfg.agentVersion) || 'unknown', update_status: readUpdaterStatus(), protocol_version: PROTOCOL_VERSION, agent: true }),
+      body: JSON.stringify({ app_version: process.env.CBT_AGENT_VERSION || (cfg && cfg.agentVersion) || 'unknown', update_status: readUpdaterStatus(), protocol_version: PROTOCOL_VERSION, legacy_copy: detectLegacyCopy(), agent: true }),
     });
     if (res.status === 401 || res.status === 403) { recoverRegistration(`heartbeat ${res.status}`); return; }
     if (res.ok) {

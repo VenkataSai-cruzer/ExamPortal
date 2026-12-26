@@ -115,12 +115,14 @@ function FacultyTab() {
           Each faculty member gets their own login. Assign subjects below and they will
           see and manage only their subjects' questions, exams, live sessions and results.
         </p>
-        <div className="flex flex-wrap gap-3">
-          <input className="input" placeholder="Username (e.g. dsa.ravi)" value={username}
-            onChange={(e) => setUsername(e.target.value)} required />
-          <input className="input" placeholder="Full name" value={fullName}
-            onChange={(e) => setFullName(e.target.value)} />
-          <button className="btn-primary" type="submit" disabled={creating || !username.trim()}>{creating ? 'Creating…' : 'Create teacher'}</button>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block text-sm">Faculty username
+            <input className="input mt-1" placeholder="e.g. dsa.ravi" value={username}
+              onChange={(e) => setUsername(e.target.value)} required /></label>
+          <label className="block text-sm">Faculty full name
+            <input className="input mt-1" placeholder="e.g. Ravi Kumar" value={fullName}
+              onChange={(e) => setFullName(e.target.value)} /></label>
+          <button className="btn-primary" type="submit" disabled={creating || !username.trim()}>{creating ? 'Creating…' : 'Create faculty'}</button>
         </div>
         {created && (
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2" role="status">

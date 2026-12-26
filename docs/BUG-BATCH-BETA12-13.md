@@ -69,6 +69,29 @@ renaming a draft before republish still creates a new lab exam.
 Still lost: per-lab package rows + Supabase migration, exam identity,
 import-conflict UI. Unproven on two laptops/lab until observed there.
 
+## Audit P1 follow-up (investigated in code, one batch)
+
+- **Faculty labels — real gap, fixed.** Teacher exam list showed
+  subject/class but never which faculty the exam belongs to, although
+  `faculty_subjects` already maps subject → faculty. Exam list/detail now
+  carry `faculty_label` and the Exams page shows/searches it; Settings →
+  Add Faculty inputs also had placeholder-only labels, now real labels.
+- **CCTV retry — already handled, no change.** Detector crash auto-restart
+  with backoff (`nativeDetector.scheduleRestart`, count resets after 60s
+  uptime), auto-resume retry every 60s (`resumeNativeDetection`), camera
+  reconnect backoff and event-post retry queue in the detector, Start
+  detection fallback in UI. Covered by `cctv-native-unit.test.js`.
+- **Import resume — real gap, fixed.** Student-import wizard resumed, but
+  the universal students/questions preview (`ImportPreview`) kept rows and
+  hand edits only in memory: navigate/refresh/restart lost them. Unsaved
+  preview now persists on the Teacher PC (7 days, per kind + target),
+  resumes with a visible notice, and clears on Save/Cancel/new file.
+- **Old-copy flag in Laboratory — real gap, fixed.** Only the installer on
+  that PC warned about the old all-users copy; Teacher had no idea which
+  PCs still had it. Agent now reports `legacy_copy` on register/heartbeat,
+  backend stores it, Laboratory flags the PC (badge + count + reason) and
+  the flag clears itself once the old copy is uninstalled.
+
 ## Proof still needed on two laptops (one batch)
 
 Student boots before Teacher → online by itself; Laboratory auto-refresh;

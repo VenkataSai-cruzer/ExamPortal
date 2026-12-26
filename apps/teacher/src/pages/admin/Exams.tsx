@@ -9,7 +9,7 @@ import { useToast } from '../../context/ToastContext';
 import ExamCreationWizard from './ExamCreationWizard';
 import { displayExamTitle } from '../../utils/examSelection';
 
-type ExamRow = Exam & { submitted_attempt_count?: number };
+type ExamRow = Exam & { submitted_attempt_count?: number; faculty_label?: string | null };
 
 const emptyForm = {
   title: '', subject_id: '', class_id: '',
@@ -225,7 +225,7 @@ export default function Exams() {
 
   const visibleExams = exams.filter((exam) =>
     (!flowFilter || flowOf(exam) === flowFilter) &&
-    (!search.trim() || `${exam.title} ${exam.subject_name || ''} ${exam.class_name || ''}`.toLowerCase().includes(search.trim().toLowerCase())));
+    (!search.trim() || `${exam.title} ${exam.subject_name || ''} ${exam.class_name || ''} ${exam.faculty_label || ''}`.toLowerCase().includes(search.trim().toLowerCase())));
 
   return (
     <div className="page-section">
@@ -284,6 +284,7 @@ export default function Exams() {
                 </div>
                 <div className="text-sm text-gray-500 mt-1 flex flex-wrap gap-x-3 gap-y-1">
                   <span>{exam.subject_name}{exam.class_name ? ` · ${exam.class_name}` : ''}</span>
+                  {exam.faculty_label && <span>Faculty: {exam.faculty_label}</span>}
                   <span>{exam.duration_minutes} min</span>
                   <span title="Per-student count vs questions selected for this exam (pool). The Dashboard count is the whole question bank.">{exam.question_delivery === 'random' ? `Random ${exam.num_questions} per student · ${exam.pool_size ?? exam.num_questions} in pool` : `${exam.num_questions} per student · ${exam.pool_size ?? exam.num_questions} in pool, same for all`}{(exam.pool_size ?? exam.num_questions) !== exam.num_questions && exam.question_delivery !== 'random' ? ' — pool differs from per-student count; students get the first ' + exam.num_questions : ''}</span>
                   <span>Pass mark {exam.pass_mark_percent}%</span>

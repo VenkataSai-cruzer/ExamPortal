@@ -125,3 +125,20 @@ test('NSIS legacy removal has self-delete guard and install dir is forced per-us
     assert.strictEqual(pkg.build.nsis.allowToChangeInstallationDirectory, false, `${pkgRel}: directory page disabled, forced per-user`);
   }
 });
+
+test('health endpoint is O(1) and loading retries are sub-second quanta', () => {
+  // Slow-loading root cause: /api/health ran PRAGMA integrity_check
+  // (full DB scan, synchronous) on every call, while gating the
+  // Teacher dashboard load, kiosk retry and a 5s poll -- blocking the
+  // whole server each time and looping the loading screen when the
+  // scan exceeded the shell health timeout.
+  const server = fs.readFileSync(path.join(__dirname, '../src/server.js'), 'utf8');
+  const health = server.slice(server.indexOf("app.get('/api/health'"), server.indexOf('// -------------------- Sample import templates'));
+  assert.ok(health.length > 0, 'health handler found');
+  assert.doesNotMatch(health, /integrity_check/, 'health must not full-scan the DB');
+  assert.match(health, /SELECT 1 AS ok/, 'health DB probe is O(1)');
+  const teacher = fs.readFileSync(path.join(__dirname, '../../../apps/teacher-installer/main.js'), 'utf8');
+  assert.match(teacher, /loadDashboard\(\);\n  \}, 400\);/, 'teacher dashboard retry quantum 400ms');
+  const student = fs.readFileSync(path.join(__dirname, '../../../apps/student-kiosk/main.js'), 'utf8');
+  assert.match(student, /loadWithRetry\(attempt \+ 1\), 1000\)/, 'kiosk load retry quantum 1s');
+});

@@ -697,7 +697,7 @@ function createKioskWindow(assignmentTokenOverride) {
     kioskFailHandledAt = Date.now();
     currentKioskUrl = null;
     mainWindow.loadFile(path.join(__dirname, 'unavailable.html')).catch(() => {});
-    setTimeout(() => { if (kioskRetryLoad) kioskRetryLoad(); }, 3000);
+    setTimeout(() => { if (kioskRetryLoad) kioskRetryLoad(); }, 1000);
   });
 
   // Assignment token passed by the Background Agent (on-demand exam binding).
@@ -766,7 +766,7 @@ function createKioskWindow(assignmentTokenOverride) {
       kioskFailHandledAt = Date.now();
       currentKioskUrl = null;
       try { await mainWindow.loadFile(path.join(__dirname, 'unavailable.html')); } catch (e) {}
-      setTimeout(() => loadWithRetry(attempt + 1), 3000);
+      setTimeout(() => loadWithRetry(attempt + 1), 1000); // health probe is O(1); 3s quantum kept students on the loading screen
     }
   };
   kioskRetryLoad = () => loadWithRetry(1);

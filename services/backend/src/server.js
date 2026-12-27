@@ -166,8 +166,16 @@ app.get('/api/health', (req, res) => {
   let liveExam = { active: false, flowState: null, inProgressAttempts: 0 };
   try {
     const db = require('./db/db');
-    const r = db.prepare('PRAGMA integrity_check').get();
-    dbOk = r && r.integrity_check === 'ok';
+    // Health must be O(1): it gates the Teacher dashboard load, the
+    // kiosk load retry and a 5s Teacher poll. PRAGMA integrity_check
+    // is a full-database scan run synchronously (better-sqlite3), so
+    // every health call blocked the whole server for as long as the
+    // scan took -- on a grown lab DB that alone made loading crawl
+    // and could exceed the shell's 3s health timeout, looping the
+    // loading screen. Full integrity still runs in diagnostics /
+    // backup paths, where it belongs.
+    db.prepare('SELECT 1 AS ok').get();
+    dbOk = true;
     const live = require('./utils/liveExam').liveExamState(db);
     liveExam = { active: live.active, flowState: live.flowState,
       inProgressAttempts: live.inProgressAttempts };
@@ -205,11 +213,18 @@ function resolveDist(envValue, packagedRel, repoRel) {
 }
 const frontendDist = resolveDist(process.env.CBT_FRONTEND_DIST,
   path.join('frontend', 'dist'), path.join('apps', 'teacher', 'dist'));
+let frontendBuildCache = { mtimeMs: 0, id: null };
 function frontendBuildId() {
+  // Called on every /api/health: cache by index.html mtime instead of
+  // re-reading and re-scanning the file each time.
   try {
-    const html = fs.readFileSync(path.join(frontendDist, 'index.html'), 'utf8');
+    const indexPath = path.join(frontendDist, 'index.html');
+    const { mtimeMs } = fs.statSync(indexPath);
+    if (frontendBuildCache.mtimeMs === mtimeMs) return frontendBuildCache.id;
+    const html = fs.readFileSync(indexPath, 'utf8');
     const m = html.match(/assets\/(index-[A-Za-z0-9_-]+\.js)/);
-    return m ? m[1] : null;
+    frontendBuildCache = { mtimeMs, id: m ? m[1] : null };
+    return frontendBuildCache.id;
   } catch (e) { return null; }
 }
 function staticCacheHeaders(res, filePath) {

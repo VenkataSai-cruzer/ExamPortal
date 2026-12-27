@@ -102,3 +102,43 @@ test('NSIS legacy-removal function is guarded for the uninstaller pass (warning 
     assert.match(nsh, /!ifndef BUILD_UNINSTALLER[\s\S]*Function ProctifyRemoveLegacy[\s\S]*FunctionEnd\s*!endif/, `${rel}: function must be inside !ifndef BUILD_UNINSTALLER`);
   }
 });
+
+test('NSIS legacy removal has self-delete guard and install dir is forced per-user', () => {
+  // beta.3 regression: Teacher updated, user clicked Yes on the UAC
+  // prompt, and the Teacher app was gone. customInstall runs after the
+  // new files are written, so when this install itself is in Program
+  // Files the "legacy" uninstaller is the just-installed copy's own.
+  // The guard must run before any uninstaller ExecWait, and neither
+  // installer may offer a directory page that can pick Program Files.
+  for (const [nshRel, pkgRel] of [
+    ['apps/teacher-installer/installer.nsh', 'apps/teacher-installer/package.json'],
+    ['apps/student-kiosk/installer.nsh', 'apps/student-kiosk/package.json'],
+  ]) {
+    const nsh = fs.readFileSync(path.join(__dirname, '../../..', nshRel), 'utf8');
+    const guardAt = nsh.indexOf('StrCmp $ProctifyLegacyDir $INSTDIR proctify_legacy_done');
+    const execAt = nsh.indexOf('ExecWait');
+    assert.ok(guardAt > 0 && execAt > guardAt, `${nshRel}: self-guard must precede uninstaller ExecWait`);
+    assert.match(nsh, /StrCmp \$ProctifyLegacyResult \$PROGRAMFILES64 proctify_legacy_done/, `${nshRel}: Program Files INSTDIR guard`);
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../..', pkgRel), 'utf8'));
+    assert.strictEqual(pkg.build.nsis.perMachine, false, `${pkgRel}: perMachine false`);
+    assert.strictEqual(pkg.build.nsis.allowElevation, false, `${pkgRel}: allowElevation false`);
+    assert.strictEqual(pkg.build.nsis.allowToChangeInstallationDirectory, false, `${pkgRel}: directory page disabled, forced per-user`);
+  }
+});
+
+test('health endpoint is O(1) and loading retries are sub-second quanta', () => {
+  // Slow-loading root cause: /api/health ran PRAGMA integrity_check
+  // (full DB scan, synchronous) on every call, while gating the
+  // Teacher dashboard load, kiosk retry and a 5s poll -- blocking the
+  // whole server each time and looping the loading screen when the
+  // scan exceeded the shell health timeout.
+  const server = fs.readFileSync(path.join(__dirname, '../src/server.js'), 'utf8');
+  const health = server.slice(server.indexOf("app.get('/api/health'"), server.indexOf('// -------------------- Sample import templates'));
+  assert.ok(health.length > 0, 'health handler found');
+  assert.doesNotMatch(health, /PRAGMA integrity_check/, 'health must not full-scan the DB');
+  assert.match(health, /SELECT 1 AS ok/, 'health DB probe is O(1)');
+  const teacher = fs.readFileSync(path.join(__dirname, '../../../apps/teacher-installer/main.js'), 'utf8');
+  assert.match(teacher, /loadDashboard\(\);\n  \}, 400\);/, 'teacher dashboard retry quantum 400ms');
+  const student = fs.readFileSync(path.join(__dirname, '../../../apps/student-kiosk/main.js'), 'utf8');
+  assert.match(student, /loadWithRetry\(attempt \+ 1\), 1000\)/, 'kiosk load retry quantum 1s');
+});

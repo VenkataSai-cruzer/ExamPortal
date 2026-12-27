@@ -297,7 +297,8 @@ function scheduleDashboardRetry() {
   dashboardRetryTimer = setTimeout(() => {
     dashboardRetryTimer = null;
     if (dashboardWin && !dashboardWin.isDestroyed()) loadDashboard();
-  }, 1500);
+  }, 400); // backend usually answers within a second of spawn; a 1.5s
+  // retry quantum added up to 1.5s of pure loading-screen time
   if (typeof dashboardRetryTimer.unref === 'function') dashboardRetryTimer.unref();
 }
 // Never navigate to the dashboard until the backend answers /api/health:
@@ -327,10 +328,13 @@ function setLoadingStatus(status, detail) {
     + `if(s)s.textContent=${JSON.stringify(status)};if(d)d.textContent=${JSON.stringify(detail)};})()`;
   dashboardWin.webContents.executeJavaScript(js).catch(() => {});
 }
+let dashboardLoadInFlight = false;
 function loadDashboard() {
-  if (!dashboardWin || dashboardWin.isDestroyed() || dashboardLoaded) return;
+  if (!dashboardWin || dashboardWin.isDestroyed() || dashboardLoaded || dashboardLoadInFlight) return;
+  dashboardLoadInFlight = true;
   if (!dashboardWaitStartedAt) dashboardWaitStartedAt = Date.now();
   checkBackendHealth((ok) => {
+    dashboardLoadInFlight = false;
     if (!dashboardWin || dashboardWin.isDestroyed() || dashboardLoaded) return;
     if (ok) {
       dashboardWaitStartedAt = 0;
@@ -405,7 +409,11 @@ function openDashboard() {
   // server answers (first launch / restart), retrying meanwhile.
   dashboardWin.loadFile(path.join(__dirname, 'loading.html')).catch(() => {});
   dashboardWin.once('ready-to-show', () => { dashboardWin.show(); dashboardWin.focus(); });
-  dashboardWin.webContents.once('did-finish-load', () => loadDashboard());
+  // Start the health check now, in parallel with the loading screen,
+  // instead of waiting for its did-finish-load: when the backend is
+  // already running (reopen/update relaunch) the dashboard can load
+  // immediately. In-flight guard prevents a duplicate navigation.
+  loadDashboard();
   dashboardWin.webContents.on('render-process-gone', (_e, details) => {
     // Renderer crash (GPU/driver) also looks like a white window:
     // log it and return to the visible loading screen.

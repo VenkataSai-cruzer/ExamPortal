@@ -140,5 +140,5 @@ test('health endpoint is O(1) and loading retries are sub-second quanta', () => 
   const teacher = fs.readFileSync(path.join(__dirname, '../../../apps/teacher-installer/main.js'), 'utf8');
   assert.match(teacher, /loadDashboard\(\);\n  \}, 400\);/, 'teacher dashboard retry quantum 400ms');
   const student = fs.readFileSync(path.join(__dirname, '../../../apps/student-kiosk/main.js'), 'utf8');
-  assert.match(student, /loadWithRetry\(attempt \+ 1\), 1000\)/, 'kiosk load retry quantum 1s');
+  assert.match(student, /scheduleKioskRetry[\s\S]*?\}, 1000\);/, 'kiosk load retry quantum 1s, single deduped timer');
 });

@@ -37,6 +37,13 @@
 ;      or warn again — install continues, and the agent still reports
 ;      legacy_copy so Teacher > Laboratory flags the PC.
 ; No path here shows a dialog or blocks the install.
+; electron-builder compiles this script twice: once with
+; BUILD_UNINSTALLER defined to produce the uninstaller, where
+; customInstall (the only caller of ProctifyRemoveLegacy) is excluded.
+; Unguarded, the function is unreferenced in that pass and makensis
+; warning 6010 fails the build (warnings are errors). Guard the
+; variables and function so they exist only in the installer pass.
+!ifndef BUILD_UNINSTALLER
 Var ProctifyLegacyDir
 Var ProctifyLegacyApp
 Var ProctifyLegacyExe
@@ -73,6 +80,7 @@ Function ProctifyRemoveLegacy
     DetailPrint "Older all-users $ProctifyLegacyApp removed."
   proctify_legacy_done:
 FunctionEnd
+!endif
 !macroend
 
 !macro customInit

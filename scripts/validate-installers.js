@@ -60,6 +60,9 @@ for (const [label, file] of [['Teacher', 'apps/teacher-installer/installer.nsh']
 // then one runas/UAC prompt, declined remembered in HKCU) and must
 // never go back to the warning MessageBox that told users to uninstall
 // it by hand in Settings > Apps on every update.
+// electron-builder also compiles the script with BUILD_UNINSTALLER to
+// make the uninstaller, where customInstall is excluded: the function
+// must be guarded or makensis warning 6010 fails the build.
 for (const [label, file] of [['Teacher', 'apps/teacher-installer/installer.nsh'], ['Student', 'apps/student-kiosk/installer.nsh']]) {
   const nsh = read(file);
   check(`${label} NSIS auto-removes legacy all-users copy, no warning dialog`,
@@ -67,6 +70,7 @@ for (const [label, file] of [['Teacher', 'apps/teacher-installer/installer.nsh']
     && nsh.includes('ExecShell "runas"')
     && nsh.includes('LegacyRemovalDeclined')
     && nsh.includes('Call ProctifyRemoveLegacy')
+    && /!ifndef BUILD_UNINSTALLER[\s\S]*Function ProctifyRemoveLegacy[\s\S]*FunctionEnd\s*!endif/.test(nsh)
     && !nsh.includes('MessageBox'));
 }
 check('Teacher deb pulls libasound (Electron audio dep)', teacher.build.deb.depends.some((d) => d.includes('libasound2')));

@@ -91,3 +91,14 @@ test('NSIS RequestExecutionLevel is top-level (customHeader), never in customIni
     assert.match(macroBody(nsh, 'customInit'), /\$isForceCurrentInstall "1"/, `${rel}: force-current-install stays in customInit`);
   }
 });
+
+test('NSIS legacy-removal function is guarded for the uninstaller pass (warning 6010)', () => {
+  // electron-builder compiles installer.nsh twice: with BUILD_UNINSTALLER
+  // defined to produce the uninstaller, customInstall (the only caller of
+  // ProctifyRemoveLegacy) is excluded, so an unguarded function is
+  // unreferenced there and makensis warning 6010 fails the build.
+  for (const rel of ['apps/teacher-installer/installer.nsh', 'apps/student-kiosk/installer.nsh']) {
+    const nsh = fs.readFileSync(path.join(__dirname, '../../..', rel), 'utf8');
+    assert.match(nsh, /!ifndef BUILD_UNINSTALLER[\s\S]*Function ProctifyRemoveLegacy[\s\S]*FunctionEnd\s*!endif/, `${rel}: function must be inside !ifndef BUILD_UNINSTALLER`);
+  }
+});

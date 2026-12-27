@@ -25,27 +25,27 @@ export interface ComponentRelease {
 
 export const COMPONENT_MANIFESTS: Record<'teacher' | 'student', ComponentRelease> = {
   teacher: {
-    version: '2.0.0-beta.4',
-    tag: 'v2.0.0-beta.4',
+    version: '2.0.0-beta.5',
+    tag: 'v2.0.0-beta.5',
     prerelease: true,
-    publishedAt: '2026-12-27T05:51:40Z',
-    sha256Url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.4/SHA256SUMS.txt',
+    publishedAt: '2026-12-27T06:52:58Z',
+    sha256Url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.5/SHA256SUMS.txt',
     assets: [
-      { name: 'Proctify-Teacher-2.0.0-beta.4-linux-amd64.deb', size: 157220636, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.4/Proctify-Teacher-2.0.0-beta.4-linux-amd64.deb' },
-      { name: 'Proctify-Teacher-2.0.0-beta.4-linux-x86_64.AppImage', size: 236652186, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.4/Proctify-Teacher-2.0.0-beta.4-linux-x86_64.AppImage' },
-      { name: 'Proctify-Teacher-2.0.0-beta.4-win-x64.exe', size: 164814521, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.4/Proctify-Teacher-2.0.0-beta.4-win-x64.exe' },
+      { name: 'Proctify-Teacher-2.0.0-beta.5-linux-amd64.deb', size: 157210434, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.5/Proctify-Teacher-2.0.0-beta.5-linux-amd64.deb' },
+      { name: 'Proctify-Teacher-2.0.0-beta.5-linux-x86_64.AppImage', size: 236652188, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.5/Proctify-Teacher-2.0.0-beta.5-linux-x86_64.AppImage' },
+      { name: 'Proctify-Teacher-2.0.0-beta.5-win-x64.exe', size: 164814366, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.5/Proctify-Teacher-2.0.0-beta.5-win-x64.exe' },
     ],
   },
   student: {
-    version: '2.0.0-beta.4',
-    tag: 'v2.0.0-beta.4',
+    version: '2.0.0-beta.5',
+    tag: 'v2.0.0-beta.5',
     prerelease: true,
-    publishedAt: '2026-12-27T05:51:40Z',
-    sha256Url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.4/SHA256SUMS.txt',
+    publishedAt: '2026-12-27T06:52:58Z',
+    sha256Url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.5/SHA256SUMS.txt',
     assets: [
-      { name: 'Proctify-Student-Kiosk-2.0.0-beta.4-linux-amd64.deb', size: 74773968, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.4/Proctify-Student-Kiosk-2.0.0-beta.4-linux-amd64.deb' },
-      { name: 'Proctify-Student-Kiosk-2.0.0-beta.4-linux-x86_64.AppImage', size: 108322619, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.4/Proctify-Student-Kiosk-2.0.0-beta.4-linux-x86_64.AppImage' },
-      { name: 'Proctify-Student-Kiosk-2.0.0-beta.4-win-x64.exe', size: 79366978, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.4/Proctify-Student-Kiosk-2.0.0-beta.4-win-x64.exe' },
+      { name: 'Proctify-Student-Kiosk-2.0.0-beta.5-linux-amd64.deb', size: 74756650, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.5/Proctify-Student-Kiosk-2.0.0-beta.5-linux-amd64.deb' },
+      { name: 'Proctify-Student-Kiosk-2.0.0-beta.5-linux-x86_64.AppImage', size: 108322793, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.5/Proctify-Student-Kiosk-2.0.0-beta.5-linux-x86_64.AppImage' },
+      { name: 'Proctify-Student-Kiosk-2.0.0-beta.5-win-x64.exe', size: 79367980, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.5/Proctify-Student-Kiosk-2.0.0-beta.5-win-x64.exe' },
     ],
   },
 };

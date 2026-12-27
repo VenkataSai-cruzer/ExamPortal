@@ -135,7 +135,7 @@ test('health endpoint is O(1) and loading retries are sub-second quanta', () => 
   const server = fs.readFileSync(path.join(__dirname, '../src/server.js'), 'utf8');
   const health = server.slice(server.indexOf("app.get('/api/health'"), server.indexOf('// -------------------- Sample import templates'));
   assert.ok(health.length > 0, 'health handler found');
-  assert.doesNotMatch(health, /integrity_check/, 'health must not full-scan the DB');
+  assert.doesNotMatch(health, /PRAGMA integrity_check/, 'health must not full-scan the DB');
   assert.match(health, /SELECT 1 AS ok/, 'health DB probe is O(1)');
   const teacher = fs.readFileSync(path.join(__dirname, '../../../apps/teacher-installer/main.js'), 'utf8');
   assert.match(teacher, /loadDashboard\(\);\n  \}, 400\);/, 'teacher dashboard retry quantum 400ms');

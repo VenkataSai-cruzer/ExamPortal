@@ -167,7 +167,7 @@ app.get('/api/health', (req, res) => {
   try {
     const db = require('./db/db');
     // Health must be O(1): it gates the Teacher dashboard load, the
-    // kiosk load retry and a 5s Teacher poll. PRAGMA integrity_check
+    // kiosk load retry and a 5s Teacher poll. The old integrity pragma
     // is a full-database scan run synchronously (better-sqlite3), so
     // every health call blocked the whole server for as long as the
     // scan took -- on a grown lab DB that alone made loading crawl

@@ -75,3 +75,19 @@ test('fresh DB has zero dummy classes/subjects/students/exams', async () => {
     proc.kill();
   }
 });
+
+test('NSIS RequestExecutionLevel is top-level (customHeader), never in customInit', () => {
+  // v2.0.0-beta.2 Windows build failed: makensis rejects
+  // RequestExecutionLevel inside a Function, and electron-builder
+  // expands customInit inside .onInit.
+  const macroBody = (nsh, name) => {
+    const m = nsh.match(new RegExp(`!macro ${name}\\n([\\s\\S]*?)!macroend`));
+    return m ? m[1] : '';
+  };
+  for (const rel of ['apps/teacher-installer/installer.nsh', 'apps/student-kiosk/installer.nsh']) {
+    const nsh = fs.readFileSync(path.join(__dirname, '../../..', rel), 'utf8');
+    assert.match(macroBody(nsh, 'customHeader'), /RequestExecutionLevel user/, `${rel}: directive must be in customHeader`);
+    assert.doesNotMatch(macroBody(nsh, 'customInit'), /RequestExecutionLevel/, `${rel}: directive must not be in customInit`);
+    assert.match(macroBody(nsh, 'customInit'), /\$isForceCurrentInstall "1"/, `${rel}: force-current-install stays in customInit`);
+  }
+});

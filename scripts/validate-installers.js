@@ -41,6 +41,21 @@ const teacherNsh = fs.existsSync(path.join(root, 'apps/teacher-installer/install
 check('Teacher NSIS include + firewall + uninstall cleanup', teacher.build.nsis.include === 'installer.nsh'
   && teacherNsh.includes('advfirewall firewall add rule') && teacherNsh.includes('node-bin\\node.exe')
   && teacherNsh.includes('customUnInstall') && teacherNsh.includes('CurrentVersion\\Run'));
+// NSIS regression (v2.0.0-beta.2 release failure): RequestExecutionLevel
+// is a top-level directive; electron-builder expands customInit inside
+// .onInit (a Function), where makensis aborts. It must live in
+// customHeader (top level) and never in customInit.
+const macroBody = (nsh, name) => {
+  const m = nsh.match(new RegExp(`!macro ${name}\\n([\\s\\S]*?)!macroend`));
+  return m ? m[1] : '';
+};
+for (const [label, file] of [['Teacher', 'apps/teacher-installer/installer.nsh'], ['Student', 'apps/student-kiosk/installer.nsh']]) {
+  const nsh = read(file);
+  check(`${label} NSIS RequestExecutionLevel in customHeader, not customInit`,
+    macroBody(nsh, 'customHeader').includes('RequestExecutionLevel user')
+    && !macroBody(nsh, 'customInit').includes('RequestExecutionLevel')
+    && macroBody(nsh, 'customInit').includes('$isForceCurrentInstall "1"'));
+}
 check('Teacher deb pulls libasound (Electron audio dep)', teacher.build.deb.depends.some((d) => d.includes('libasound2')));
 // Windows installs are per-user (perMachine=false, no elevation prompt):
 // lab/faculty accounts are standard users, so a per-machine install or

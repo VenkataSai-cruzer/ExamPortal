@@ -21,8 +21,11 @@
 ; On upgrade the old uninstaller runs customUnInstall first and the new
 ; installer re-adds the rules in customInstall; the app re-registers
 ; autostart on its next launch.
-!macro customInit
+!macro customHeader
   RequestExecutionLevel user
+!macroend
+
+!macro customInit
   StrCpy $isForceCurrentInstall "1"
   ; Same locked-exe root cause as the student installer: a running Teacher
   ; host or its bundled backend (resources\node-bin\node.exe) locks the old

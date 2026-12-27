@@ -1,0 +1,26 @@
+name: Update manifest beta5
+
+on:
+  push:
+    branches: [chore/manifest-beta5]
+    paths: [.github/workflows/update-manifest.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/manifest-beta5
+      - name: Update manifest and clean up
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node apps/website/scripts/update-release-manifest.mjs v2.0.0-beta.5
+          git rm .github/workflows/update-manifest.yml
+          git add -A
+          git commit -m "Website manifest + update feed to v2.0.0-beta.5"
+          git push origin HEAD:chore/manifest-beta5

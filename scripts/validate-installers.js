@@ -56,6 +56,19 @@ for (const [label, file] of [['Teacher', 'apps/teacher-installer/installer.nsh']
     && !macroBody(nsh, 'customInit').includes('RequestExecutionLevel')
     && macroBody(nsh, 'customInit').includes('$isForceCurrentInstall "1"'));
 }
+// Legacy all-users copy: installers must auto-remove it (silent try,
+// then one runas/UAC prompt, declined remembered in HKCU) and must
+// never go back to the warning MessageBox that told users to uninstall
+// it by hand in Settings > Apps on every update.
+for (const [label, file] of [['Teacher', 'apps/teacher-installer/installer.nsh'], ['Student', 'apps/student-kiosk/installer.nsh']]) {
+  const nsh = read(file);
+  check(`${label} NSIS auto-removes legacy all-users copy, no warning dialog`,
+    nsh.includes('Function ProctifyRemoveLegacy')
+    && nsh.includes('ExecShell "runas"')
+    && nsh.includes('LegacyRemovalDeclined')
+    && nsh.includes('Call ProctifyRemoveLegacy')
+    && !nsh.includes('MessageBox'));
+}
 check('Teacher deb pulls libasound (Electron audio dep)', teacher.build.deb.depends.some((d) => d.includes('libasound2')));
 // Windows installs are per-user (perMachine=false, no elevation prompt):
 // lab/faculty accounts are standard users, so a per-machine install or

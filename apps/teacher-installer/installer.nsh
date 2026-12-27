@@ -23,6 +23,56 @@
 ; autostart on its next launch.
 !macro customHeader
   RequestExecutionLevel user
+
+; Auto-remove the legacy all-users (per-machine) copy instead of warning
+; about it on every install/update (the old warning dialog told the user to
+; uninstall it by hand; it came back on every update
+; until they did). Removing a Program Files install needs admin rights,
+; which this per-user installer deliberately does not have, so:
+;   1. try the legacy uninstaller silently (succeeds when this installer
+;      already runs elevated, fails fast without a prompt otherwise);
+;   2. if it is still there, ask once via the runas verb (one UAC prompt,
+;      Yes removes the old copy for good);
+;   3. if that prompt is declined, remember it in HKCU and never prompt
+;      or warn again — install continues, and the agent still reports
+;      legacy_copy so Teacher > Laboratory flags the PC.
+; No path here shows a dialog or blocks the install.
+Var ProctifyLegacyDir
+Var ProctifyLegacyApp
+Var ProctifyLegacyExe
+Var ProctifyLegacyUninstaller
+Var ProctifyLegacyRunValue
+Var ProctifyLegacyResult
+Var ProctifyLegacyWait
+Function ProctifyRemoveLegacy
+  IfFileExists "$ProctifyLegacyDir\$ProctifyLegacyExe" 0 proctify_legacy_done
+  IfFileExists "$ProctifyLegacyDir\$ProctifyLegacyUninstaller" 0 proctify_legacy_pending
+  DetailPrint "Removing older all-users $ProctifyLegacyApp..."
+  ClearErrors
+  ExecWait '"$ProctifyLegacyDir\$ProctifyLegacyUninstaller" /S _?=$ProctifyLegacyDir' $ProctifyLegacyResult
+  IfFileExists "$ProctifyLegacyDir\$ProctifyLegacyExe" 0 proctify_legacy_gone
+  ReadRegStr $ProctifyLegacyResult HKCU "Software\$ProctifyLegacyApp" "LegacyRemovalDeclined"
+  StrCmp $ProctifyLegacyResult "1" proctify_legacy_pending
+  ClearErrors
+  ExecShell "runas" "$ProctifyLegacyDir\$ProctifyLegacyUninstaller" "/S _?=$ProctifyLegacyDir" SW_HIDE
+  IfErrors proctify_legacy_declined
+  StrCpy $ProctifyLegacyWait "0"
+  proctify_legacy_wait:
+    Sleep 1000
+    IntOp $ProctifyLegacyWait $ProctifyLegacyWait + 1
+    IfFileExists "$ProctifyLegacyDir\$ProctifyLegacyExe" 0 proctify_legacy_gone
+    IntCmp $ProctifyLegacyWait 90 proctify_legacy_pending proctify_legacy_wait proctify_legacy_wait
+  proctify_legacy_declined:
+    WriteRegStr HKCU "Software\$ProctifyLegacyApp" "LegacyRemovalDeclined" "1"
+  proctify_legacy_pending:
+    DetailPrint "Older all-users $ProctifyLegacyApp could not be removed automatically; continuing with this version."
+    Goto proctify_legacy_done
+  proctify_legacy_gone:
+    DeleteRegValue HKCU "Software\$ProctifyLegacyApp" "LegacyRemovalDeclined"
+    DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "$ProctifyLegacyRunValue"
+    DetailPrint "Older all-users $ProctifyLegacyApp removed."
+  proctify_legacy_done:
+FunctionEnd
 !macroend
 
 !macro customInit
@@ -38,12 +88,18 @@
 !macroend
 
 !macro customInstall
-  ; Migration from the old per-machine install: this per-user copy
-  ; installs beside it and cannot remove it without admin rights.
-  ; Warn interactively (silent auto-update shows nothing).
-  IfFileExists "$PROGRAMFILES64\Proctify Teacher\Proctify Teacher.exe" 0 proctify_no_legacy_teacher
-    MessageBox MB_OK|MB_ICONEXCLAMATION "An older all-users Proctify Teacher is installed on this PC. After this install, uninstall the old copy (Settings > Apps, needs admin) so only this version runs. Exam data in your user folder is kept."
-  proctify_no_legacy_teacher:
+  ; Migration from the old per-machine install: remove the legacy
+  ; all-users copy automatically (see ProctifyRemoveLegacy) so only
+  ; this per-user version runs. Exam data in the user folder is kept.
+  ; No warning dialog.
+  StrCpy $ProctifyLegacyApp "Proctify Teacher"
+  StrCpy $ProctifyLegacyExe "Proctify Teacher.exe"
+  StrCpy $ProctifyLegacyUninstaller "Uninstall Proctify Teacher.exe"
+  StrCpy $ProctifyLegacyRunValue "Proctify Teacher"
+  StrCpy $ProctifyLegacyDir "$PROGRAMFILES64\Proctify Teacher"
+  Call ProctifyRemoveLegacy
+  StrCpy $ProctifyLegacyDir "$PROGRAMFILES32\Proctify Teacher"
+  Call ProctifyRemoveLegacy
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Proctify Teacher (lab server)"'
   nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Proctify Teacher (lab server)" dir=in action=allow program="$INSTDIR\resources\node-bin\node.exe" enable=yes profile=private,domain'
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Proctify Teacher (app)"'

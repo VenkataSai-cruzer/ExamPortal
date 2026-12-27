@@ -35,6 +35,13 @@ let kioskHasAssignment = false;
 // unavailable page (second Start Kiosk white-screen bug).
 let currentKioskUrl = null;
 let kioskLoadGeneration = 0;
+// Set by createKioskWindow so did-fail-load / renderer-crash handlers
+// (registered before the retry loop exists) can restart the load cycle
+// instead of leaving a blank white window.
+let kioskRetryLoad = null;
+// did-fail-load and the loadWithRetry catch both fire for one failed
+// load; without this they would spawn two retry loops per failure.
+let kioskFailHandledAt = 0;
 let serverUrl = null;
 let isQuitting = false;
 // Dev/testing on the SAME PC as the teacher panel: CBT_KIOSK_WINDOWED=1
@@ -579,6 +586,9 @@ function createKioskWindow(assignmentTokenOverride) {
   // the Teacher's IP changes and a new Start arrives, the new origin
   // must be allowed or every in-page navigation is blocked.
   mainWindow.webContents.on('will-navigate', (event, url) => {
+    // Local loading/unavailable pages are ours: never block or redirect
+    // them (the Teacher window already allows file: for the same reason).
+    if (url.startsWith('file:')) return;
     try {
       const u = new URL(url);
       const currentOrigin = getServerOrigin() || origin;
@@ -644,6 +654,13 @@ function createKioskWindow(assignmentTokenOverride) {
   }
 
   mainWindow.webContents.on('did-navigate', (_event, url) => {
+    // Root cause of the remaining white flash: did-navigate also fires
+    // for the local loading.html/unavailable.html, whose pathname is not
+    // /student-app, so this handler immediately loadURL'd the LAN page
+    // over the loading screen (blank white while it loaded, racing the
+    // retry loop) and bounced the unavailable page back to a dead
+    // Teacher. Local pages are never redirected.
+    if (url.startsWith('file:')) return;
     try {
       const u = new URL(url);
       if (!u.pathname.startsWith('/student-app')) {
@@ -654,29 +671,33 @@ function createKioskWindow(assignmentTokenOverride) {
     }
   });
 
+  // Renderer crash/hang also looks like a white window. reload() just
+  // repaints the crashed page white; go back to the visible local
+  // loading screen and restart the load cycle instead.
+  const recoverKioskWindow = () => {
+    if (!mainWindow || mainWindow.isDestroyed() || isQuitting) return;
+    mainWindow.loadFile(path.join(__dirname, 'loading.html')).catch(() => {})
+      .finally(() => { if (kioskRetryLoad) kioskRetryLoad(); });
+  };
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     console.error('Renderer process gone:', details && details.reason);
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.reload();
-      }
-    }, 1500);
+    recordCrash('kiosk-render-process-gone', details && details.reason);
+    setTimeout(recoverKioskWindow, 1500);
   });
-
-  mainWindow.webContents.on('crashed', () => {
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.reload();
-      }
-    }, 1500);
-  });
-
-  mainWindow.on('unresponsive', () => {
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.reload();
-      }
-    }, 3000);
+  mainWindow.webContents.on('crashed', () => setTimeout(recoverKioskWindow, 1500));
+  mainWindow.on('unresponsive', () => setTimeout(recoverKioskWindow, 3000));
+  // A failed main-frame load (Teacher down mid-navigation, TLS, reset)
+  // leaves Chromium's blank white error page unless we replace it:
+  // show the local unavailable page and keep retrying. ERR_ABORTED
+  // (-3) is a superseded load, not a failure.
+  mainWindow.webContents.on('did-fail-load', (_event, code, _desc, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 || !url || url.startsWith('file:')) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (Date.now() - kioskFailHandledAt < 2000) return;
+    kioskFailHandledAt = Date.now();
+    currentKioskUrl = null;
+    mainWindow.loadFile(path.join(__dirname, 'unavailable.html')).catch(() => {});
+    setTimeout(() => { if (kioskRetryLoad) kioskRetryLoad(); }, 3000);
   });
 
   // Assignment token passed by the Background Agent (on-demand exam binding).
@@ -742,11 +763,13 @@ function createKioskWindow(assignmentTokenOverride) {
       // window; showing unavailable here caused the white/unavailable
       // flip-flop on the second Start Kiosk.
       if (err && (err.code === 'ERR_ABORTED' || err.errno === -3)) return;
+      kioskFailHandledAt = Date.now();
       currentKioskUrl = null;
       try { await mainWindow.loadFile(path.join(__dirname, 'unavailable.html')); } catch (e) {}
       setTimeout(() => loadWithRetry(attempt + 1), 3000);
     }
   };
+  kioskRetryLoad = () => loadWithRetry(1);
   // Instant local loading screen first: the window must never sit
   // blank white while the LAN page loads (slow on second start).
   mainWindow.loadFile(path.join(__dirname, 'loading.html')).catch(() => {}).finally(() => loadWithRetry());
@@ -781,6 +804,7 @@ function createKioskWindow(assignmentTokenOverride) {
     if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
     kioskHasAssignment = false;
     currentKioskUrl = null;
+    kioskRetryLoad = null;
     kioskLoadGeneration += 1;
     mainWindow = null;
   });
@@ -838,7 +862,15 @@ if (!gotLock) {
         if (url !== currentKioskUrl) {
           currentKioskUrl = url;
           kioskLoadGeneration += 1;
-          mainWindow.loadURL(url).catch(() => {});
+          const gen = kioskLoadGeneration;
+          // Loading screen first: a direct LAN loadURL sits blank
+          // white until the page arrives.
+          mainWindow.loadFile(path.join(__dirname, 'loading.html')).catch(() => {})
+            .finally(() => {
+              if (mainWindow && !mainWindow.isDestroyed() && gen === kioskLoadGeneration) {
+                mainWindow.loadURL(url).catch(() => {});
+              }
+            });
         }
       }
     }

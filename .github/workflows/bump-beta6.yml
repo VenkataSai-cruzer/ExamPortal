@@ -1,0 +1,26 @@
+name: Bump beta6
+
+on:
+  push:
+    branches: [chore/beta6-bump]
+    paths: [.github/workflows/bump-beta6.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/beta6-bump
+      - name: Bump version and clean up
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          grep -rl '2.0.0-beta.5' --include='package.json' --include='package-lock.json' . | xargs sed -i 's/2.0.0-beta.5/2.0.0-beta.6/g'
+          git rm .github/workflows/bump-beta6.yml
+          git add -A
+          git commit -m "Bump version to v2.0.0-beta.6"
+          git push origin HEAD:chore/beta6-bump

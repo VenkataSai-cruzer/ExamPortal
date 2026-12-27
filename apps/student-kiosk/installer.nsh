@@ -12,8 +12,11 @@
 ; Uninstall removes the task and Run entry but preserves app data
 ; (device identity), so reinstalling keeps the same approved PC in
 ; the teacher's Laboratory.
-!macro customInit
+!macro customHeader
   RequestExecutionLevel user
+!macroend
+
+!macro customInit
   StrCpy $isForceCurrentInstall "1"
   ; Root cause of "Failed to uninstall old application files" (beta.12/13
   ; update on the student laptop): the detached background agent (and a

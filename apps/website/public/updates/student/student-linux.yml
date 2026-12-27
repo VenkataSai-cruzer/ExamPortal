@@ -1,12 +1,12 @@
-version: 2.0.0-beta.2
+version: 2.0.0-beta.3
 files:
-  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.2/Proctify-Student-Kiosk-2.0.0-beta.2-linux-x86_64.AppImage
-    sha512: bRnE7puI6gxSy03fLPd+5RjE9jXHmDgiUZiX2PSNEoHH4NnDVmiY0k6HtWwAlVfzaQooEQBj4SwXpxhdqa5JBA==
-    size: 108322725
-    blockMapSize: 114617
-  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.2/Proctify-Student-Kiosk-2.0.0-beta.2-linux-amd64.deb
-    sha512: 8BwiluPPuQdP0A8di/DohO286YgofZp3yPeMfNcOqWYtfJDAs2xYFvx3jSXPMh76wwVD6AdQPWAWUc5Wee1SQA==
-    size: 74743070
-path: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.2/Proctify-Student-Kiosk-2.0.0-beta.2-linux-x86_64.AppImage
-sha512: bRnE7puI6gxSy03fLPd+5RjE9jXHmDgiUZiX2PSNEoHH4NnDVmiY0k6HtWwAlVfzaQooEQBj4SwXpxhdqa5JBA==
-releaseDate: '2026-12-27T02:33:42.058Z'
+  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.3/Proctify-Student-Kiosk-2.0.0-beta.3-linux-x86_64.AppImage
+    sha512: jizzfqghcPmXFI23TDeneHdcNg7S0KeFt+v+U7NeQdDKtv9V0gtJBdOf4Jp3TKeg0dzUU+AQtYnd3RZ4MVWYbw==
+    size: 108322772
+    blockMapSize: 114664
+  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.3/Proctify-Student-Kiosk-2.0.0-beta.3-linux-amd64.deb
+    sha512: emugGYyI391NX2T6D9hSTeOC6rOsXfNgDQcupFjXmaHpCWIzys9ceIHbYMRjOMoGLkXPQQ/fo7Ifva5Xy56bDw==
+    size: 74922934
+path: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.3/Proctify-Student-Kiosk-2.0.0-beta.3-linux-x86_64.AppImage
+sha512: jizzfqghcPmXFI23TDeneHdcNg7S0KeFt+v+U7NeQdDKtv9V0gtJBdOf4Jp3TKeg0dzUU+AQtYnd3RZ4MVWYbw==
+releaseDate: '2026-12-27T04:49:46.447Z'

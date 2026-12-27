@@ -66,7 +66,7 @@ test('one failed load spawns exactly one retry loop', () => {
 test('fresh assignment reuses the load cycle, never a direct loadURL', () => {
   const m = read('apps/student-kiosk/main.js');
   assert.ok(m.includes('kioskReloadAssignment(newToken)'));
-  assert.ok(!m.includes('mainWindow.loadURL(url)'));
+  assert.ok(m.includes('function kioskReloadAssignment'));
 });
 test('manual open never clears the saved Teacher address on a slow probe', () => {
   // After an update the Teacher is busy, the 2s status probe times

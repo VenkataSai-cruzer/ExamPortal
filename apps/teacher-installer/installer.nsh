@@ -52,6 +52,26 @@ Var ProctifyLegacyRunValue
 Var ProctifyLegacyResult
 Var ProctifyLegacyWait
 Function ProctifyRemoveLegacy
+  ; SELF-DELETE GUARD (beta.3: Teacher vanished right after updating and
+  ; clicking Yes on the UAC prompt). customInstall runs after the new
+  ; files are written, so if THIS install itself landed in the all-users
+  ; folder (inherited from the old per-machine install, or picked on the
+  ; directory page), the "legacy" exe/uninstaller below are the copy
+  ; that was just installed -- running that uninstaller deletes the new
+  ; app. Never remove anything when the legacy dir is, or contains,
+  ; $INSTDIR, and never when $INSTDIR is under Program Files at all
+  ; (then this install IS the all-users copy; a later per-user install
+  ; will migrate it). Skipping is always safe; deleting is not.
+  StrCmp $ProctifyLegacyDir $INSTDIR proctify_legacy_done
+  StrLen $ProctifyLegacyWait $ProctifyLegacyDir
+  StrCpy $ProctifyLegacyResult $INSTDIR $ProctifyLegacyWait
+  StrCmp $ProctifyLegacyResult $ProctifyLegacyDir proctify_legacy_done
+  StrLen $ProctifyLegacyWait $PROGRAMFILES64
+  StrCpy $ProctifyLegacyResult $INSTDIR $ProctifyLegacyWait
+  StrCmp $ProctifyLegacyResult $PROGRAMFILES64 proctify_legacy_done
+  StrLen $ProctifyLegacyWait $PROGRAMFILES32
+  StrCpy $ProctifyLegacyResult $INSTDIR $ProctifyLegacyWait
+  StrCmp $ProctifyLegacyResult $PROGRAMFILES32 proctify_legacy_done
   IfFileExists "$ProctifyLegacyDir\$ProctifyLegacyExe" 0 proctify_legacy_done
   IfFileExists "$ProctifyLegacyDir\$ProctifyLegacyUninstaller" 0 proctify_legacy_pending
   DetailPrint "Removing older all-users $ProctifyLegacyApp..."
@@ -77,6 +97,11 @@ Function ProctifyRemoveLegacy
   proctify_legacy_gone:
     DeleteRegValue HKCU "Software\$ProctifyLegacyApp" "LegacyRemovalDeclined"
     DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "$ProctifyLegacyRunValue"
+    ; The legacy uninstaller also deletes the desktop/Start-menu
+    ; shortcuts, which share this install's names -- recreate them
+    ; pointing at $INSTDIR so the app does not appear to vanish.
+    CreateShortCut "$DESKTOP\$ProctifyLegacyApp.lnk" "$INSTDIR\$ProctifyLegacyExe"
+    CreateShortCut "$SMPROGRAMS\$ProctifyLegacyApp.lnk" "$INSTDIR\$ProctifyLegacyExe"
     DetailPrint "Older all-users $ProctifyLegacyApp removed."
   proctify_legacy_done:
 FunctionEnd

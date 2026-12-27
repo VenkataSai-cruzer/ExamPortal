@@ -82,6 +82,25 @@ check('Teacher deb pulls libasound (Electron audio dep)', teacher.build.deb.depe
 check('Windows per-user install both (no admin for install/update)',
   teacher.build.nsis.perMachine === false && student.build.nsis.perMachine === false
   && teacher.build.nsis.allowElevation === false && student.build.nsis.allowElevation === false);
+// Self-delete guard (beta.3: Teacher vanished after update + UAC Yes).
+// customInstall runs after new files are written; if this install itself
+// landed in Program Files, the legacy-removal target is the just-installed
+// copy and running its uninstaller deletes the new app. The guard must
+// compare legacy dir against $INSTDIR (and Program Files) BEFORE any
+// uninstaller runs, and the directory page must not let users pick
+// Program Files (force per-user default dir).
+for (const [label, file] of [['Teacher', 'apps/teacher-installer/installer.nsh'], ['Student', 'apps/student-kiosk/installer.nsh']]) {
+  const nsh = read(file);
+  const guardAt = nsh.indexOf('StrCmp $ProctifyLegacyDir $INSTDIR proctify_legacy_done');
+  const execAt = nsh.indexOf('ExecWait');
+  check(`${label} NSIS legacy removal can never delete itself`,
+    guardAt > 0 && execAt > guardAt
+    && nsh.includes('StrCmp $ProctifyLegacyResult $PROGRAMFILES64 proctify_legacy_done')
+    && nsh.includes('CreateShortCut "$DESKTOP\\$ProctifyLegacyApp.lnk"'));
+}
+check('Windows install dir forced per-user (no directory page)',
+  teacher.build.nsis.allowToChangeInstallationDirectory === false
+  && student.build.nsis.allowToChangeInstallationDirectory === false);
 check('Student autostart per-user (HKCU + login item, no HKLM write)',
   read('apps/student-kiosk/installer.nsh').includes('WriteRegStr HKCU')
   && !read('apps/student-kiosk/installer.nsh').includes('WriteRegStr HKLM')

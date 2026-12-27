@@ -102,3 +102,26 @@ test('NSIS legacy-removal function is guarded for the uninstaller pass (warning 
     assert.match(nsh, /!ifndef BUILD_UNINSTALLER[\s\S]*Function ProctifyRemoveLegacy[\s\S]*FunctionEnd\s*!endif/, `${rel}: function must be inside !ifndef BUILD_UNINSTALLER`);
   }
 });
+
+test('NSIS legacy removal has self-delete guard and install dir is forced per-user', () => {
+  // beta.3 regression: Teacher updated, user clicked Yes on the UAC
+  // prompt, and the Teacher app was gone. customInstall runs after the
+  // new files are written, so when this install itself is in Program
+  // Files the "legacy" uninstaller is the just-installed copy's own.
+  // The guard must run before any uninstaller ExecWait, and neither
+  // installer may offer a directory page that can pick Program Files.
+  for (const [nshRel, pkgRel] of [
+    ['apps/teacher-installer/installer.nsh', 'apps/teacher-installer/package.json'],
+    ['apps/student-kiosk/installer.nsh', 'apps/student-kiosk/package.json'],
+  ]) {
+    const nsh = fs.readFileSync(path.join(__dirname, '../../..', nshRel), 'utf8');
+    const guardAt = nsh.indexOf('StrCmp $ProctifyLegacyDir $INSTDIR proctify_legacy_done');
+    const execAt = nsh.indexOf('ExecWait');
+    assert.ok(guardAt > 0 && execAt > guardAt, `${nshRel}: self-guard must precede uninstaller ExecWait`);
+    assert.match(nsh, /StrCmp \$ProctifyLegacyResult \$PROGRAMFILES64 proctify_legacy_done/, `${nshRel}: Program Files INSTDIR guard`);
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../..', pkgRel), 'utf8'));
+    assert.strictEqual(pkg.build.nsis.perMachine, false, `${pkgRel}: perMachine false`);
+    assert.strictEqual(pkg.build.nsis.allowElevation, false, `${pkgRel}: allowElevation false`);
+    assert.strictEqual(pkg.build.nsis.allowToChangeInstallationDirectory, false, `${pkgRel}: directory page disabled, forced per-user`);
+  }
+});

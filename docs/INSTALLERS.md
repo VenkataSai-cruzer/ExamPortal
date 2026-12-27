@@ -111,12 +111,15 @@ decision flagged are handled, not ignored:
   fail harmlessly otherwise, leaving the normal Windows first-launch
   prompt on the private network. Approve that prompt once, or no
   kiosk can connect.
-- **Migrating a PC with the old per-machine copy:** the per-user
-  install lands beside it and cannot remove it without admin rights.
-  The installer warns interactively when it detects the old copy;
-  uninstall the old all-users copy (Settings > Apps, needs admin) so
-  its HKLM autostart does not keep launching the old version. Exam
-  data and device identity live in the user profile and are kept.
+- **Migrating a PC with the old per-machine copy:** the installer
+  removes the old all-users copy automatically — silently when it
+  already runs elevated, otherwise with one UAC prompt (Yes removes
+  it for good, so its HKLM autostart cannot keep launching the old
+  version). Declining that prompt is remembered and never asked
+  again; the install continues and Teacher > Laboratory flags the PC
+  as still having the old copy. No warning dialog, and nobody has to
+  uninstall anything by hand in Settings > Apps. Exam data and
+  device identity live in the user profile and are kept.
 
 ## Auto-update
 Teacher and Student Kiosk use separate electron-updater channels

@@ -33,3 +33,20 @@ test('bug batch doc lists root causes and unproven proof', () => {
   assert.ok(d.includes('Failed to uninstall old application files'));
   assert.ok(d.includes('Proof still needed'));
 });
+
+test('installers auto-remove legacy all-users copy, no warning dialog', () => {
+  // The old customInstall showed a MessageBox on every install/update
+  // telling the user to uninstall the old all-users copy by hand in
+  // Settings > Apps. Real updaters remove it themselves: silent try
+  // (already elevated), then one runas/UAC prompt, and a declined
+  // prompt is remembered so it never nags again.
+  for (const rel of ['apps/student-kiosk/installer.nsh', 'apps/teacher-installer/installer.nsh']) {
+    const nsh = read(rel);
+    assert.ok(nsh.includes('Function ProctifyRemoveLegacy'), rel);
+    assert.ok(nsh.includes('ExecShell "runas"'), rel);
+    assert.ok(nsh.includes('LegacyRemovalDeclined'), rel);
+    assert.ok(nsh.includes('Call ProctifyRemoveLegacy'), rel);
+    assert.ok(!nsh.includes('MessageBox'), `${rel}: warning dialog must be gone`);
+    assert.ok(!nsh.includes('Settings > Apps'), rel);
+  }
+});

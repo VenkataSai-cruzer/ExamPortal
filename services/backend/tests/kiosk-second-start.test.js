@@ -33,3 +33,20 @@ test('retries probe Teacher first, no white flash', () => {
   assert.ok(m.includes("requestJson('GET', `${serverUrl}/api/health`"));
   assert.ok(m.includes('Kiosk page load timed out'));
 });
+
+test('local loading/unavailable pages are never redirected to LAN page', () => {
+  // did-navigate fires for file:// loading.html too; without the file:
+  // guard it loadURL'd /student-app over the loading screen (white
+  // flash, racing the retry loop) and bounced unavailable.html back
+  // to a dead Teacher.
+  const m = read('apps/student-kiosk/main.js');
+  assert.ok((m.match(/url\.startsWith\('file:'\)/g) || []).length >= 3);
+});
+test('failed load and renderer crash recover to a visible page, never white', () => {
+  const m = read('apps/student-kiosk/main.js');
+  assert.ok(m.includes("on('did-fail-load'"));
+  assert.ok(m.includes('code === -3')); // superseded load is not a failure
+  assert.ok(m.includes('recoverKioskWindow'));
+  assert.ok(!m.includes('mainWindow.reload()')); // reload repaints white
+  assert.ok(m.includes('kioskRetryLoad'));
+});

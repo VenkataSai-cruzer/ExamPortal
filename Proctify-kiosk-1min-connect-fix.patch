@@ -1,0 +1,89 @@
+diff --git a/apps/student-kiosk/main.js b/apps/student-kiosk/main.js
+index fcf9a37..c7b97e6 100644
+--- a/apps/student-kiosk/main.js
++++ b/apps/student-kiosk/main.js
+@@ -50,9 +50,15 @@ let kioskRetryLoad = null;
+ // whichever handler schedules first wins, the other is a no-op.
+ let kioskFailHandledAt = 0;
+ let kioskRetryTimer = null;
++let kioskRetryPending = false;
+ function scheduleKioskRetry(fn) {
+-  if (kioskRetryTimer) return;
+-  kioskRetryTimer = setTimeout(() => { kioskRetryTimer = null; fn(); }, 1000);
++  if (kioskRetryTimer) { kioskRetryPending = true; return; }
++  kioskRetryTimer = setTimeout(() => {
++    kioskRetryTimer = null;
++    const again = kioskRetryPending; kioskRetryPending = false;
++    fn();
++    if (again) scheduleKioskRetry(fn);
++  }, 1000);
+ }
+ // Set by createKioskWindow: a fresh assignment for the EXISTING window
+ // must go through the same single-flight load cycle, not a direct
+@@ -766,6 +772,7 @@ function createKioskWindow(assignmentTokenOverride) {
+     const cleanup = () => {
+       clearTimeout(timer);
+       try { mainWindow.webContents.removeListener('dom-ready', onDomReady); } catch (e) {}
++      try { mainWindow.webContents.removeListener('did-navigate', onNavigate); } catch (e) {}
+     };
+     const done = (fn, value) => { if (settled) return; settled = true; cleanup(); fn(value); };
+     const onDomReady = () => {
+@@ -773,10 +780,15 @@ function createKioskWindow(assignmentTokenOverride) {
+         if (/^https?:/.test(mainWindow.webContents.getURL())) done(resolve);
+       } catch (e) {}
+     };
+-    const timer = setTimeout(() => done(reject, new Error('Kiosk page load timed out')), 20000);
++    const timer = setTimeout(() => done(reject, new Error('Kiosk page load timed out')), 6000);
++    const onNavigate = (_e, navUrl) => {
++      if (/^https?:/.test(navUrl || '')) done(resolve);
++    };
+     mainWindow.webContents.on('dom-ready', onDomReady);
++    mainWindow.webContents.on('did-navigate', onNavigate);
+     mainWindow.loadURL(url).then(() => done(resolve), (err) => done(reject, err));
+   });
++  let kioskLoadAttempt = 0;
+   const loadWithRetry = async () => {
+     // Single flight: did-fail-load, the catch below, launch-retry and
+     // renderer recovery can all ask for a load in the same second;
+@@ -804,8 +816,11 @@ function createKioskWindow(assignmentTokenOverride) {
+       // instead of sitting in a 20s loadURL hang on the loading page.
+       // Keep the loading/unavailable page on screen while retrying so
+       // retries never flash a blank white window.
+-      const health = await requestJson('GET', `${serverUrl}/api/health`, null, null, 2500).catch(() => null);
+-      if (!health || !health.ok) throw new Error('Teacher not reachable yet');
++      if (kioskLoadAttempt > 0) {
++        const health = await requestJson('GET', `${serverUrl}/api/health`, null, null, 1200).catch(() => null);
++        if (!health || !health.ok) throw new Error('Teacher not reachable yet');
++      }
++      kioskLoadAttempt += 1;
+       if (!mainWindow || mainWindow.isDestroyed() || generation !== kioskLoadGeneration) return;
+       currentKioskUrl = targetUrlFor(assignmentToken);
+       await loadPage(currentKioskUrl);
+@@ -816,6 +831,7 @@ function createKioskWindow(assignmentTokenOverride) {
+       // window; showing unavailable here caused the white/unavailable
+       // flip-flop on the second Start Kiosk.
+       if (err && (err.code === 'ERR_ABORTED' || err.errno === -3)) return;
++      recordCrash('kiosk-load-failed', `${err && (err.code || err.errno || '')} ${err && err.message} attempt=${kioskLoadAttempt}`);
+       kioskFailHandledAt = Date.now();
+       currentKioskUrl = null;
+       try { await mainWindow.loadFile(path.join(__dirname, 'unavailable.html')); } catch (e) {}
+@@ -913,16 +929,17 @@ if (!gotLock) {
+       // hidden agent host has been running since login/install.
+       if (!mainWindow) { createStatusWindow(); return; }
+     }
++    let justCreatedKiosk = false;
+     if (!mainWindow) {
+       if (!serverUrl) serverUrl = loadConfig();
+-      if (serverUrl) { if (setupWindow && !setupWindow.isDestroyed()) setupWindow.hide(); createKioskWindow(newToken); }
++      if (serverUrl) { if (setupWindow && !setupWindow.isDestroyed()) setupWindow.hide(); createKioskWindow(newToken); justCreatedKiosk = true; }
+       else createStatusWindow();
+     }
+     if (mainWindow && !mainWindow.isDestroyed()) {
+       if (mainWindow.isMinimized()) mainWindow.restore();
+       if (!WINDOWED) { try { mainWindow.setKiosk(true); mainWindow.setFullScreen(true); mainWindow.setAlwaysOnTop(true, 'screen-saver'); } catch (e) {} }
+       mainWindow.show(); mainWindow.focus();
+-      if (newToken && serverUrl) {
++      if (newToken && serverUrl && !justCreatedKiosk) {
+         kioskHasAssignment = true;
+         const url = `${serverUrl}/student-app/?at=${encodeURIComponent(newToken)}`;
+         // Launch-retry re-issues Start while the window is already

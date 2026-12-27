@@ -1,0 +1,25 @@
+name: Apply kiosk 1min patch
+
+on:
+  push:
+    branches: [fix/kiosk-1min]
+    paths: [.github/workflows/apply-patch.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/kiosk-1min
+      - name: Apply patch and clean up
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git apply --index Proctify-kiosk-1min-connect-fix.patch
+          git rm Proctify-kiosk-1min-connect-fix.patch .github/workflows/apply-patch.yml
+          git commit -m "Fix kiosk 1min connect"
+          git push origin HEAD:fix/kiosk-1min

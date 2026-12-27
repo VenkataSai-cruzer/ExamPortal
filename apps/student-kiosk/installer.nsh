@@ -17,7 +17,7 @@
 
 ; Auto-remove the legacy all-users (per-machine) copy instead of warning
 ; about it on every install/update (the old warning dialog told the user to
-; uninstall it by hand in Settings > Apps; it came back every update
+; uninstall it by hand; it came back on every update
 ; until they did). Removing a Program Files install needs admin rights,
 ; which this per-user installer deliberately does not have, so:
 ;   1. try the legacy uninstaller silently (succeeds when this installer

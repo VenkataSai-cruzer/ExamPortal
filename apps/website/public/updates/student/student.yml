@@ -1,8 +1,8 @@
-version: 2.0.0-beta.4
+version: 2.0.0-beta.5
 files:
-  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.4/Proctify-Student-Kiosk-2.0.0-beta.4-win-x64.exe
-    sha512: FpqAXgE4dssdMIFf8m/3kgo/Cim0DRSBGOdAtDYkwOk4GWPqTVQs3AqnMYRc5lOWgHvYnGbdv6uOmFpS0skjyQ==
-    size: 79366978
-path: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.4/Proctify-Student-Kiosk-2.0.0-beta.4-win-x64.exe
-sha512: FpqAXgE4dssdMIFf8m/3kgo/Cim0DRSBGOdAtDYkwOk4GWPqTVQs3AqnMYRc5lOWgHvYnGbdv6uOmFpS0skjyQ==
-releaseDate: '2026-12-27T05:55:19.558Z'
+  - url: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.5/Proctify-Student-Kiosk-2.0.0-beta.5-win-x64.exe
+    sha512: t/fhFymUzskOYDAqdQIbLzhBWJ4bQncF91nozfSKvWn1CHQyM9GdBtKYs8dX58bWj6DO1kufP3Ijd7xIwt+6vg==
+    size: 79367980
+path: https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.5/Proctify-Student-Kiosk-2.0.0-beta.5-win-x64.exe
+sha512: t/fhFymUzskOYDAqdQIbLzhBWJ4bQncF91nozfSKvWn1CHQyM9GdBtKYs8dX58bWj6DO1kufP3Ijd7xIwt+6vg==
+releaseDate: '2026-12-27T06:56:43.596Z'

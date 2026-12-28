@@ -184,41 +184,45 @@ export default function Exams() {
     finally { setBusyAction(false); }
   };
 
-  // Launch result must not say "waiting" forever: poll Live Monitor
-  // presence; opened = confirmed. Teacher auto-retries a launch whose
-  // lobby never confirms (15s apart, twice), so need-attention only
-  // after that window; a late open still flips attention -> opened.
+  // Real-time launch status: poll per-PC launch states. Lobby count
+  // is ONLY lobby_ready PCs; loading/queued/failed are separate, so
+  // Teacher never sees "in lobby" for a PC still on connecting screen.
   useEffect(() => {
-    if (!launchResult?.examId || !(launchResult.results || []).some((r: any) => r.status === 'sent')) return;
+    if (!launchResult?.examId) return;
     let cancelled = false;
+    const LABEL: Record<string, string> = {
+      queued: 'Queued', sent: 'Command sent', received: 'Received by PC',
+      window_open: 'Window opened', loading: 'Loading lobby',
+      lobby_ready: 'In lobby', failed: 'Failed', absent: 'Absent', waiting: 'Waiting',
+    };
     const tick = async () => {
       try {
-        const res = await api.get(`/admin/live/exams/${launchResult.examId}`);
+        const res = await api.get(`/exams/${launchResult.examId}/launch-status`);
         if (cancelled) return;
-        const byStudent = new Map((res.data.students || []).map((st: any) => [st.student_id, st]));
-        const timedOut = Date.now() - (launchResult.startedAt || 0) > 50000;
+        const pcs = res.data.pcs || [];
+        if (!pcs.length) return;
+        const byStudent = new Map(pcs.map((pc: any) => [pc.studentId, pc]));
         setLaunchResult((prev: any) => {
           if (!prev) return prev;
           const results = (prev.results || []).map((r: any) => {
-            if (!['sent', 'attention'].includes(r.status)) return r;
-            const st: any = byStudent.get(r.studentId);
-            if (st?.identity_status === 'confirmed') return { ...r, status: 'opened', reason: 'Kiosk lobby is open on this PC.' };
-            if (r.status === 'attention') return r;
-            const failed = (st?.flag_reasons || []).find((f: string) => /Kiosk (failed|did not open)/.test(f));
-            // sentOnce: the launch command WAS sent; timing out must
-            // not rewrite the count to "0 PC(s) sent launch command".
-            if (failed && timedOut) return { ...r, status: 'attention', sentOnce: true, reason: failed };
-            if (timedOut) return { ...r, status: 'attention', sentOnce: true, reason: 'Kiosk did not open after automatic retries — on that PC open Proctify Student Kiosk and tap Open Exam Kiosk, then check the agent.' };
-            return r;
+            const pc: any = byStudent.get(r.studentId);
+            if (!pc) return r;
+            const secs = pc.secondsInState != null ? ` · ${pc.secondsInState}s` : '';
+            return { ...r,
+              status: pc.state === 'lobby_ready' ? 'opened' : pc.state === 'failed' ? 'attention' : 'sent',
+              launchState: pc.state,
+              reason: `${LABEL[pc.state] || pc.state}${secs}${pc.detail ? ` — ${pc.detail}` : ''}`,
+            };
           });
-          return { ...prev, results,
-            launched: results.filter((r: any) => ['sent', 'opened'].includes(r.status) || r.sentOnce).length,
-            failed: results.filter((r: any) => !['sent', 'opened'].includes(r.status)).length };
+          const c = res.data.counts || {};
+          return { ...prev, results, launchCounts: c,
+            launched: c.lobbyReady || 0,
+            failed: (c.failed || 0) + results.filter((r: any) => ['offline', 'unavailable', 'unseated'].includes(r.status)).length };
         });
-      } catch { /* keep waiting state; timeout tick still applies next poll */ }
+      } catch { /* keep last known states; next poll retries */ }
     };
-    const id = setInterval(tick, 3000);
-    const first = setTimeout(tick, 3000);
+    const id = setInterval(tick, 2000);
+    const first = setTimeout(tick, 800);
     return () => { cancelled = true; clearInterval(id); clearTimeout(first); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launchResult?.examId, launchResult?.startedAt]);
@@ -462,7 +466,9 @@ export default function Exams() {
             <div className="px-4 py-3 border-b border-gray-100">
               <h3 className="text-base font-semibold text-gray-900">Kiosk Lobby: {launchResult.title}</h3>
               <p className="text-sm text-gray-500 mt-1">{launchResult.message}</p>
-              <p className="text-sm mt-2"><b>{launchResult.launched || 0}</b> PC(s) sent launch command · <b>{launchResult.failed || 0}</b> need attention</p>
+              {launchResult.launchCounts
+                ? <p className="text-sm mt-2"><b>{launchResult.launchCounts.lobbyReady}</b> in lobby · <b>{(launchResult.launchCounts.loading || 0) + (launchResult.launchCounts.queued || 0)}</b> loading · <b>{launchResult.failed || 0}</b> need attention</p>
+                : <p className="text-sm mt-2"><b>{launchResult.launched || 0}</b> PC(s) sent launch command · <b>{launchResult.failed || 0}</b> need attention</p>}
             </div>
             <div className="px-3 py-3 space-y-1.5 max-h-80 overflow-auto overscroll-contain min-h-0">
               {(launchResult.results || []).length === 0 && <p className="text-sm text-amber-700 bg-amber-50 rounded-lg px-3 py-2">{launchResult.reason || 'No PCs opened. Approve PCs in Laboratory and keep the kiosk agent running, then Start Kiosk again.'}</p>}

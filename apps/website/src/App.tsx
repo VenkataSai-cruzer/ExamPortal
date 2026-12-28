@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import Landing from './pages/Landing';
 import Guide from './pages/Guide';
@@ -102,6 +103,11 @@ function ScrollManager() {
   return null;
 }
 
+function RouteTransition({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return <div key={pathname} className="route-enter">{children}</div>;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -111,6 +117,7 @@ export default function App() {
       <Analytics />
       <SiteHeader />
       <div id="main-content" tabIndex={-1}>
+      <RouteTransition>
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/guide" element={<Guide />} />
@@ -131,6 +138,7 @@ export default function App() {
         <Route path="/thank-you" element={<ThankYou />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
+      </RouteTransition>
       </div>
       <SiteFooter />
       <BackToTop />

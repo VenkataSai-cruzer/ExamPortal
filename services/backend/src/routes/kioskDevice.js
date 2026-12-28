@@ -202,15 +202,19 @@ router.post('/heartbeat', requireDevice, (req, res) => {
       const ackedAt = latest.acked_at || latest.created_at;
       const ageMs = ackedAt
         ? Date.now() - new Date(String(ackedAt).replace(' ', 'T') + 'Z').getTime() : 0;
-      if (retries < 2 && ageMs > retryMs && payload.examId && payload.studentId) {
+      // Individual retry with per-PC jitter: only this PC retries, and
+      // failed PCs never retry in a synchronized wave on the Teacher.
+      const { retryJitterMs } = require('../utils/launchState');
+      if (retries < 2 && ageMs > retryMs + Math.min(retryJitterMs(canonical.device_id, retries + 1), retryMs / 2)
+          && payload.examId && payload.studentId) {
         const { currentAssignment } = require('../utils/kioskLaunch');
         const { getPresence } = require('../utils/presence');
         const cur = currentAssignment(canonical.device_id);
         const presence = getPresence(db, payload.examId, payload.studentId);
         if (cur && Number(cur.examId) === Number(payload.examId)
             && !presence) {
-          db.prepare(`INSERT INTO device_commands (device_id, command, payload, status)
-            VALUES (?,?,?, 'sent')`)
+          db.prepare(`INSERT INTO device_commands (device_id, command, payload, status, launch_state, launch_state_at)
+            VALUES (?,?,?, 'sent', 'sent', datetime('now'))`)
             .run(canonical.device_id, 'START_KIOSK',
               JSON.stringify({ ...payload, retry: retries + 1 }));
           logActivity('kiosk', 'KIOSK_LAUNCH_RETRY',
@@ -273,7 +277,10 @@ router.post('/heartbeat', requireDevice, (req, res) => {
         command = { type: 'check_update', commandId: cmd.id };
         break;
       }
-      // START_KIOSK
+      // START_KIOSK — batched dispatch: a queued command whose batch
+      // time has not arrived must not be delivered early by heartbeat.
+      if (cmd.launch_state === 'queued' && cmd.deliver_at
+          && new Date(cmd.deliver_at).getTime() > Date.now()) continue;
       const { mintAssignment, currentAssignment } = require('../utils/kioskLaunch');
       const cur = currentAssignment(canonical.device_id);
       if (cur && Number(payload.examId) === Number(cur.examId)) {
@@ -304,9 +311,18 @@ router.post('/heartbeat', requireDevice, (req, res) => {
 router.post('/command-ack', requireDevice, (req, res) => {
   const { commandId, status } = req.body || {};
   if (!commandId) return res.status(400).json({ error: 'commandId required.' });
-  db.prepare(`UPDATE device_commands SET status = ?, acked_at = datetime('now')
-    WHERE id = ? AND device_id = ?`)
-    .run(status === 'failed' ? 'failed' : 'acked', commandId, req.device.device_id);
+  // 'received' = progress only; command stays open (see server.js ack).
+  const { setLaunchState } = require('../utils/launchState');
+  const own = db.prepare('SELECT id FROM device_commands WHERE id = ? AND device_id = ?')
+    .get(commandId, req.device.device_id);
+  if (own && status === 'received') setLaunchState(db, commandId, 'received');
+  else {
+    db.prepare(`UPDATE device_commands SET status = ?, acked_at = datetime('now')
+      WHERE id = ? AND device_id = ?`)
+      .run(status === 'failed' ? 'failed' : 'acked', commandId, req.device.device_id);
+    if (own && status === 'failed') setLaunchState(db, commandId, 'failed', 'Kiosk failed to open on this PC.');
+    else if (own && status === 'started') setLaunchState(db, commandId, 'window_open');
+  }
   res.json({ ok: true });
 });
 

@@ -1,0 +1,48 @@
+name: Electron smoke
+
+# Launch smoke for the packaged Electron apps, separate from ci.yml so a
+# display/Electron hiccup never blocks normal PR checks. workflow_dispatch
+# only for now (plus weekly) until it proves stable enough to gate PRs.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * 1' # Mondays 03:23 UTC
+
+jobs:
+  electron-smoke:
+    name: Electron launch smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/teacher/package-lock.json
+            apps/student-kiosk/package-lock.json
+            services/backend/package-lock.json
+      - name: Install root (Playwright)
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Install backend (started by Teacher)
+        run: npm --prefix services/backend ci
+      - name: Install Teacher and build its UI
+        run: |
+          npm --prefix apps/teacher ci
+          npm --prefix apps/teacher run build
+      - name: Install Student Kiosk
+        run: npm --prefix apps/student-kiosk ci
+      - name: Run Electron smoke
+        run: xvfb-run -a npm run test:e2e:electron
+      - name: Upload report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: electron-smoke-report
+          path: playwright-report-electron/
+          if-no-files-found: ignore

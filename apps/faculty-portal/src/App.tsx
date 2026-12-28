@@ -305,6 +305,7 @@ export default function App() {
               </p>
             )}
             {banner && <p className="alert error">{banner} <button className="btn ghost small" onClick={() => setBanner('')}>Dismiss</button></p>}
+            <div key={tab} className="route-enter">
             {tab === 'overview' && <Overview ctx={ctx} syncNote={syncNote} profile={profile} />}
             {tab === 'classes' && <RegistrySection ctx={ctx} kind="classes" />}
             {tab === 'subjects' && <RegistrySection ctx={ctx} kind="subjects" />}
@@ -314,6 +315,7 @@ export default function App() {
             {tab === 'publish' && <PublishSection ctx={ctx} />}
             {tab === 'labs' && <LabsSection ctx={ctx} />}
             {tab === 'results' && <ResultsSection ctx={ctx} refresh={() => loadData(facultyId, mode === 'supabase')} />}
+            </div>
             <PortalFooter />
           </div>
         </main>

@@ -1,0 +1,71 @@
+name: Windows installer smoke
+
+# Silent install/uninstall smoke for the NSIS installers on a real Windows
+# runner, separate from the release workflow so installer regressions are
+# caught before tagging. workflow_dispatch + weekly until stable.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 3 * * 1' # Mondays 03:41 UTC
+
+jobs:
+  windows-installer:
+    name: Windows NSIS install smoke
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            apps/teacher/package-lock.json
+            apps/student-kiosk/package-lock.json
+            services/backend/package-lock.json
+      - name: Install backend (bundled into Teacher)
+        run: npm --prefix services/backend ci
+      - name: Build Teacher installer
+        shell: pwsh
+        run: |
+          npm --prefix apps/teacher ci
+          npm --prefix apps/teacher run build
+          npm --prefix apps/teacher exec -- electron-builder --win nsis --x64 --publish never
+      - name: Build Student Kiosk installer
+        shell: pwsh
+        run: |
+          npm --prefix apps/student-kiosk ci
+          npm --prefix apps/student-kiosk exec -- electron-builder --win nsis --x64 --publish never
+      - name: Silent install, verify, uninstall (Teacher)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem apps/teacher/dist/*win-x64.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Teacher installer not found in apps/teacher/dist' }
+          Write-Host "Installing $($exe.Name) silently..."
+          $p = Start-Process $exe.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Teacher installer exited $($p.ExitCode)" }
+          $installed = "$env:LOCALAPPDATA\Programs\Proctify Teacher\Proctify Teacher.exe"
+          if (-not (Test-Path $installed)) { throw "Teacher exe missing after install: $installed" }
+          Write-Host 'Teacher installed OK; uninstalling...'
+          $un = "$env:LOCALAPPDATA\Programs\Proctify Teacher\Uninstall Proctify Teacher.exe"
+          if (Test-Path $un) {
+            $u = Start-Process $un -ArgumentList '/S' -Wait -PassThru
+            if ($u.ExitCode -ne 0) { throw "Teacher uninstaller exited $($u.ExitCode)" }
+          }
+      - name: Silent install, verify, uninstall (Student Kiosk)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem apps/student-kiosk/dist/*win-x64.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Student Kiosk installer not found in apps/student-kiosk/dist' }
+          Write-Host "Installing $($exe.Name) silently..."
+          $p = Start-Process $exe.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Student Kiosk installer exited $($p.ExitCode)" }
+          $installed = "$env:LOCALAPPDATA\Programs\Proctify Student Kiosk\Proctify Student Kiosk.exe"
+          if (-not (Test-Path $installed)) { throw "Student Kiosk exe missing after install: $installed" }
+          Write-Host 'Student Kiosk installed OK; uninstalling...'
+          $un = "$env:LOCALAPPDATA\Programs\Proctify Student Kiosk\Uninstall Proctify Student Kiosk.exe"
+          if (Test-Path $un) {
+            $u = Start-Process $un -ArgumentList '/S' -Wait -PassThru
+            if ($u.ExitCode -ne 0) { throw "Student Kiosk uninstaller exited $($u.ExitCode)" }
+          }

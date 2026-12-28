@@ -488,3 +488,8 @@ button, a.btn-primary, a.btn-secondary { transition: transform .08s ease, backgr
 button:active:not(:disabled) { transform: scale(.98); }
 button:disabled { opacity: .6; cursor: wait; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* Route change: content fades/slides in; shell stays mounted, background
+   never flashes white. Reduced-motion rules above disable this. */
+@keyframes route-in { from { opacity: .35; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.route-enter { animation: route-in .18s ease-out; }

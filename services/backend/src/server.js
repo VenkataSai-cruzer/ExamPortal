@@ -409,10 +409,18 @@ io.on('connection', (socket) => {
       if (!socket.deviceId) return;
       const cmdId = payload && payload.commandId;
       if (cmdId) {
-        let newStatus;
-        if (payload && payload.status === 'failed') newStatus = 'failed';
-        else newStatus = 'acked';
-        db.prepare(`UPDATE device_commands SET status = ?, acked_at = datetime('now') WHERE id = ? AND device_id = ?`).run(newStatus, cmdId, socket.deviceId);
+        // 'received' is progress, not completion: the command stays
+        // open until window_open ('started') / failed, so heartbeat
+        // redelivery and launch retry keep working exactly as before.
+        const ackStatus = payload && payload.status;
+        const { setLaunchState } = require('./utils/launchState');
+        if (ackStatus === 'received') setLaunchState(db, cmdId, 'received');
+        else {
+          db.prepare(`UPDATE device_commands SET status = ?, acked_at = datetime('now') WHERE id = ? AND device_id = ?`)
+            .run(ackStatus === 'failed' ? 'failed' : 'acked', cmdId, socket.deviceId);
+          if (ackStatus === 'failed') setLaunchState(db, cmdId, 'failed', 'Kiosk failed to open on this PC.');
+          else if (ackStatus === 'started') setLaunchState(db, cmdId, 'window_open');
+        }
       }
       io.to('admins').emit('kiosk:ack', { deviceId: socket.deviceId, commandId: cmdId, status: payload && payload.status });
     } catch (err) {}

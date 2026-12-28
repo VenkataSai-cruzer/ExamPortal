@@ -83,9 +83,15 @@ function startKiosksForPlan({ examId, planId, io, serverUrl, actorId, ip, onlyDe
   }
 
   const expiresAt = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
+  const { BATCH_SIZE, BATCH_MS } = require('./launchState');
   const started = db.transaction(() => {
     const out = [];
-    for (const { assignment: a } of eligible) {
+    eligible.forEach(({ assignment: a }, idx) => {
+      // Batched dispatch: batch 0 now, batch 1 after BATCH_MS, ...
+      // deliver_at also gates the heartbeat pull path so it cannot
+      // defeat the batching by delivering queued commands early.
+      const batchDelayMs = Math.floor(idx / BATCH_SIZE) * BATCH_MS;
+      const deliverAt = new Date(Date.now() + batchDelayMs).toISOString();
       const nonce = crypto.randomBytes(16).toString('hex');
       const token = jwt.sign(
         { deviceId: a.device_id, studentId: a.student_id, examId: Number(examId), nonce },
@@ -97,17 +103,24 @@ function startKiosksForPlan({ examId, planId, io, serverUrl, actorId, ip, onlyDe
          VALUES (?,?,?,?, 'pending', ?, ?)`
       ).run(a.device_id, examId, a.student_id, tokenHash, expiresAt, actorId);
       const cmdRes = db.prepare(
-        `INSERT INTO device_commands (device_id, command, payload, status) VALUES (?,?,?, 'sent')`
+        `INSERT INTO device_commands (device_id, command, payload, status, launch_state, launch_state_at, deliver_at)
+         VALUES (?,?,?, 'sent', 'queued', datetime('now'), ?)`
       ).run(a.device_id, 'START_KIOSK', JSON.stringify({
         examId, examTitle: exam.title, studentId: a.student_id, admission: a.admission_number,
-      }));
-      out.push({ deviceId: a.device_id, studentId: a.student_id, status: 'sent', assignmentToken: token, commandId: cmdRes.lastInsertRowid });
-    }
+      }), deliverAt);
+      out.push({ deviceId: a.device_id, studentId: a.student_id, status: 'sent', launchState: 'queued', batchDelayMs, assignmentToken: token, commandId: cmdRes.lastInsertRowid });
+    });
     return out;
   })();
 
+  const { setLaunchState } = require('./launchState');
   for (const r of started) {
-    if (io) {
+    const emitStart = () => {
+      // Only emit if still queued (not stopped/superseded meanwhile).
+      const cmd = db.prepare('SELECT launch_state, status FROM device_commands WHERE id = ?').get(r.commandId);
+      if (!cmd || cmd.status !== 'sent' || cmd.launch_state !== 'queued') return;
+      setLaunchState(db, r.commandId, 'sent');
+      if (!io) return;
       const a = assignments.find((x) => x.device_id === r.deviceId);
       io.to(`device:${r.deviceId}`).emit('kiosk:start', {
         commandId: r.commandId,
@@ -118,11 +131,17 @@ function startKiosksForPlan({ examId, planId, io, serverUrl, actorId, ip, onlyDe
         studentName: `${a.surname} ${a.first_name}`,
         assignmentToken: r.assignmentToken,
         serverUrl,
+        // Preload hint: assignment + lobby identity travel with the
+        // command so the agent can warm its Teacher connection/cache
+        // before the window loads the lobby page.
+        preload: { examId: exam.id, examTitle: exam.title, admissionNumber: a.admission_number },
       });
-    }
+    };
+    if (r.batchDelayMs > 0) { const t = setTimeout(emitStart, r.batchDelayMs); if (t.unref) t.unref(); }
+    else emitStart();
   }
   results.push(...started.map((r) => ({
-    deviceId: r.deviceId, studentId: r.studentId, admissionNumber: assignments.find((x)=>x.device_id===r.deviceId)?.admission_number, hostname: db.prepare('SELECT hostname,device_label FROM kiosk_devices WHERE device_id=?').get(r.deviceId)?.hostname || null, status: r.status, reason: 'Launch command sent to PC; waiting for kiosk to open.', assignmentToken: r.assignmentToken,
+    deviceId: r.deviceId, studentId: r.studentId, admissionNumber: assignments.find((x)=>x.device_id===r.deviceId)?.admission_number, hostname: db.prepare('SELECT hostname,device_label FROM kiosk_devices WHERE device_id=?').get(r.deviceId)?.hostname || null, status: r.status, launchState: r.batchDelayMs > 0 ? 'queued' : 'sent', commandId: r.commandId, reason: r.batchDelayMs > 0 ? 'Queued — starting in its batch.' : 'Launch command sent to PC; waiting for kiosk to open.', assignmentToken: r.assignmentToken,
   })));
   logActivity('admin', 'KIOSK_START', `exam=${examId} plan=${planId} sent=${started.length}`, ip || '');
   return { results, sent: started.length };

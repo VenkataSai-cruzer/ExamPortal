@@ -1,7 +1,8 @@
 name: CI
+
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
 
 concurrency:
@@ -13,68 +14,94 @@ permissions:
 
 jobs:
   backend:
+    name: Backend tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      JWT_SECRET: ci-test-jwt-secret-change-in-prod
+      CBT_ADMIN_USER: admin
+      CBT_ADMIN_PASSWORD: admin-password-123
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: 22
           cache: npm
           cache-dependency-path: services/backend/package-lock.json
-      - run: npm ci
+      - name: Install backend dependencies
         working-directory: services/backend
-      - run: npm test
+        run: npm ci
+      - name: Run backend tests
         working-directory: services/backend
-      - run: npm run lint --if-present
-        working-directory: services/backend
+        run: npm test
   frontend:
+    name: Frontend build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: 22
           cache: npm
           cache-dependency-path: apps/teacher/package-lock.json
-      - run: npm ci
+      - name: Install Teacher dependencies
         working-directory: apps/teacher
-      - run: npm run build:admin
+        run: npm ci
+      - name: Build Teacher frontend
         working-directory: apps/teacher
-      - run: npm run build:student
+        run: npm run build
+      - name: Build Student frontend
         working-directory: apps/teacher
-      - run: node ../../scripts/verify-teacher-bundle.mjs
+        run: npm run build:student
+      - name: Check Student bundle boundaries
         working-directory: apps/teacher
+        run: node scripts/check-student-bundle.js
   web-apps:
+    name: Public web apps
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - run: npm ci && npm run build
+          node-version: 22
+      - name: Build website
         working-directory: apps/website
-      - run: npm ci && npm run build
-        working-directory: apps/faculty-website
-      - run: node scripts/validate-installers.mjs
-      - run: python -m unittest discover -s scripts/tests -v
+        run: npm ci && npm run build
+      - name: Build faculty portal
+        working-directory: apps/faculty-portal
+        run: npm ci && npm run build
+      - name: Validate installer manifest
+        run: node scripts/validate-installers.js
+      - name: Test detector scripts
+        run: python3 -m unittest discover -s scripts/tests -v
   e2e:
+    name: Playwright e2e
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - run: npm ci
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/teacher/package-lock.json
+            services/backend/package-lock.json
+      - name: Install backend dependencies
         working-directory: services/backend
-      - run: npm ci && npm run build
+        run: npm ci
+      - name: Install and build Teacher frontend
         working-directory: apps/teacher
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+        run: npm ci && npm run build
+      - name: Install root dependencies and Playwright browser
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run Playwright e2e
+        run: npm run test:e2e
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4

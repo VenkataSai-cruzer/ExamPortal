@@ -1,9 +1,12 @@
 name: CI
-
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -11,79 +14,68 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
           cache: npm
           cache-dependency-path: services/backend/package-lock.json
-      - name: Install backend dependencies
+      - run: npm ci
         working-directory: services/backend
-        run: npm ci
-      - name: Run backend tests
+      - run: npm test
         working-directory: services/backend
-        env:
-          JWT_SECRET: ci-test-secret-at-least-32-characters-long
-          CBT_ADMIN_PASSWORD: admin12345
-        run: npm test
-
+      - run: npm run lint --if-present
+        working-directory: services/backend
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
           cache: npm
           cache-dependency-path: apps/teacher/package-lock.json
-      - name: Install frontend dependencies
+      - run: npm ci
         working-directory: apps/teacher
-        run: npm ci
-      - name: Build admin app
+      - run: npm run build:admin
         working-directory: apps/teacher
-        run: npm run build
-      - name: Build student app
+      - run: npm run build:student
         working-directory: apps/teacher
-        run: npm run build:student
-      - name: Verify student bundle contains no admin UI
-        run: node scripts/check-student-bundle.js
-
+      - run: node ../../scripts/verify-teacher-bundle.mjs
+        working-directory: apps/teacher
   web-apps:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with:
+          node-version: '22'
       - run: npm ci && npm run build
         working-directory: apps/website
       - run: npm ci && npm run build
-        working-directory: apps/faculty-portal
-      - run: node scripts/validate-installers.js
-      - run: python3 -m unittest discover -s services/detector -p 'test_*.py'
-
+        working-directory: apps/faculty-website
+      - run: node scripts/validate-installers.mjs
+      - run: python -m unittest discover -s scripts/tests -v
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - name: Install backend dependencies
+          node-version: '22'
+      - run: npm ci
         working-directory: services/backend
-        run: npm ci
-      - name: Install and build Teacher frontend
+      - run: npm ci && npm run build
         working-directory: apps/teacher
-        run: npm ci && npm run build
-      - name: Install Playwright
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-      - name: Run Playwright e2e tests
-        run: npm run test:e2e
-      - name: Upload Playwright report
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:

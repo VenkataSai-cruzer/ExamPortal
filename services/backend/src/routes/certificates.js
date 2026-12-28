@@ -49,7 +49,7 @@ function getActiveTemplate(exam) {
 }
 
 async function issueForAttempt(attempt, exam, admin, opts) {
-  const student = db.prepare('SELECT * FROM students WHERE id = ?').get(attempt.student_id);
+  const student = db.prepare('SELECT st.*, c.name as class_name FROM students st LEFT JOIN classes c ON c.id = st.class_id WHERE st.id = ?').get(attempt.student_id);
   if (!student) return { ok: false, reason: 'Student not found' };
   if (attempt.status !== 'submitted' && attempt.status !== 'auto_submitted') {
     return { ok: false, reason: 'Attempt not submitted' };
@@ -116,13 +116,23 @@ async function issueForAttempt(attempt, exam, admin, opts) {
   return { ok: true, certId: insert.lastInsertRowid, certNumber, templateId };
 }
 
+
+function classRank(certRow) {
+  try {
+    const r = db.prepare(`SELECT COUNT(*) + 1 AS rank FROM exam_attempts
+      WHERE exam_id = ? AND status IN ('submitted','auto_submitted') AND percentage > ?`)
+      .get(certRow.exam_id, certRow.percentage);
+    return r ? r.rank : null;
+  } catch (e) { return null; }
+}
+
 async function storeCertificatePdf(result, attempt, exam) {
   const certRow = db.prepare('SELECT * FROM certificates WHERE id = ?').get(result.certId);
   const tpl = result.templateId ? db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(result.templateId) : null;
-  const studentRow = db.prepare('SELECT * FROM students WHERE id = ?').get(attempt.student_id);
+  const studentRow = db.prepare('SELECT st.*, c.name as class_name FROM students st LEFT JOIN classes c ON c.id = st.class_id WHERE st.id = ?').get(attempt.student_id);
   const examRow = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(exam.id);
   const adminRow = getAdmin(certRow.issued_by);
-  const buf = await buildCertificatePdf({ cert: certRow, student: studentRow, exam: examRow, admin: adminRow, verifyUrl: certRow.qr_payload, template: tpl });
+  const buf = await buildCertificatePdf({ cert: { ...certRow, class_rank: classRank(certRow) }, student: studentRow, exam: examRow, admin: adminRow, verifyUrl: certRow.qr_payload, template: tpl });
   const fp = require('../utils/certStorage').save(certRow.certificate_number, buf);
   db.prepare('UPDATE certificates SET file_path = ? WHERE id = ?').run(fp, certRow.id);
 }
@@ -251,12 +261,12 @@ router.post('/:id/reissue', async (req, res) => {
   try {
     const certRow = db.prepare('SELECT * FROM certificates WHERE id = ?').get(result.certId);
     const tpl = result.templateId ? db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(result.templateId) : null;
-    const studentRow = db.prepare('SELECT * FROM students WHERE id = ?').get(certRow.student_id);
+    const studentRow = db.prepare('SELECT st.*, c.name as class_name FROM students st LEFT JOIN classes c ON c.id = st.class_id WHERE st.id = ?').get(certRow.student_id);
     const examRow = db.prepare('SELECT e.*, s.name as subject_name FROM exams e LEFT JOIN subjects s ON s.id = e.subject_id WHERE e.id = ?').get(certRow.exam_id);
     const adminRow = getAdmin(certRow.issued_by);
     const { buildCertificatePdf } = require('../utils/certificatePdf');
     const { save } = require('../utils/certStorage');
-    const buf = await buildCertificatePdf({ cert: certRow, student: studentRow, exam: examRow, admin: adminRow, verifyUrl: certRow.qr_payload, template: tpl });
+    const buf = await buildCertificatePdf({ cert: { ...certRow, class_rank: classRank(certRow) }, student: studentRow, exam: examRow, admin: adminRow, verifyUrl: certRow.qr_payload, template: tpl });
     const fp = save(certRow.certificate_number, buf);
     db.prepare('UPDATE certificates SET file_path = ? WHERE id = ?').run(fp, certRow.id);
   } catch (e) { console.error('Reissue PDF store failed:', e.message); }
@@ -290,19 +300,20 @@ router.get('/:id/download', async (req, res) => {
   if (!canAccessSubject(req.admin, cert.subject_id)) return res.status(403).json({ error: 'This exam belongs to another faculty subject.' });
   if (cert.status === 'revoked') return res.status(400).json({ error: 'Certificate is revoked and cannot be downloaded.' });
 
-  // Serve stored file if available
+  // Regenerate so already-issued certificates pick up the current
+  // design; the stored file remains the fallback if rendering fails.
   const { read } = require('../utils/certStorage');
-  let pdfBuffer = read(cert.certificate_number);
+  let pdfBuffer = null;
   if (!pdfBuffer) {
     const admin = getAdmin(cert.issued_by);
-    const student = db.prepare('SELECT * FROM students WHERE id = ?').get(cert.student_id);
+    const student = db.prepare('SELECT st.*, c.name as class_name FROM students st LEFT JOIN classes c ON c.id = st.class_id WHERE st.id = ?').get(cert.student_id);
     const exam = { title: cert.exam_title, scheduled_date: cert.scheduled_date, subject_name: cert.subject_name };
     const tpl = cert.template_id ? db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(cert.template_id) : null;
     try {
       const { buildCertificatePdf } = require('../utils/certificatePdf');
       const { save } = require('../utils/certStorage');
       pdfBuffer = await buildCertificatePdf({
-        cert,
+        cert: { ...cert, class_rank: classRank(cert) },
         student,
         exam,
         admin,
@@ -313,7 +324,8 @@ router.get('/:id/download', async (req, res) => {
       db.prepare('UPDATE certificates SET file_path = ? WHERE id = ?').run(fp, cert.id);
     } catch (err) {
       console.error('Certificate PDF generation failed:', err);
-      return res.status(500).json({ error: 'Failed to generate certificate PDF.' });
+      pdfBuffer = read(cert.certificate_number);
+      if (!pdfBuffer) return res.status(500).json({ error: 'Failed to generate certificate PDF.' });
     }
   }
   res.setHeader('Content-Type', 'application/pdf');
@@ -348,16 +360,16 @@ router.get('/exam/:examId/download-all', async (req, res) => {
   const { read } = require('../utils/certStorage');
   for (const cert of certs) {
     try {
-      let pdfBuffer = read(cert.certificate_number);
+      let pdfBuffer = null;
       if (!pdfBuffer) {
         const admin = getAdmin(cert.issued_by);
-        const student = db.prepare('SELECT * FROM students WHERE id = ?').get(cert.student_id);
+        const student = db.prepare('SELECT st.*, c.name as class_name FROM students st LEFT JOIN classes c ON c.id = st.class_id WHERE st.id = ?').get(cert.student_id);
         const exam = { title: cert.exam_title, scheduled_date: cert.scheduled_date, subject_name: cert.subject_name };
         const tpl = cert.template_id ? db.prepare('SELECT * FROM certificate_templates WHERE id = ?').get(cert.template_id) : null;
         const { buildCertificatePdf } = require('../utils/certificatePdf');
         const { save } = require('../utils/certStorage');
         pdfBuffer = await buildCertificatePdf({
-          cert,
+          cert: { ...cert, class_rank: classRank(cert) },
           student,
           exam,
           admin,
@@ -369,7 +381,9 @@ router.get('/exam/:examId/download-all', async (req, res) => {
       }
       archive.append(pdfBuffer, { name: `${cert.certificate_number}.pdf` });
     } catch (err) {
-      failures.push(`${cert.certificate_number}: ${err.message}`);
+      const stored = read(cert.certificate_number);
+      if (stored) archive.append(stored, { name: `${cert.certificate_number}.pdf` });
+      else failures.push(`${cert.certificate_number}: ${err.message}`);
     }
   }
 

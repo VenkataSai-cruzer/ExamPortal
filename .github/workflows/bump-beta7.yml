@@ -1,0 +1,23 @@
+name: Bump beta7
+on:
+  push:
+    branches: [chore/beta7-bump]
+    paths: ['.github/workflows/bump-beta7.yml']
+permissions:
+  contents: write
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/beta7-bump
+      - name: Bump version
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          grep -rl '2.0.0-beta.6' --include='package.json' --include='package-lock.json' . | xargs sed -i 's/2.0.0-beta.6/2.0.0-beta.7/g'
+          git rm .github/workflows/bump-beta7.yml
+          git add -A
+          git commit -m "Bump version to v2.0.0-beta.7"
+          git push origin HEAD:chore/beta7-bump

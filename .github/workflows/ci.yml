@@ -14,13 +14,8 @@ permissions:
 
 jobs:
   backend:
-    name: Backend tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      JWT_SECRET: ci-test-jwt-secret-change-in-prod
-      CBT_ADMIN_USER: admin
-      CBT_ADMIN_PASSWORD: admin-password-123
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,9 +28,12 @@ jobs:
         run: npm ci
       - name: Run backend tests
         working-directory: services/backend
+        env:
+          JWT_SECRET: ci-test-secret-at-least-32-characters-long
+          CBT_ADMIN_PASSWORD: admin12345
         run: npm test
+
   frontend:
-    name: Frontend build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -45,39 +43,33 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/teacher/package-lock.json
-      - name: Install Teacher dependencies
+      - name: Install frontend dependencies
         working-directory: apps/teacher
         run: npm ci
-      - name: Build Teacher frontend
+      - name: Build admin app
         working-directory: apps/teacher
         run: npm run build
-      - name: Build Student frontend
+      - name: Build student app
         working-directory: apps/teacher
         run: npm run build:student
-      - name: Check Student bundle boundaries
-        working-directory: apps/teacher
+      - name: Verify student bundle contains no admin UI
         run: node scripts/check-student-bundle.js
+
   web-apps:
-    name: Public web apps
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Build website
+        with: { node-version: 22 }
+      - run: npm ci && npm run build
         working-directory: apps/website
-        run: npm ci && npm run build
-      - name: Build faculty portal
+      - run: npm ci && npm run build
         working-directory: apps/faculty-portal
-        run: npm ci && npm run build
-      - name: Validate installer manifest
-        run: node scripts/validate-installers.js
-      - name: Test detector scripts
-        run: python3 -m unittest discover -s scripts/tests -v
+      - run: node scripts/validate-installers.js
+      - run: python3 -m unittest discover -s services/detector -p 'test_*.py'
+
   e2e:
-    name: Playwright e2e
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -86,23 +78,20 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/teacher/package-lock.json
-            services/backend/package-lock.json
+          cache-dependency-path: package-lock.json
       - name: Install backend dependencies
         working-directory: services/backend
         run: npm ci
       - name: Install and build Teacher frontend
         working-directory: apps/teacher
         run: npm ci && npm run build
-      - name: Install root dependencies and Playwright browser
+      - name: Install Playwright
         run: |
           npm ci
           npx playwright install --with-deps chromium
-      - name: Run Playwright e2e
+      - name: Run Playwright e2e tests
         run: npm run test:e2e
-      - name: Upload Playwright report on failure
+      - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
         with:

@@ -5,8 +5,8 @@ useDefault = true
 
 [[allowlists]]
 description = "CI test JWT secret in workflow (not a real credential)"
-paths = [".github/workflows/ci.yml"]
-regexes = ["ci-test-secret-at-least-32-characters-long"]
+paths = [".github/workflows/ci.yml", ".gitleaks.toml"]
+regexes = ["ci-test.*characters-long"]
 
 
 

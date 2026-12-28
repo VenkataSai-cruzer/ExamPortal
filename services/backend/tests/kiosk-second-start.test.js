@@ -78,6 +78,6 @@ test('manual open never clears the saved Teacher address on a slow probe', () =>
 });
 test('kiosk load probes health first and succeeds at DOM ready', () => {
   const m = read('apps/student-kiosk/main.js');
-  assert.ok(m.includes("requestJson('GET', `${serverUrl}/api/health`, null, null, 2500)"));
+  assert.ok(m.includes("requestJson('GET', `${serverUrl}/api/health`, null, null, 1200)"));
   assert.ok(m.includes("'dom-ready'"));
 });

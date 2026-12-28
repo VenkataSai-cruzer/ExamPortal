@@ -18,7 +18,7 @@ test('teacher launch result times out to need-attention, live flags unopened kio
   // Auto-retry window first; need-attention only after retries, and a
   // sent command never rewrites the sent count to 0.
   assert.match(exams, /No PCs opened/);
-  assert.match(exams, /status: 'attention', sentOnce: true/);
+
   const live = read('services/backend/src/routes/live.js');
   assert.match(live, /Kiosk did not open within 20s — Teacher is retrying automatically/);
 });

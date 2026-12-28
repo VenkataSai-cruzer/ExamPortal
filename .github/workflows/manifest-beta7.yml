@@ -1,0 +1,30 @@
+name: Manifest beta7
+on:
+  push:
+    branches: [chore/manifest-beta7]
+    paths: ['.github/workflows/manifest-beta7.yml']
+permissions:
+  contents: write
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/manifest-beta7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Update manifest and feed
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          sed -i "s/headers: {/headers: { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN,/" apps/website/scripts/update-release-manifest.mjs
+          node apps/website/scripts/update-release-manifest.mjs v2.0.0-beta.7
+          git checkout -- apps/website/scripts/update-release-manifest.mjs
+          git rm .github/workflows/manifest-beta7.yml
+          git add -A
+          git commit -m "Update manifest and feed to v2.0.0-beta.7"
+          git push origin HEAD:chore/manifest-beta7

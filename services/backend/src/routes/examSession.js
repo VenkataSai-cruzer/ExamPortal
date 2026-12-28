@@ -133,6 +133,7 @@ router.get('/available', (req, res) => {
           examId: e.id, studentId: student.id, deviceId: binding.deviceId,
         });
         presence = confirmed.row;
+        require('../utils/launchState').markLobbyReady(db, e.id, binding.deviceId);
         if (confirmed.changed) {
           logActivity(req.student.admissionNumber, 'IDENTITY_CONFIRMED',
             `exam=${e.id} system=${binding.device.system_number || binding.deviceId} (lobby connected)`, req.ip);
@@ -214,6 +215,7 @@ router.post('/:examId/confirm-presence', (req, res) => {
   const { row, changed } = confirmPresence(db, {
     examId: exam.id, studentId: student.id, deviceId: binding.deviceId,
   });
+  require('../utils/launchState').markLobbyReady(db, exam.id, binding.deviceId);
   if (changed) {
     logActivity(req.student.admissionNumber, 'IDENTITY_CONFIRMED',
       `exam=${exam.id} system=${binding.device.system_number || binding.deviceId} (lobby connected)`, req.ip);

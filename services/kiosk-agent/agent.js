@@ -58,6 +58,16 @@ function writeFileAtomic(file, content, mode) {
 // Every Teacher request gets a hard timeout: a hung fetch (Teacher PC
 // off, IP now black-holed) otherwise stalls registration/heartbeat for
 // minutes and Start/Stop commands never arrive.
+// Connection reuse: one keep-alive pool to the Teacher so heartbeat,
+// acks and preload share TLS/TCP instead of a fresh handshake each
+// time (30 PCs handshaking at once is part of the lobby-open load).
+try {
+  const { Agent, setGlobalDispatcher } = require('undici');
+  setGlobalDispatcher(new Agent({
+    connections: 4, keepAliveTimeout: 30000, keepAliveMaxTimeout: 60000,
+    connect: { rejectUnauthorized: false },
+  }));
+} catch (e) { /* older Node without undici export: default pool */ }
 function fetchTeacher(url, options = {}) {
   return fetch(url, { ...options, signal: AbortSignal.timeout(8000) });
 }
@@ -522,6 +532,15 @@ let pendingLaunchTimer = null;
 let lastStopAt = 0;
 function handleStart(payload) {
   if (!claimCommand(payload, 'started')) return; // socket + heartbeat both delivered
+  // Real-time state for Teacher: command received on this PC, then
+  // preload — warm the Teacher connection + lobby page cache while
+  // the window spawns, so lobby load is not a cold TLS+download.
+  if (payload && payload.commandId) deviceAck(payload.commandId, 'received');
+  const warmUrl = (payload && payload.serverUrl) || serverUrl;
+  if (warmUrl) {
+    fetchTeacher(`${warmUrl}/student-app/`, { method: 'GET' })
+      .then((r) => r.arrayBuffer()).catch(() => {});
+  }
   intentionalStop = false;
   restartCount = 0;
   activePayload = payload || {};

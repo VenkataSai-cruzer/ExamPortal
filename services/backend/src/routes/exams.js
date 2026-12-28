@@ -878,6 +878,16 @@ router.post('/:id/unpublish-seating', (req, res) => {
   res.json({ message: 'Back to Draft. Edit exam/seating, then Start Kiosk when ready.', flow_state: 'draft' });
 });
 
+// Real-time per-PC launch status: queued/sent/received/window_open/
+// loading/lobby_ready/failed with honest counts (lobby = ready only).
+router.get('/:id/launch-status', (req, res) => {
+  const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
+  if (!exam) return res.status(404).json({ error: 'Exam not found.' });
+  if (!requireExamAccess(req, res, exam)) return;
+  const { launchStatusForExam } = require('../utils/launchState');
+  res.json({ flow_state: exam.flow_state || 'draft', ...launchStatusForExam(db, exam.id) });
+});
+
 // Start Exam: release questions to the waiting lobby.
 router.post('/:id/start-exam', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(req.params.id);
@@ -893,10 +903,13 @@ router.post('/:id/start-exam', (req, res) => {
   const expectedPresent = Math.max(0, studentsTotal - presence.absent);
   const notConfirmed = Math.max(0, expectedPresent - presence.confirmed);
   if (notConfirmed > 0 && req.body?.confirmOverride !== true) {
+    // Gate detail from real launch states: loading PCs are not ready,
+    // failed PCs need attention — never lumped into one vague count.
+    const launch = require('../utils/launchState').launchStatusForExam(db, exam.id);
     return res.status(409).json({
-      error: `${notConfirmed} of ${expectedPresent} expected student(s) are not in the lobby yet (${presence.confirmed} confirmed, ${presence.absent} absent). Wait for them, mark absent, or start anyway.`,
+      error: `${notConfirmed} of ${expectedPresent} expected student(s) are not in the lobby yet (${presence.confirmed} in lobby, ${launch.counts.loading + launch.counts.queued} still loading, ${launch.counts.failed} failed, ${presence.absent} absent). Wait for them, mark absent, or start anyway.`,
       code: 'LOBBY_NOT_READY', expectedPresent, confirmed: presence.confirmed,
-      notConfirmed, absent: presence.absent,
+      notConfirmed, absent: presence.absent, launchCounts: launch.counts,
     });
   }
   const autoBackup = fireAutoBackup('before-start-exam', exam, req);

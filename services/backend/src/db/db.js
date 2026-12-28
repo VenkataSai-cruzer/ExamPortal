@@ -64,6 +64,12 @@ addColumnIfMissing('exams', 'results_published_at', 'TEXT');
 addColumnIfMissing('exams', 'is_released', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('exams', 'released_at', 'TEXT');
 addColumnIfMissing('exams', 'common_ends_at', 'TEXT');
+// Per-PC Start Kiosk launch state (queued/sent/received/window_open/
+// loading/lobby_ready/failed) + batched dispatch time. Additive only.
+addColumnIfMissing('device_commands', 'launch_state', 'TEXT');
+addColumnIfMissing('device_commands', 'launch_state_at', 'TEXT');
+addColumnIfMissing('device_commands', 'launch_detail', 'TEXT');
+addColumnIfMissing('device_commands', 'deliver_at', 'TEXT');
 // Rollback: remove adaptive columns added by Milestone 12 (safe, preserves data)
 function dropColumnIfPresent(table, column) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);

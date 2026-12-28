@@ -409,7 +409,9 @@ export default function AdminLayout() {
                 <NavLink to="/admin/system-updates" className="btn-primary btn-sm">Update now</NavLink>
               </div>
             )}
-            <Outlet />
+            <div key={pathname} className="route-enter">
+              <Outlet />
+            </div>
           </div>
         </main>
 

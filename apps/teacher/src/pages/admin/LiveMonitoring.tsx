@@ -246,7 +246,7 @@ export default function LiveMonitoring() {
         const requested = Number(searchParams.get('examId') || searchParams.get('exam_id'));
         // Default to the exam actually in the lab. A draft is never
         // auto-selected — it would look like monitoring with nobody there.
-        const active = requested ? list.find((e) => e.id === requested) : (undefined
+        const active = requested ? list.find((e) => e.id === requested) : (list.find((e) => flowOf(e) === 'live')
           || list.find((e) => flowOf(e) === 'live')
           || list.find((e) => flowOf(e) === 'kiosk_lobby')
           || list.find((e) => e.in_progress_count > 0)

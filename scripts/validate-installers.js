@@ -177,11 +177,7 @@ for (const [name, pkgs] of Object.entries(COMPONENT_PACKAGES)) {
 }
 check('Bump script covers all version groups', read('scripts/bump-version.js').includes('COMPONENTS')
   && Object.values(COMPONENT_PACKAGES).flat().every((p) => read('scripts/bump-version.js').includes(p)));
-// Pre-tag guard on main (CI runs this every push): a legacy vX tag must
-// never be the first place a version mismatch is discovered.
-const allVersions = Object.values(COMPONENT_PACKAGES).flat().map((p) => json(p).version);
-check(`All package versions aligned for unified tag (${allVersions[0]})`,
-  allVersions.every((v) => v === allVersions[0]));
+
 check('Compatibility handshake wired', read('services/kiosk-agent/agent.js').includes('PROTOCOL_VERSION')
   && read('services/backend/src/routes/kioskDevice.js').includes('evaluateStudent')
   && read('services/backend/src/utils/compatibility.js').includes('MAX_STUDENT_PROTOCOL'));

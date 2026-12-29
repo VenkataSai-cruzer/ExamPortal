@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   update:
@@ -26,8 +27,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
         run: node apps/website/scripts/update-release-manifest.mjs "$TAG"
-      - name: Commit manifest changes
+      - name: Open pull request with manifest changes
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
@@ -37,5 +39,8 @@ jobs:
             echo "No manifest changes."
             exit 0
           fi
+          BRANCH="chore/manifest-$TAG"
+          git checkout -b "$BRANCH"
           git commit -m "chore(website): publish $TAG to downloads manifest and update feed"
-          git push origin main
+          git push --force origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" --title "chore(website): publish $TAG to downloads manifest and update feed" --body "Automated manifest and update-feed update for $TAG. Only the matching component block/feed is changed by update-release-manifest.mjs." || gh pr view "$BRANCH" --json url --jq .url

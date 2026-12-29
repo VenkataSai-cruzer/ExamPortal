@@ -4,6 +4,7 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 import { useToast } from '../../context/ToastContext';
 import Modal from '../../components/Modal';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import PasswordField from '../../components/PasswordField';
 import { ClassItem, Subject, ActivityLogEntry } from '../../types';
 
 type Tab = 'profile' | 'faculty' | 'academic' | 'backup' | 'activity';
@@ -286,16 +287,16 @@ function ProfileTab() {
         <h2 className="font-semibold text-gray-900">Change Password</h2>
         <div>
           <label className="label">Current Password</label>
-          <input type="password" className="input" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required autoComplete="current-password" />
+          <PasswordField value={currentPassword} onChange={setCurrentPassword} required autoComplete="current-password" />
         </div>
         <div>
           <label className="label">New Password</label>
-          <input type="password" className="input" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={8} required autoComplete="new-password" />
+          <PasswordField value={newPassword} onChange={setNewPassword} minLength={8} required autoComplete="new-password" />
           <p className="text-xs text-gray-400 mt-1">At least 8 characters.</p>
         </div>
         <div>
           <label className="label">Confirm New Password</label>
-          <input type="password" className="input" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} minLength={8} required autoComplete="new-password" />
+          <PasswordField value={confirmPassword} onChange={setConfirmPassword} minLength={8} required autoComplete="new-password" />
           {confirmPassword && newPassword !== confirmPassword && <p className="text-xs text-red-600 mt-1">Passwords do not match.</p>}
         </div>
         {pwError && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{pwError}</div>}
@@ -390,7 +391,7 @@ function TwoFactorCard() {
         <div className="space-y-3">
           <div>
             <label className="label">Confirm password to disable</label>
-            <input type="password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <PasswordField value={password} onChange={setPassword} autoComplete="current-password" />
           </div>
           <button className="btn-danger" disabled={busy || !password} onClick={disable}>Disable 2FA</button>
         </div>

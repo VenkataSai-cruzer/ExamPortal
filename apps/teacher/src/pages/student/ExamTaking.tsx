@@ -758,7 +758,6 @@ export default function ExamTaking() {
           {identityLine && <p className="text-gray-700 text-sm font-medium mt-2">{identityLine}</p>}
           <p className="text-gray-600 text-sm mt-2">Please check the name and roll number above are yours, then wait on this screen. There is nothing you need to do yet.</p>
           <p className="text-gray-500 text-xs mt-4" role="status" aria-live="polite">This page will open your exam automatically when your teacher starts it.</p>
-          <button className="btn-ghost w-full mt-6 min-h-[44px]" onClick={() => { try { localStorage.removeItem('cbt_assignment_token'); localStorage.removeItem('cbt_student_token'); localStorage.removeItem('cbt_student'); } catch {} (window as any).kiosk?.closeKiosk?.(); navigate('/student/dashboard'); }}>Done — close kiosk</button>
         </div>
       </div>
     );
@@ -772,7 +771,6 @@ export default function ExamTaking() {
           <p className="text-red-700 text-sm font-medium mb-2">{error}</p>
           <p className="text-gray-600 text-sm mb-5">Your answers so far are safe. Try again, and if this keeps happening, raise your hand and tell your teacher.</p>
           <button className="btn-primary w-full min-h-[44px]" onClick={() => setLoadAttempt((n) => n + 1)}>Try again</button>
-          <button className="btn-ghost w-full mt-2 min-h-[44px]" onClick={() => { try { localStorage.removeItem('cbt_assignment_token'); localStorage.removeItem('cbt_student_token'); localStorage.removeItem('cbt_student'); } catch {} (window as any).kiosk?.closeKiosk?.(); navigate('/student/dashboard'); }}>Done — close kiosk</button>
         </div>
       </div>
     );

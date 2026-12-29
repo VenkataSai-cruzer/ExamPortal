@@ -395,17 +395,6 @@ export default function Results() {
               <button className="btn-ghost" onClick={() => setRegradeTarget(null)} disabled={busyAction}>Cancel</button>
               <button className="btn-primary" disabled={busyAction || !regradeReason.trim() || regradeOption === regradeTarget.correct_option} onClick={handleRegrade}>{busyAction ? 'Regrading…' : 'Regrade all attempts'}</button>
             </div>
-            {reviewData.questions.some((q: any) => q.question_type === 'descriptive') && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
-                <p className="text-xs text-gray-400 max-w-md">
-                  Saving marks recomputes the final score. Results can be published and certificates
-                  generated once every descriptive answer is marked.
-                </p>
-                <button className="btn-primary" disabled={markingBusy} onClick={saveMarking}>
-                  {markingBusy ? 'Saving…' : 'Save marks'}
-                </button>
-              </div>
-            )}
           </div>
         )}
       </Modal>
@@ -479,6 +468,18 @@ export default function Results() {
                 </div>
               ))}
             </div>
+
+            {reviewData.questions.some((q: any) => q.question_type === 'descriptive') && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+                <p className="text-xs text-gray-400 max-w-md">
+                  Saving marks recomputes the final score. Results can be published and certificates
+                  generated once every descriptive answer is marked.
+                </p>
+                <button className="btn-primary" disabled={markingBusy} onClick={saveMarking}>
+                  {markingBusy ? 'Saving…' : 'Save marks'}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </Modal>

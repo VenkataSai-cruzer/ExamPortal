@@ -9,6 +9,7 @@ const { logActivity } = require('../utils/activityLog');
 const { liveExamState } = require('../utils/liveExam');
 
 const router = express.Router();
+const installedVersion = () => process.env.CBT_APP_VERSION || require('../../package.json').version;
 router.use(requireAdmin);
 
 const { DATA_DIR } = db;
@@ -208,7 +209,7 @@ router.get('/', (req, res) => {
       const verified = r.status !== 'detected' && downloaded;
       return { ...r, manifest, approved: !!approval, approval: approval || null, packages: pkgs, downloaded, verified, changed_components: (manifest.components || []).map((c) => c.component) };
     });
-    res.json({ releases, installedVersion: process.env.CBT_APP_VERSION || '1.0.0' });
+    res.json({ releases, installedVersion: installedVersion() });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -360,7 +361,7 @@ router.post('/:id/install', requireFacultyScope, async (req, res) => {
     }
 
     // version compatibility
-    const current = process.env.CBT_APP_VERSION || '1.0.0';
+    const current = installedVersion();
     for (const c of manifest.components || []) {
       if (c.min_version && compareVersions(current, c.min_version) < 0) {
         return res.status(400).json({ error: `Version incompatible: current ${current} < required ${c.min_version} for ${c.component}` });

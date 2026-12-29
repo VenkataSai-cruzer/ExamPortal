@@ -11,7 +11,7 @@ export default function DownloadsPage() {
         <p className="eyebrow">Downloads</p>
         <h1>Lab downloads</h1>
         <p className="muted lead">
-          When the first release is published, install once per lab: Proctify Teacher on the lab teacher PC
+          Install once per lab: Proctify Teacher on the lab teacher PC
           and Student Kiosk on every student PC — the Windows (.exe) pair for a Windows lab,
           or the Linux (.deb) pair for a Linux lab. The same exam package works in either lab. Faculty preparation needs no
           installation — sign in to the Faculty Portal from any browser.

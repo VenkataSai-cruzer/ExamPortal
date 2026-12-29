@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.0.0-beta.9',
+    date: '2026-12-29',
+    channel: 'beta',
+    highlights: [
+      'Cleanup batch: password Show/Hide everywhere, descriptive marking save fixed',
+      'Students can no longer close the kiosk before the exam starts',
+      'Honest version reporting and updated downloads copy',
+    ],
+  },
+  {
     version: '0.1.0-beta.5',
     date: '2026-12-25',
     channel: 'beta',

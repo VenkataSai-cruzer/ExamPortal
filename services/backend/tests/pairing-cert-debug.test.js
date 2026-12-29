@@ -13,5 +13,5 @@ test('status requires pairing code, no env vars', () => {
 });
 test('stale cert deep-link cannot pin empty exam', () => {
   const s=fs.readFileSync(path.join(root,'apps/teacher/src/pages/admin/Certificates.tsx'),'utf8');
-  assert.match(s,/!manuallySelected\.current\) setExamId\(fallback\)/);
+  assert.match(s,/if \(!keepSelection && !manuallySelected\.current\) \{\s*setExamId\(fallback\)/);
 });

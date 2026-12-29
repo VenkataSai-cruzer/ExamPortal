@@ -195,13 +195,13 @@ export default function App() {
     }
   }, [mode]);
 
-  const removeRow = useCallback(async (table: TableName, id: string) => { const removeKey = table + ':' + id; if (removingRef.current.has(removeKey)) return; removingRef.current.add(removeKey); try {
+  const removeRow = useCallback(async (table: TableName, id: string) => { const removeKey = table + ':' + id; if (removingRef.current.has(removeKey)) return; removingRef.current.add(removeKey); setBanner('Deleting… please wait.'); try {
     setData((prev) => ({ ...prev, [table]: (prev[table] as any[]).filter((r) => r.id !== id) }));
     if (mode === 'supabase') {
       try { await deleteRemote(table, id, facultyId); }
       catch (e: any) { setBanner(`Deleted in this browser, but online delete failed: ${e.message}`); throw e; }
     }
-  } finally { removingRef.current.delete(removeKey); } }, [mode, facultyId]);
+  } finally { removingRef.current.delete(removeKey); setBanner((b) => (b === 'Deleting… please wait.' ? '' : b)); } }, [mode, facultyId]);
 
   if (window.location.pathname !== '/') return <PortalNotFound />;
   if (loading) return <div className="center-page"><p className="muted">Loading Faculty Portal…</p></div>;

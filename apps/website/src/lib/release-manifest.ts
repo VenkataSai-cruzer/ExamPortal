@@ -25,15 +25,15 @@ export interface ComponentRelease {
 
 export const COMPONENT_MANIFESTS: Record<'teacher' | 'student', ComponentRelease> = {
   teacher: {
-    version: '2.0.0-beta.10',
-    tag: 'v2.0.0-beta.10',
+    version: '2.0.0-beta.11',
+    tag: 'teacher-v2.0.0-beta.11',
     prerelease: true,
-    publishedAt: '2026-12-29T04:50:08Z',
-    sha256Url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.10/SHA256SUMS.txt',
+    publishedAt: '2026-12-29T07:03:47Z',
+    sha256Url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/teacher-v2.0.0-beta.11/SHA256SUMS.txt',
     assets: [
-      { name: 'Proctify-Teacher-2.0.0-beta.10-linux-amd64.deb', size: 157277742, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.10/Proctify-Teacher-2.0.0-beta.10-linux-amd64.deb' },
-      { name: 'Proctify-Teacher-2.0.0-beta.10-linux-x86_64.AppImage', size: 236668657, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.10/Proctify-Teacher-2.0.0-beta.10-linux-x86_64.AppImage' },
-      { name: 'Proctify-Teacher-2.0.0-beta.10-win-x64.exe', size: 164829740, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/v2.0.0-beta.10/Proctify-Teacher-2.0.0-beta.10-win-x64.exe' },
+      { name: 'Proctify-Teacher-2.0.0-beta.11-linux-amd64.deb', size: 186856532, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/teacher-v2.0.0-beta.11/Proctify-Teacher-2.0.0-beta.11-linux-amd64.deb' },
+      { name: 'Proctify-Teacher-2.0.0-beta.11-linux-x86_64.AppImage', size: 205957981, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/teacher-v2.0.0-beta.11/Proctify-Teacher-2.0.0-beta.11-linux-x86_64.AppImage' },
+      { name: 'Proctify-Teacher-2.0.0-beta.11-win-x64.exe', size: 164354584, url: 'https://github.com/VenkataSai-cruzer/ExamPortal/releases/download/teacher-v2.0.0-beta.11/Proctify-Teacher-2.0.0-beta.11-win-x64.exe' },
     ],
   },
   student: {

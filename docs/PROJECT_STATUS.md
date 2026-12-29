@@ -1,6 +1,6 @@
 # College CBT Examination System - Project Status
 
-Last updated: 2026-12-07
+Last updated: 2026-12-29 (v2.0.0-beta.10; lab proof and Supabase items remain open)
 
 ## Summary
 Centralized, LAN-based Computer-Based Testing system. Admin web portal + Electron kiosk student app + Node/Express backend + SQLite. Milestones 1-17 in progress.

@@ -210,7 +210,7 @@ Both Excel (`.xlsx`) and CSV files are accepted from the Import buttons in the S
 
 - **Students can't connect:** Make sure the server computer's firewall allows inbound connections on port 3000, and that all computers are on the same network (not on separate guest/main Wi-Fi networks, which some routers isolate from each other).
 - **"Not enough questions in the pool" when publishing an exam:** Add more questions to the question bank for that subject/class before publishing, or lower the exam's question count.
-- **Forgot the admin password:** There's currently no self-service password-reset flow for the single admin account — restore from a database backup taken before the password was changed, or reset the `password_hash` column directly in `backend/data/cbt.db` using a SQLite browser tool.
+- **Forgot the admin password:** There's currently no self-service password-reset flow for the single admin account — restore from a database backup taken before the password was changed, or reset the `password_hash` column directly in `services/backend/data/cbt.db` using a SQLite browser tool.
 
 ## Documentation
 
@@ -254,7 +254,7 @@ By default the server runs over plain HTTP, which means passwords and login
 tokens are visible to anyone who can sniff the lab network. Enable TLS:
 
 ```bash
-node scripts/generate-lan-cert.js   # creates backend/certs/cert.pem + key.pem
+node scripts/generate-lan-cert.js   # creates services/backend/certs/cert.pem + key.pem
 # add the printed CBT_TLS_CERT_FILE / CBT_TLS_KEY_FILE lines to services/backend/.env
 npm run start                       # now https://<server-ip>:3000
 ```

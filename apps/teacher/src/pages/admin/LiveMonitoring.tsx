@@ -246,12 +246,12 @@ export default function LiveMonitoring() {
         const requested = Number(searchParams.get('examId') || searchParams.get('exam_id'));
         // Default to the exam actually in the lab. A draft is never
         // auto-selected — it would look like monitoring with nobody there.
-        const active = list.find((e) => e.id === requested)
+        const active = requested ? list.find((e) => e.id === requested) : (undefined
           || list.find((e) => flowOf(e) === 'live')
           || list.find((e) => flowOf(e) === 'kiosk_lobby')
           || list.find((e) => e.in_progress_count > 0)
           || list.find((e) => flowOf(e) === 'seating_published')
-          || list.find((e) => flowOf(e) === 'ended');
+          || list.find((e) => flowOf(e) === 'ended'));
         if (active) setExamId(active.id);
       }
     }).catch(() => setError('Could not load exams. Refresh the page to retry.'))

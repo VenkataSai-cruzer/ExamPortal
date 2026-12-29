@@ -6,7 +6,7 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 test('certificates default cannot be pinned by stale URL', () => {
   const s = read('apps/teacher/src/pages/admin/Certificates.tsx');
   assert.match(s, /const \[examId, setExamId\] = useState\(''\)/);
-  assert.match(s, /if \(!keepSelection && !manuallySelected\.current\) setExamId\(fallback\)/);
+  assert.match(s, /if \(!keepSelection && !manuallySelected\.current\) \{\s*setExamId\(fallback\)/);
   assert.match(s, /if \(manuallySelected\.current\) setSearchParams/);
 });
 

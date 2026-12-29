@@ -63,7 +63,7 @@ export default function Results() {
       setExams(list);
       // Keep a valid deep-link (?examId=); otherwise open the most
       // recently conducted ended exam (shared default with Certificates).
-      if (!list.some((e) => String(e.id) === examId)) setExamId(defaultResultsExamId(list));
+      if (!examId && !list.some((e) => String(e.id) === String(examId))) setExamId(defaultResultsExamId(list)); else if (examId && !list.some((e) => String(e.id) === String(examId))) setLoadError('That exam link does not match an exam. Choose an exam above.');
       if (list.length === 0) setLoading(false);
     }).catch((err) => { setLoadError(apiErrorMessage(err)); setLoading(false); })
       .finally(() => setExamsLoading(false));

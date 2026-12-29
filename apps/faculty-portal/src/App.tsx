@@ -174,7 +174,7 @@ export default function App() {
     setMode(null); setProfile(null); setData(emptyData()); setBanner(''); setSyncNote('');
   };
 
-  const applyUpserts = useCallback(async (entries: [TableName, any][]) => {
+  const removingRef = useRef<Set<string>>(new Set()); const applyUpserts = useCallback(async (entries: [TableName, any][]) => {
     setData((prev) => {
       const next = { ...prev };
       for (const [table, row] of entries) {
@@ -195,13 +195,13 @@ export default function App() {
     }
   }, [mode]);
 
-  const removeRow = useCallback(async (table: TableName, id: string) => {
+  const removeRow = useCallback(async (table: TableName, id: string) => { const removeKey = table + ':' + id; if (removingRef.current.has(removeKey)) return; removingRef.current.add(removeKey); try {
     setData((prev) => ({ ...prev, [table]: (prev[table] as any[]).filter((r) => r.id !== id) }));
     if (mode === 'supabase') {
       try { await deleteRemote(table, id, facultyId); }
       catch (e: any) { setBanner(`Deleted in this browser, but online delete failed: ${e.message}`); throw e; }
     }
-  }, [mode, facultyId]);
+  } finally { removingRef.current.delete(removeKey); } }, [mode, facultyId]);
 
   if (window.location.pathname !== '/') return <PortalNotFound />;
   if (loading) return <div className="center-page"><p className="muted">Loading Faculty Portal…</p></div>;

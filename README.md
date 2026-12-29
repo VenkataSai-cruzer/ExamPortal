@@ -93,8 +93,8 @@ You need [Node.js](https://nodejs.org) 22+ installed on the server computer (see
 
 ```bash
 # 1. Configure the backend (required secrets)
-cp services/services/backend/.env.example services/services/backend/.env
-#    then edit services/services/backend/.env: set JWT_SECRET and CBT_ADMIN_PASSWORD
+cp services/backend/.env.example services/backend/.env
+#    then edit services/backend/.env: set JWT_SECRET and CBT_ADMIN_PASSWORD
 
 # 2. Install dependencies for every part of the project
 npm run install:all

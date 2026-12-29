@@ -7,7 +7,7 @@ test('certificates default cannot be pinned by stale URL', () => {
   const s = read('apps/teacher/src/pages/admin/Certificates.tsx');
   assert.match(s, /const \[examId, setExamId\] = useState\(''\)/);
   assert.match(s, /setExamId\(list\.some\(\(e\) => String\(e\.id\) === deepLinkId\.current\) \? deepLinkId\.current : fallback\)/);
-  assert.match(s, /if \(manuallySelected\.current\) setSearchParams/);
+  assert.match(s, /if \(manuallySelected\.current \|\| deepLinkId\.current\) setSearchParams/);
 });
 
 test('hybrid loading chips neutral and stale replies ignored', () => {

@@ -24,7 +24,7 @@ export const FAQS: Array<[string, string]> = [
   ['Our lab is Ubuntu, not Windows. Does Proctify work?',
     'Yes. A Linux lab installs the two .deb files — Proctify Teacher on the teacher PC and Student Kiosk on each student PC, double-click to install. The screens, flow and features are the same as the Windows lab, and the same exam package works in either lab.'],
   ['Does Proctify cost anything?',
-    'There is no licence fee for colleges for educational use. The first public installer release is still pending; no invitation is required. Contact support to ask about first-release availability or a first lab rollout.'],
+    'Beta installers are available on the Downloads page. Use is governed by the licence in the repository (currently all rights reserved, with no licence granted except with prior written permission); contact support before a lab rollout so the terms for your college are clear.'],
 ];
 
 export default function Faq({ limit }: { limit?: number }) {

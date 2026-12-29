@@ -3,7 +3,7 @@
 //
 //   node scripts/generate-lan-cert.js
 //
-// Writes backend/certs/cert.pem + backend/certs/key.pem (gitignored) with
+// Writes services/backend/certs/cert.pem + services/backend/certs/key.pem (gitignored) with
 // SANs for localhost and this machine's LAN IPs, then prints the .env lines
 // to enable HTTPS. Requires openssl on PATH.
 //
@@ -42,8 +42,8 @@ try {
 }
 
 console.log('');
-console.log('Certificate written to backend/certs/ (keep key.pem private).');
-console.log('Add these lines to backend/.env, then restart the server:');
+console.log('Certificate written to services/backend/certs/ (keep key.pem private).');
+console.log('Add these lines to services/backend/.env, then restart the server:');
 console.log(`  CBT_TLS_CERT_FILE=${certFile}`);
 console.log(`  CBT_TLS_KEY_FILE=${keyFile}`);
 console.log('');

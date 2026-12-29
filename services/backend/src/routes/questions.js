@@ -323,7 +323,7 @@ router.post('/import', upload.single('file'), async (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
 
-    let created = 0;
+    let created = 0; let skippedDuplicates = 0;
     const createdIds = [];
     const importedSubjects = new Set();
     const errors = [];
@@ -356,7 +356,7 @@ router.post('/import', upload.single('file'), async (req, res) => {
           errors.push(`Row ${rowNumber}: subject "${subjectName}" is not assigned to you, skipped.`);
           continue;
         }
-        const info = insertStmt.run(
+        const existing = db.prepare('SELECT id FROM questions WHERE subject_id = ? AND lower(trim(question_text)) = lower(trim(?))').get(subjectId, questionText); if (existing) { skippedDuplicates++; continue; } const info = insertStmt.run(
           subjectId,
           getClassId(className),
           questionText,
@@ -376,7 +376,7 @@ router.post('/import', upload.single('file'), async (req, res) => {
     importTx();
 
     logActivity('admin', 'QUESTIONS_IMPORTED', `created=${created}, errors=${errors.length}`, req.ip);
-    res.json({ message: `Imported ${created} question(s) from sheet "${worksheet.name}".`, created, createdIds, subjects: [...importedSubjects], sheet: worksheet.name, errors });
+    res.json({ message: `Imported ${created} question(s) from sheet "${worksheet.name}".`, created, createdIds, skippedDuplicates, subjects: [...importedSubjects], sheet: worksheet.name, errors });
   } catch (err) {
     if (err instanceof SpreadsheetError) return res.status(400).json({ error: err.message });
     console.error(err);

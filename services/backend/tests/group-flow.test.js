@@ -11,7 +11,7 @@ test('Teacher: questions subject-first, students class-first, import target firs
   assert.match(q, /Step 1 · Choose subject for this import/);
   assert.match(q, /aria-label="Subject"/);
   assert.match(q, /subjectTouched/); // defaults to first subject, All is a choice
-  assert.match(s, /Step 1 · Choose class \/ section for this import/);
+  assert.match(s, /Step 1 · Choose section for this import/);
   assert.match(s, /aria-label="Class"/);
   assert.match(s, /classTouched/);
   assert.match(imp, /targetName/);

@@ -197,6 +197,14 @@ export default function ExamTaking() {
     api
       .post(`/exam-session/${examId}/start`)
       .then((res) => {
+        if (!res.data || !Array.isArray(res.data.questions)) {
+          setError('The exam response was incomplete. Please try again.');
+          return;
+        }
+        if (res.data.questions.length === 0) {
+          setError('This exam has no questions yet. Please tell your teacher.');
+          return;
+        }
         setSession(res.data);
         const initial: AnswerState = {};
         res.data.questions.forEach((q: any) => {
@@ -245,6 +253,7 @@ export default function ExamTaking() {
       api
         .post(`/exam-session/${examId}/start`)
         .then((res) => {
+          if (!res.data || !Array.isArray(res.data.questions) || res.data.questions.length === 0) return;
           setWaitingForRelease(false);
           setSession(res.data);
           const initial: AnswerState = {};
@@ -850,7 +859,18 @@ export default function ExamTaking() {
     );
   }
 
-  if (!session) return null;
+  if (!session || !Array.isArray(session.questions) || session.questions.length === 0 || !session.questions[current]) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-4 bg-gray-50">
+        <div className="card p-8 max-w-sm w-full text-center" role="alert">
+          <h1 className="text-lg font-bold text-gray-900 mb-2">We could not open this exam</h1>
+          <p className="text-gray-600 text-sm mb-5">No exam questions were loaded. Your answers so far are safe. Try again, and if this keeps happening, raise your hand and tell your teacher.</p>
+          <button className="btn-primary w-full min-h-[44px] mb-2" onClick={() => { setCurrent(0); setLoadAttempt((n) => n + 1); }}>Try again</button>
+          <button className="btn-secondary w-full min-h-[44px]" onClick={() => navigate('/student/dashboard')}>Back to my exams</button>
+        </div>
+      </div>
+    );
+  }
 
   const questions = session.questions;
   const q = questions[current];

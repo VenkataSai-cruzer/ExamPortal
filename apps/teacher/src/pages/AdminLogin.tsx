@@ -71,8 +71,9 @@ export default function AdminLogin() {
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="field">
-                  <label className="label">Authentication code</label>
+                  <label className="label" htmlFor="totp-login-code">Authentication code</label>
                   <input
+                    id="totp-login-code"
                     className="input tracking-[0.5em] text-center text-lg font-mono"
                     inputMode="numeric"
                     autoComplete="one-time-code"

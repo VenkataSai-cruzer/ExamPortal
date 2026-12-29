@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import Faq from '../components/Faq';
 import { FacultyLoginButton } from '../components/SiteChrome';
 import { SUPPORT_EMAIL } from '../lib/site';
 
@@ -109,14 +108,15 @@ export default function Guide() {
         </p>
       </section>
 
-      <section className="section" aria-label="Frequently asked questions">
-        <p className="eyebrow">FAQ</p>
-        <h2 className="section-title">Frequently asked questions</h2>
-        <Faq />
+      <section className="card stage-card" aria-label="Frequently asked questions">
+        <h2>Questions?</h2>
         <p className="muted">
-          Still stuck? <Link to="/support">Visit Support</Link> or email{' '}
+          Seating, offline exams, data storage, Ubuntu labs and cost are
+          answered in the <Link to="/support">Support &amp; FAQ</Link> — one
+          searchable list, kept in one place. Still stuck? Email{' '}
           <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
         </p>
+        <p><Link className="btn secondary" to="/support">Read the FAQ</Link></p>
       </section>
     </main>
   );

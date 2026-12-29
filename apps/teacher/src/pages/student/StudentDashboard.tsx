@@ -18,7 +18,7 @@ export default function StudentDashboard() {
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState<number | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [connected, setConnected] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [connected, setConnected] = useState<boolean | null>(null);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const hasLoadedRef = useRef(false);
@@ -94,8 +94,8 @@ export default function StudentDashboard() {
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <span className="text-xs text-gray-600" role="status" aria-live="polite">
-              <span aria-hidden="true" className={`inline-block w-2 h-2 rounded-full mr-1.5 ${connected ? 'bg-emerald-600' : 'bg-red-600'}`} />
-              {connected ? 'Connected' : 'Reconnecting…'}
+              <span aria-hidden="true" className={`inline-block w-2 h-2 rounded-full mr-1.5 ${connected === null ? 'bg-gray-300' : connected ? 'bg-emerald-600' : 'bg-red-600'}`} />
+              {connected === null ? 'Checking connection…' : connected ? 'Connected' : 'Reconnecting…'}
             </span>
             <button
               onClick={() => {
@@ -171,7 +171,7 @@ export default function StudentDashboard() {
                       <dd className="text-gray-900 font-medium font-mono mt-0.5">{student?.admission_number || '—'}</dd>
                     </div>
                     <div>
-                      <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">Class</dt>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">Section</dt>
                       <dd className="text-gray-900 font-medium mt-0.5">{exam.class_name || student?.class_name || '—'}</dd>
                     </div>
                     <div>

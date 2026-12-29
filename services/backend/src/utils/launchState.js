@@ -67,16 +67,19 @@ function launchStatusForExam(db, examId) {
     LEFT JOIN kiosk_devices kd ON kd.device_id = sa.device_id
     WHERE sa.plan_id = ? ORDER BY kd.lab_row, kd.lab_seat, kd.system_number`).all(plan.id) : [];
   const presence = new Map(db.prepare(
-    'SELECT student_id, status, confirmed_at FROM exam_presence WHERE exam_id = ?').all(examId)
+    'SELECT student_id, status, confirmed_at, device_id FROM exam_presence WHERE exam_id = ?').all(examId)
     .map((r) => [r.student_id, r]));
+  const { isPresenceForLaunch } = require('./presence');
   const now = Date.now();
   const pcs = seats.map((seat) => {
     const cmd = pcLaunchStatus(db, examId, seat.device_id);
     const pres = presence.get(seat.student_id);
     let state = cmd?.launch_state || 'waiting';
-    // Presence confirmed on assigned PC = lobby really open, whatever
-    // the last ack said (ack may have been lost; presence cannot lie).
-    if (pres?.status === 'confirmed') state = 'lobby_ready';
+    // Presence confirmed on the assigned PC in THIS launch = lobby
+    // really open, whatever the last ack said (ack may have been
+    // lost). A confirmation from a previous launch or another PC is
+    // stale: this PC is still loading until its lobby re-confirms.
+    if (isPresenceForLaunch(pres, cmd, seat.device_id)) state = 'lobby_ready';
     else if (pres?.status === 'absent') state = 'absent';
     else if (state === 'window_open') state = 'loading';
     else if (cmd?.status === 'failed') state = 'failed';
@@ -91,8 +94,11 @@ function launchStatusForExam(db, examId) {
       state = 'failed';
       detail = detail || 'Kiosk did not reach the lobby after automatic retries — check this PC.';
     }
+    const online = require('./labDevices').isDeviceOnline(
+      { last_heartbeat: seat.last_heartbeat });
     return {
       deviceId: seat.device_id, studentId: seat.student_id,
+      online, ready: state === 'lobby_ready',
       admissionNumber: seat.admission_number,
       systemNumber: seat.system_number || null, hostname: seat.hostname || null,
       state, secondsInState, detail,
@@ -100,9 +106,10 @@ function launchStatusForExam(db, examId) {
       retry: (() => { try { return Number(JSON.parse(cmd?.payload || '{}').retry) || 0; } catch { return 0; } })(),
     };
   });
-  const counts = { seated: pcs.length, lobbyReady: 0, loading: 0, queued: 0, failed: 0, absent: 0, waiting: 0 };
+  const counts = { seated: pcs.length, lobbyReady: 0, ready: 0, online: 0, loading: 0, queued: 0, failed: 0, absent: 0, waiting: 0 };
   for (const pc of pcs) {
-    if (pc.state === 'lobby_ready') counts.lobbyReady += 1;
+    if (pc.online) counts.online += 1;
+    if (pc.state === 'lobby_ready') { counts.lobbyReady += 1; counts.ready += 1; }
     else if (['sent', 'received', 'window_open', 'loading'].includes(pc.state)) counts.loading += 1;
     else if (pc.state === 'queued') counts.queued += 1;
     else if (pc.state === 'failed') counts.failed += 1;

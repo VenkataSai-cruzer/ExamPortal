@@ -274,9 +274,9 @@ export default function Kiosks() {
 
       <div className="page-tabs flex gap-2 py-2 -my-2 overflow-x-auto" role="tablist" aria-label="Laboratory sections">
         {([
-          ['devices', `Lab PCs (${devices.length})`],
-          ['releases', `Advanced: kiosk updates (${releases.length})`],
-          ['deployments', `Advanced: update history (${deployments.length})`],
+          ['devices', `Lab PCs (${loading || loadError ? '—' : devices.length})`],
+          ['releases', `Advanced: kiosk updates (${loading || loadError ? '—' : releases.length})`],
+          ['deployments', `Advanced: update history (${loading || loadError ? '—' : deployments.length})`],
         ] as const).map(([t, label]) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ease-out ${tab === t ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
             {label}
@@ -481,16 +481,16 @@ export default function Kiosks() {
       <Modal open={releaseModal} onClose={() => setReleaseModal(false)} title="Upload Kiosk Release">
         <form onSubmit={uploadRelease} className="space-y-3">
           <div>
-            <label className="label">Version</label>
-            <input className="input" value={relForm.version} onChange={(e) => setRelForm({ ...relForm, version: e.target.value })} required placeholder="1.2.0" />
+            <label className="label" htmlFor="kiosk-rel-version">Version</label>
+            <input id="kiosk-rel-version" className="input" value={relForm.version} onChange={(e) => setRelForm({ ...relForm, version: e.target.value })} required placeholder="1.2.0" />
           </div>
           <div>
-            <label className="label">Installer (.exe)</label>
-            <input type="file" accept=".exe" onChange={(e) => setRelFile(e.target.files?.[0] || null)} required />
+            <label className="label" htmlFor="kiosk-rel-file">Installer (.exe)</label>
+            <input id="kiosk-rel-file" type="file" accept=".exe" onChange={(e) => setRelFile(e.target.files?.[0] || null)} required />
           </div>
           <div>
-            <label className="label">Notes</label>
-            <textarea className="input" value={relForm.notes} onChange={(e) => setRelForm({ ...relForm, notes: e.target.value })} />
+            <label className="label" htmlFor="kiosk-rel-notes">Notes</label>
+            <textarea id="kiosk-rel-notes" className="input" value={relForm.notes} onChange={(e) => setRelForm({ ...relForm, notes: e.target.value })} />
           </div>
           <div className="flex justify-end gap-3">
             <button type="button" className="btn-ghost" onClick={() => setReleaseModal(false)}>Cancel</button>
@@ -502,16 +502,16 @@ export default function Kiosks() {
       <Modal open={deployModal} onClose={() => setDeployModal(false)} title="Record Deployment">
         <form onSubmit={createDeployment} className="space-y-3">
           <div>
-            <label className="label">Version</label>
-            <input className="input" value={depForm.version} onChange={(e) => setDepForm({ ...depForm, version: e.target.value })} required />
+            <label className="label" htmlFor="kiosk-dep-version">Version</label>
+            <input id="kiosk-dep-version" className="input" value={depForm.version} onChange={(e) => setDepForm({ ...depForm, version: e.target.value })} required />
           </div>
           <div>
-            <label className="label">Release Notes</label>
-            <textarea className="input" value={depForm.release_notes} onChange={(e) => setDepForm({ ...depForm, release_notes: e.target.value })} />
+            <label className="label" htmlFor="kiosk-dep-notes">Release Notes</label>
+            <textarea id="kiosk-dep-notes" className="input" value={depForm.release_notes} onChange={(e) => setDepForm({ ...depForm, release_notes: e.target.value })} />
           </div>
           <div>
-            <label className="label">Package (optional .zip)</label>
-            <input type="file" accept=".zip" onChange={(e) => setDepFile(e.target.files?.[0] || null)} />
+            <label className="label" htmlFor="kiosk-dep-file">Package (optional .zip)</label>
+            <input id="kiosk-dep-file" type="file" accept=".zip" onChange={(e) => setDepFile(e.target.files?.[0] || null)} />
           </div>
           <div className="flex justify-end gap-3">
             <button type="button" className="btn-ghost" onClick={() => setDeployModal(false)}>Cancel</button>
@@ -527,22 +527,22 @@ export default function Kiosks() {
             </p>
           )}
           <div>
-            <label className="label label-required">Permanent system number</label>
-            <input className="input" placeholder="e.g. PC-001" value={editForm.system_number} onChange={(e) => setEditForm({ ...editForm, system_number: e.target.value })} />
+            <label className="label label-required" htmlFor="kiosk-edit-system">Permanent system number</label>
+            <input id="kiosk-edit-system" className="input" placeholder="e.g. PC-001" value={editForm.system_number} onChange={(e) => setEditForm({ ...editForm, system_number: e.target.value })} />
             <p className="text-xs text-gray-400 mt-1">Shown to students and used in seating. Keep it unique per PC.</p>
           </div>
           <div>
-            <label className="label">Label (optional)</label>
-            <input className="input" placeholder="e.g. Near door" value={editForm.device_label} onChange={(e) => setEditForm({ ...editForm, device_label: e.target.value })} />
+            <label className="label" htmlFor="kiosk-edit-label">Label (optional)</label>
+            <input id="kiosk-edit-label" className="input" placeholder="e.g. Near door" value={editForm.device_label} onChange={(e) => setEditForm({ ...editForm, device_label: e.target.value })} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="label label-required">Physical lab row</label>
-              <input className="input" type="number" min={1} placeholder="e.g. 2" value={editForm.lab_row} onChange={(e) => setEditForm({ ...editForm, lab_row: e.target.value })} />
+              <label className="label label-required" htmlFor="kiosk-edit-row">Physical lab row</label>
+              <input id="kiosk-edit-row" className="input" type="number" min={1} placeholder="e.g. 2" value={editForm.lab_row} onChange={(e) => setEditForm({ ...editForm, lab_row: e.target.value })} />
             </div>
             <div>
-              <label className="label label-required">Seat in row</label>
-              <input className="input" type="number" min={1} placeholder="e.g. 5" value={editForm.lab_seat} onChange={(e) => setEditForm({ ...editForm, lab_seat: e.target.value })} />
+              <label className="label label-required" htmlFor="kiosk-edit-seat">Seat in row</label>
+              <input id="kiosk-edit-seat" className="input" type="number" min={1} placeholder="e.g. 5" value={editForm.lab_seat} onChange={(e) => setEditForm({ ...editForm, lab_seat: e.target.value })} />
             </div>
           </div>
           <p className="text-xs text-gray-400">Normal seating assigns students in row → seat → system-number order.</p>

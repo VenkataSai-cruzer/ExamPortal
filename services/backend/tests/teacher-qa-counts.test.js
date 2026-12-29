@@ -30,7 +30,11 @@ test('lobby online window is the shared 20s everywhere', () => {
   const fs = require('fs'); const path = require('path');
   const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
   assert.match(read('src/routes/kiosks.js'), /isDeviceOnline\(d\)/);
-  assert.match(read('src/services/labReadiness.js'), /ONLINE_WINDOW_MS = 20000/);
+  // One definition: labReadiness imports the shared window from
+  // labDevices (20s) instead of keeping its own copy.
+  assert.match(read('src/utils/labDevices.js'), /ONLINE_WINDOW_MS = 20000/);
+  assert.match(read('src/services/labReadiness.js'),
+    /ONLINE_WINDOW_MS \} = require\('\.\.\/utils\/labDevices'\)/);
   const live = read('src/routes/live.js');
   assert.match(live, /online: new Set\(students\.filter/);
   assert.match(live, /'system_flagged'\]\.includes\(s\.presence_status\)\)\.length/);

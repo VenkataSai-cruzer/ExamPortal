@@ -3,11 +3,16 @@ const fs = require('fs');
 const crypto = require('crypto');
 const db = require('../db/db');
 const { logActivity } = require('../utils/activityLog');
-const { createRateLimiter } = require('../middleware/rateLimit');
+const { createRateLimiter, createFailureRateLimiter } = require('../middleware/rateLimit');
 // One PC registering in a loop must not flood Laboratory with pending
 // devices. Generous: a real PC registers once (agent + kiosk share
 // one identity), reinstalls are rare.
 const registerLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 60, keyFn: (req) => `register:${req.ip}` });
+// Device-token guessing throttle: real agents heartbeat constantly
+// and successes never count; only 401/403 failures burn the budget.
+const deviceFailureLimiter = createFailureRateLimiter({
+  windowMs: 15 * 60 * 1000, max: 60, keyFn: (req) => `device:${req.ip}`,
+});
 const {
   addDeviceToken, findDeviceByTokenHash,
   findReusableDevice, mergeDuplicateDevices,
@@ -160,7 +165,7 @@ router.post('/register', registerLimiter, (req, res) => {
 // Heartbeat. Also heals a duplicate row created before the reuse fix:
 // the duplicate merges into the approved PC (system number/layout kept)
 // and the caller adopts the returned canonical device_id.
-router.post('/heartbeat', requireDevice, (req, res) => {
+router.post('/heartbeat', deviceFailureLimiter, requireDevice, (req, res) => {
   const { app_version, agent, update_status, protocol_version, legacy_copy } = req.body || {};
   const ip = req.ip;
   db.prepare(`UPDATE kiosk_devices SET last_heartbeat = datetime('now'), last_seen_ip = ?, app_version = COALESCE(?, app_version), update_status = COALESCE(?, update_status), protocol_version = COALESCE(?, protocol_version), legacy_copy = COALESCE(?, legacy_copy), updated_at = datetime('now') WHERE device_id = ?`)
@@ -308,7 +313,7 @@ router.post('/heartbeat', requireDevice, (req, res) => {
 });
 
 // Agent acks a command it acted on (socket ack does the same).
-router.post('/command-ack', requireDevice, (req, res) => {
+router.post('/command-ack', deviceFailureLimiter, requireDevice, (req, res) => {
   const { commandId, status } = req.body || {};
   if (!commandId) return res.status(400).json({ error: 'commandId required.' });
   // 'received' = progress only; command stays open (see server.js ack).
@@ -329,7 +334,7 @@ router.post('/command-ack', requireDevice, (req, res) => {
 // Manual Open Exam Kiosk: hand this PC its current assignment token
 // so the window never sits on "Waiting for your exam" when the
 // teacher already started the kiosk for it.
-router.get('/assignment', requireDevice, (req, res) => {
+router.get('/assignment', deviceFailureLimiter, requireDevice, (req, res) => {
   const { mintAssignment, currentAssignment } = require('../utils/kioskLaunch');
   const current = db.prepare('SELECT * FROM kiosk_devices WHERE device_id = ?').get(req.device.device_id);
   const canonical = mergeDuplicateDevices(db, current);
@@ -352,14 +357,14 @@ router.get('/health', (req, res) => {
 // Whether an exam is live in the lab — kiosk lobby, running, or any
 // attempt in progress (blocks student update installs; the lobby
 // counts because students are already seated in front of kiosks).
-router.get('/exam-active', requireDevice, (req, res) => {
+router.get('/exam-active', deviceFailureLimiter, requireDevice, (req, res) => {
   const live = liveExamState(db);
   res.json({ active: live.active, flowState: live.flowState,
     inProgressAttempts: live.inProgressAttempts });
 });
 
 // Latest approved update
-router.get('/updates/latest', requireDevice, (req, res) => {
+router.get('/updates/latest', deviceFailureLimiter, requireDevice, (req, res) => {
   const current = (req.query.version || req.device.app_version || '').trim();
   // Only offer an installer this PC's OS can use: Windows lab .exe,
   // Linux lab .deb/.AppImage. Platform comes from the kiosk, falling
@@ -387,7 +392,7 @@ router.get('/updates/latest', requireDevice, (req, res) => {
 });
 
 // Download installer (device token required)
-router.get('/updates/download/:filename', requireDevice, (req, res) => {
+router.get('/updates/download/:filename', deviceFailureLimiter, requireDevice, (req, res) => {
   const release = db.prepare('SELECT * FROM kiosk_releases WHERE filename = ? AND is_approved = 1').get(req.params.filename);
   if (!release) return res.status(404).json({ error: 'Release not found.' });
   if (!require('fs').existsSync(release.filepath)) return res.status(404).json({ error: 'File missing.' });
@@ -395,7 +400,7 @@ router.get('/updates/download/:filename', requireDevice, (req, res) => {
 });
 
 // Report update result
-router.post('/updates/result', requireDevice, (req, res) => {
+router.post('/updates/result', deviceFailureLimiter, requireDevice, (req, res) => {
   const { from_version, to_version, status, details } = req.body || {};
   if (!status || !['started','success','failed'].includes(status)) {
     return res.status(400).json({ error: 'Invalid status.' });
@@ -410,7 +415,7 @@ router.post('/updates/result', requireDevice, (req, res) => {
 });
 
 // Pending update jobs for this device
-router.get('/updates/pending', requireDevice, (req, res) => {
+router.get('/updates/pending', deviceFailureLimiter, requireDevice, (req, res) => {
   const jobs = db.prepare(`SELECT duj.*, rp.filepath, rp.sha256 as pkg_sha256, r.version as release_version
     FROM device_update_jobs duj
     LEFT JOIN release_packages rp ON rp.release_id = duj.release_id AND rp.component = duj.component
@@ -428,14 +433,14 @@ router.get('/updates/pending', requireDevice, (req, res) => {
   res.json({ jobs: out });
 });
 
-router.get('/updates/package/:releaseId/:component', requireDevice, (req, res) => {
+router.get('/updates/package/:releaseId/:component', deviceFailureLimiter, requireDevice, (req, res) => {
   const pkg = db.prepare('SELECT * FROM release_packages WHERE release_id = ? AND component = ?').get(req.params.releaseId, req.params.component);
   if (!pkg) return res.status(404).json({ error: 'Package not found.' });
   if (!fs.existsSync(pkg.filepath)) return res.status(404).json({ error: 'File missing.' });
   res.download(pkg.filepath);
 });
 
-router.post('/updates/report', requireDevice, (req, res) => {
+router.post('/updates/report', deviceFailureLimiter, requireDevice, (req, res) => {
   const { releaseId, component, installedVersion, status, details } = req.body || {};
   if (!component || !installedVersion || !status) return res.status(400).json({ error: 'component, installedVersion, status required.' });
   db.prepare(`INSERT INTO device_update_reports (device_id, release_id, component, installed_version, status, details) VALUES (?,?,?,?,?,?)`)

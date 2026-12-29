@@ -65,11 +65,11 @@ export default function AdminLayout() {
   const { pathname } = useLocation();
   const mainRef = useRef<HTMLElement>(null);
   const [primaryIP, setPrimaryIP] = useState<string>('');
-  const [port, setPort] = useState<number>(3000);
+  const [port, setPort] = useState<number | null>(null);
   // null until the first status reply — showing 0 before that reads as
   // "nobody online" even while students are connected.
   const [connectedCount, setConnectedCount] = useState<number | null>(null);
-  const [serverState, setServerState] = useState<'ok' | 'down' | 'restarted'>('ok');
+  const [serverState, setServerState] = useState<'unknown' | 'ok' | 'down' | 'restarted'>('unknown');
   const [updateBanner, setUpdateBanner] = useState<any>(null);
   useEffect(() => {
     const poll = () => api.get('/admin/releases/updater-status').then((r) => {
@@ -112,9 +112,11 @@ export default function AdminLayout() {
       if (document.hidden) return;
       api.get('/admin/server-status', { timeout: 5000 }).then((res) => {
         if (!mounted) return;
-        setPrimaryIP(res.data.primaryIP);
-        setPort(res.data.port);
-        setConnectedCount(res.data.onlinePcs ?? res.data.connectedClients);
+        setPrimaryIP(res.data.primaryIP || '');
+        setPort(typeof res.data.port === 'number' ? res.data.port : null);
+        // Approved PCs online only — never substitute the student-socket
+        // count under a PC label.
+        setConnectedCount(typeof res.data.onlinePcs === 'number' ? res.data.onlinePcs : null);
         const up = typeof res.data.uptimeSeconds === 'number' ? res.data.uptimeSeconds : null;
         const restarted = wasDownRef.current || (up !== null && lastUptimeRef.current !== null && up < lastUptimeRef.current);
         if (up !== null) lastUptimeRef.current = up;
@@ -130,6 +132,7 @@ export default function AdminLayout() {
         wasDownRef.current = true;
         setServerState('down');
         setConnectedCount(null);
+        setPrimaryIP(''); setPort(null);
       });
     };
     fetchStatus();
@@ -326,16 +329,19 @@ export default function AdminLayout() {
             {/* Server */}
             <div className="hidden sm:flex items-center gap-1.5 text-xs text-gray-400 bg-gray-50 border border-gray-200 rounded-lg px-3 py-1.5">
               <Icon name="wifi" size={13} />
-              <span className="font-mono text-gray-600">{primaryIP}:{port}</span>
+              <span className="font-mono text-gray-600">{primaryIP && port ? `${primaryIP}:${port}` : serverState === 'down' ? 'Server unreachable' : 'Checking server…'}</span>
             </div>
 
-            {/* Connected: unique students, not sockets or lab PCs */}
+            {/* Approved lab PCs with a fresh heartbeat (Laboratory count).
+                Unknown until the first status reply — no green dot yet. */}
             <div
               className="flex items-center gap-1.5 text-xs font-medium text-gray-600"
-              title="Lab PCs online (same count as Laboratory)"
+              title="Approved lab PCs online (same count as Laboratory)"
+              role="status"
+              aria-label={connectedCount === null ? 'Approved PCs online: checking' : `${connectedCount} approved PCs online`}
             >
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${serverState === 'down' ? 'bg-red-500' : 'bg-emerald-500'}`} />
-              {connectedCount ?? '—'}<span className="hidden sm:inline">PCs online</span>
+              <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${serverState === 'down' ? 'bg-red-500' : serverState === 'unknown' ? 'bg-gray-300' : 'bg-emerald-500'}`} />
+              {connectedCount ?? '—'}<span className="hidden sm:inline">approved PCs online</span>
             </div>
 
             {/* Account — top-right, like real product apps */}
@@ -353,7 +359,7 @@ export default function AdminLayout() {
                 </span>
                 <span className="hidden lg:block text-left leading-tight">
                   <span className="block text-xs font-semibold text-gray-900 max-w-[140px] truncate">{admin?.full_name || 'Administrator'}</span>
-                  <span className="block text-[11px] text-gray-500 capitalize">{admin?.role || 'admin'}</span>
+                  <span className="block text-[11px] text-gray-500 capitalize">{admin?.role === 'admin' || !admin?.role ? 'Administrator' : admin.role}</span>
                 </span>
                 <span className="text-gray-400"><Icon name="chevron-down" size={14} /></span>
               </button>
@@ -361,7 +367,7 @@ export default function AdminLayout() {
                 <div role="menu" aria-label="Account" className="absolute right-0 top-full mt-2 w-56 bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-50">
                   <div className="px-3 py-2 border-b border-gray-100">
                     <div className="text-sm font-semibold text-gray-900 truncate">{admin?.full_name || 'Administrator'}</div>
-                    <div className="text-xs text-gray-500 capitalize">{admin?.role || 'admin'}{admin?.school_name ? ` · ${admin.school_name}` : ''}</div>
+                    <div className="text-xs text-gray-500 capitalize">{admin?.role === 'admin' || !admin?.role ? 'Administrator' : admin.role}{admin?.school_name ? ` · ${admin.school_name}` : ''}</div>
                   </div>
                   <button
                     type="button"

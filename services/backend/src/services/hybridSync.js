@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const registry = require('./canonicalRegistry');
-const { physicalOrder, seatingDevices, isDeviceOnline, deviceLabel } = require('../utils/labDevices');
+const { physicalOrder, seatingDevices, isDeviceOnline, deviceLabel, ONLINE_WINDOW_MS } = require('../utils/labDevices');
 
 const DATA_DIR = process.env.CBT_DATA_DIR || path.join(__dirname, '..', '..', 'data');
 
@@ -363,7 +363,10 @@ function importExamPackage(db, pkg) {
     if (type === 'mcq' && !(k && ['A','B','C','D'].includes(k.correct_option))) {
       throw new Error('Package has a question without a valid answer key (A-D). Fix in Faculty Portal and publish again.');
     }
-    if (!q.question_text || !q.option_a || !q.option_b) {
+    // Descriptive questions carry no options/key (manual marking):
+    // requiring dummy option_a/option_b rejected every real
+    // descriptive package. MCQ still requires its options.
+    if (!q.question_text || (type === 'mcq' && (!q.option_a || !q.option_b))) {
       throw new Error('Package has an incomplete question (text/options missing). Fix in Faculty Portal and publish again.');
     }
   }
@@ -536,13 +539,13 @@ function importExamPackage(db, pkg) {
             (subject_id,class_id,question_text,option_a,option_b,option_c,option_d,
              correct_option,question_type,model_answer,difficulty,image_path)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-            .run(qSubjectId, qClassId, q.question_text, q.option_a, q.option_b, q.option_c,
-              q.option_d, k.correct_option || null, q.question_type || 'mcq',
+            .run(qSubjectId, qClassId, q.question_text, q.option_a || '', q.option_b || '', q.option_c || '',
+              q.option_d || '', k.correct_option || 'A', q.question_type || 'mcq',
               k.model_answer || null, q.difficulty || 'medium', q.image_path || null).lastInsertRowid,
         };
       } else {
         db.prepare('UPDATE questions SET class_id=?,option_a=?,option_b=?,option_c=?,option_d=?,correct_option=?,question_type=?,model_answer=?,difficulty=?,image_path=? WHERE id=?')
-          .run(qClassId,q.option_a,q.option_b,q.option_c,q.option_d,k.correct_option||'A',q.question_type||'mcq',k.model_answer||null,q.difficulty||'medium',q.image_path||null,row.id);
+          .run(qClassId,q.option_a||'',q.option_b||'',q.option_c||'',q.option_d||'',k.correct_option||'A',q.question_type||'mcq',k.model_answer||null,q.difficulty||'medium',q.image_path||null,row.id);
       }
       qids.set(q.external_id, row.id);
       db.prepare('INSERT OR IGNORE INTO exam_questions(exam_id,question_id,marks) VALUES(?,?,?)')
@@ -750,7 +753,7 @@ function readiness(db, examId) {
   // so online = ready + online-unassigned + other online PCs adds up.
   const online = db.prepare(`SELECT COUNT(*) c FROM kiosk_devices
     WHERE is_active=1 AND last_heartbeat IS NOT NULL
-      AND last_heartbeat>=datetime('now','-20 seconds')`).get().c;
+      AND last_heartbeat>=datetime('now','-' || ? || ' seconds')`).get(Math.round(ONLINE_WINDOW_MS / 1000)).c;
   const approved = db.prepare(`SELECT COUNT(*) c FROM kiosk_devices
     WHERE approved=1 AND is_active=1`).get().c;
   const cameras = db.prepare('SELECT COUNT(*) c FROM cctv_cameras WHERE enabled=1').get().c;
@@ -790,9 +793,9 @@ function readiness(db, examId) {
   }
   const seatedDevices = plan ? db.prepare(`SELECT kd.system_number,kd.hostname,
       kd.lab_row,kd.lab_seat,kd.approved,kd.is_active,
-      kd.last_heartbeat>=datetime('now','-20 seconds') AS online
+      kd.last_heartbeat>=datetime('now','-' || ? || ' seconds') AS online
     FROM seating_assignments sa JOIN kiosk_devices kd ON kd.device_id=sa.device_id
-    WHERE sa.plan_id=? ORDER BY sa.seat_position`).all(plan.id) : [];
+    WHERE sa.plan_id=? ORDER BY sa.seat_position`).all(Math.round(ONLINE_WINDOW_MS / 1000), plan.id) : [];
   const offlineSeated = seatedDevices.filter((d) => !d.online);
   const partition = seatingDevices(db);
   const offlineAssigned = partition.offlineAssigned;
@@ -1040,6 +1043,17 @@ function readiness(db, examId) {
   };
 }
 
+// Deterministic results package_id from package content (excluding
+// package_id/created_at): re-pushing unchanged results upserts the
+// same Supabase row (on conflict faculty_id,package_id) instead of
+// minting a duplicate row per retry/force. Changed results get a
+// new id, exactly as a fresh package should.
+function deterministicPackageId(payload) {
+  const { package_id, created_at, ...rest } = payload;
+  const hex = sha(rest);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-`
+    + `${((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 function buildResultsPackage(db, examId) {
   ensureTable(db);
   registry.ensureCanonicalRegistry(db);
@@ -1061,7 +1075,7 @@ function buildResultsPackage(db, examId) {
     total_questions,percentage,passed,issued_at,status,signature,signing_key_id
     FROM certificates WHERE exam_id=?`).all(examId);
   const payload = {
-    format: 'proctify-sync-v1', kind: 'results', package_id: crypto.randomUUID(),
+    format: 'proctify-sync-v1', kind: 'results', package_id: null,
     created_at: new Date().toISOString(), source: 'lab-server', online_student_mode: false,
     registry: registry.registrySnapshot(db),
     exam: {
@@ -1082,6 +1096,7 @@ function buildResultsPackage(db, examId) {
       certificates: certificates.length,
     },
   };
+  payload.package_id = deterministicPackageId(payload);
   const pkg = signPackage(payload);
   record(db, pkg, 'export', examId, 'results_exported');
   return pkg;
@@ -1106,5 +1121,5 @@ function syncStatus(db) {
 module.exports = {
   buildExamPackage, importExamPackage, buildResultsPackage, readiness, syncStatus,
   verifyPackage, ensureTable, canonical, sha, normalizeSeatingMode, physicalOrder,
-  setCachedPackageKey, hasCachedPackageKey,
+  setCachedPackageKey, hasCachedPackageKey, deterministicPackageId,
 };

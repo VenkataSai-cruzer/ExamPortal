@@ -80,6 +80,9 @@ export interface PackageRow {
   package_id: string;
   kind: 'exam';
   exam_draft_id: string | null;
+  /** Lab this package is sealed for (per-lab packages migration).
+   *  Null on legacy rows published before that migration. */
+  lab_pairing_id?: string | null;
   title: string;
   class_code: string;
   subject_code: string;

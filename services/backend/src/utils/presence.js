@@ -24,13 +24,69 @@ function presenceMap(db, examId) {
   return map;
 }
 
+// One launch-scoped definition of "in lobby", shared by launch
+// status, Live Monitor, preflight and the Start Exam gate: presence
+// counts only for the launch it was confirmed in. A confirmation
+// from a previous Start Kiosk (before the latest START_KIOSK command
+// for that PC) or from a different PC (student reassigned to a
+// spare) is stale — the PC is loading until its lobby confirms
+// again. Absent marks are faculty state, never launch-scoped.
+// With no launch command / no seat (manual open, legacy rows) the
+// confirmation stands, so those paths keep working.
+function isPresenceForLaunch(row, cmd, deviceId) {
+  if (!row || row.status !== 'confirmed') return false;
+  if (deviceId && row.device_id && row.device_id !== deviceId) return false;
+  if (cmd && cmd.created_at && row.confirmed_at) {
+    // SQLite 'YYYY-MM-DD HH:MM:SS' vs ISO strings must not compare raw.
+    const norm = (v) => String(v).replace('T', ' ').replace(/\.\d+/, '').replace(/Z$/, '');
+    if (norm(row.confirmed_at) < norm(cmd.created_at)) return false;
+  }
+  return true;
+}
+
+// Latest START_KIOSK command per device for one exam (payload-scoped,
+// so a launch for another exam never scopes this exam's presence).
+function latestLaunchByDevice(db, examId) {
+  const byDevice = new Map();
+  try {
+    const cmds = db.prepare(`SELECT * FROM device_commands
+      WHERE command = 'START_KIOSK' ORDER BY id DESC LIMIT 500`).all();
+    for (const cmd of cmds) {
+      if (byDevice.has(cmd.device_id)) continue;
+      let payloadExamId = null;
+      try { payloadExamId = Number(JSON.parse(cmd.payload || '{}').examId); } catch (e) {}
+      if (payloadExamId === Number(examId)) byDevice.set(cmd.device_id, cmd);
+    }
+  } catch (e) { /* pre-migration DB */ }
+  return byDevice;
+}
+
 function presenceCounts(db, examId) {
   const counts = { confirmed: 0, absent: 0 };
   try {
     const rows = db.prepare(
-      'SELECT status, COUNT(*) AS c FROM exam_presence WHERE exam_id = ? GROUP BY status'
-    ).all(examId);
-    for (const r of rows) if (r.status in counts) counts[r.status] = r.c;
+      'SELECT * FROM exam_presence WHERE exam_id = ?').all(examId);
+    // Seat device per student from the latest locked plan, so a
+    // confirmation on the old PC does not count for the spare.
+    const seatByStudent = new Map();
+    try {
+      const plan = db.prepare(`SELECT id FROM seating_plans
+        WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1`).get(examId);
+      if (plan) {
+        for (const seat of db.prepare(
+          'SELECT student_id, device_id FROM seating_assignments WHERE plan_id = ?'
+        ).all(plan.id)) seatByStudent.set(seat.student_id, seat.device_id);
+      }
+    } catch (e) { /* no seating yet */ }
+    const launchByDevice = latestLaunchByDevice(db, examId);
+    for (const row of rows) {
+      if (row.status === 'absent') counts.absent += 1;
+      else if (row.status === 'confirmed') {
+        const deviceId = seatByStudent.get(row.student_id) || row.device_id || null;
+        const cmd = deviceId ? launchByDevice.get(deviceId) : null;
+        if (isPresenceForLaunch(row, cmd, deviceId)) counts.confirmed += 1;
+      }
+    }
   } catch (e) { /* pre-migration DB */ }
   return counts;
 }
@@ -40,7 +96,14 @@ function presenceCounts(db, examId) {
 function confirmPresence(db, { examId, studentId, deviceId }) {
   const existing = getPresence(db, examId, studentId);
   if (existing && existing.status === 'confirmed') {
-    return { row: existing, changed: false, wasAbsent: false };
+    // Re-confirmation from the lobby refreshes the timestamp/device:
+    // it is the proof this launch's lobby is really showing now.
+    // `changed` stays false so callers do not log/event-spam per poll.
+    db.prepare(`UPDATE exam_presence SET confirmed_at = datetime('now'),
+      device_id = COALESCE(?, device_id), updated_at = datetime('now')
+      WHERE exam_id = ? AND student_id = ?`)
+      .run(deviceId || null, examId, studentId);
+    return { row: getPresence(db, examId, studentId), changed: false, wasAbsent: false };
   }
   db.prepare(
     `INSERT INTO exam_presence (exam_id, student_id, status, confirmed_at, absent_at, marked_by, device_id, updated_at)
@@ -81,4 +144,4 @@ function setAbsent(db, { examId, studentId, absent, adminId }) {
   return { row: getPresence(db, examId, studentId), changed: true };
 }
 
-module.exports = { getPresence, presenceMap, presenceCounts, confirmPresence, setAbsent };
+module.exports = { getPresence, presenceMap, presenceCounts, confirmPresence, setAbsent, isPresenceForLaunch, latestLaunchByDevice };

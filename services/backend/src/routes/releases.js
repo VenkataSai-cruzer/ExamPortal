@@ -9,7 +9,10 @@ const { logActivity } = require('../utils/activityLog');
 const { liveExamState } = require('../utils/liveExam');
 
 const router = express.Router();
-const installedVersion = () => process.env.CBT_APP_VERSION || require('../../package.json').version;
+// Installed version is the shipped package version, always. The old
+// CBT_APP_VERSION env override could report a version that was never
+// installed, so it is gone (nothing set it).
+const installedVersion = () => require('../../package.json').version;
 router.use(requireAdmin);
 
 const { DATA_DIR } = db;
@@ -46,14 +49,11 @@ function verifyManifestSignature(manifestBuf, sigBase64, keyId) {
 }
 
 function githubConfig() {
+  // Legacy RELEASE_HOST_URL / RELEASE_HOST_TOKEN fallbacks removed:
+  // the release path is GitHub (GITHUB_RELEASE_REPO) or manual import.
   const repo = process.env.GITHUB_RELEASE_REPO || null;
-  let derived = repo;
-  if (!derived && process.env.RELEASE_HOST_URL) {
-    const m = String(process.env.RELEASE_HOST_URL).match(/github\.com\/([^\/]+\/[^\/]+)/);
-    if (m) derived = m[1].replace(/\.git$/, '');
-  }
-  const token = process.env.GITHUB_RELEASE_TOKEN || process.env.RELEASE_HOST_TOKEN || process.env.GITHUB_TOKEN || null;
-  return { repo: derived, token };
+  const token = process.env.GITHUB_RELEASE_TOKEN || process.env.GITHUB_TOKEN || null;
+  return { repo, token };
 }
 
 async function ghFetch(url) {

@@ -26,7 +26,7 @@ export default function Questions() {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [total, setTotal] = useState(0);
+  const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [pdfFileName, setPdfFileName] = useState('');
@@ -51,6 +51,7 @@ export default function Questions() {
   const [genOpen, setGenOpen] = useState(false);
   const [genMode, setGenMode] = useState<'cloze' | 'openai'>('cloze');
   const [genStatus, setGenStatus] = useState<{ openai: { available: boolean; reason: string | null }; cloze: { available: boolean; reason: string | null } } | null>(null);
+  const [genStatusState, setGenStatusState] = useState<'checking' | 'known' | 'unknown'>('checking');
   const [genText, setGenText] = useState('');
   const [genSubjectId, setGenSubjectId] = useState('');
   const [genClassId, setGenClassId] = useState('');
@@ -117,18 +118,27 @@ export default function Questions() {
   };
   const openEdit = (q: Question) => {
     setEditingId(q.id);
-    setForm({ subject_id: String(q.subject_id), class_id: q.class_id ? String(q.class_id) : '', question_text: q.question_text, option_a: q.option_a, option_b: q.option_b, option_c: q.option_c, option_d: q.option_d, correct_option: q.correct_option, question_type: q.question_type || 'mcq', model_answer: q.model_answer || '', difficulty: q.difficulty || 'medium' });
+    // Descriptive rows store empty options + a dummy key server-side;
+    // never surface those as if the teacher must fill them in.
+    setForm({ subject_id: String(q.subject_id), class_id: q.class_id ? String(q.class_id) : '', question_text: q.question_text, option_a: q.option_a || '', option_b: q.option_b || '', option_c: q.option_c || '', option_d: q.option_d || '', correct_option: q.correct_option || 'A', question_type: q.question_type || 'mcq', model_answer: q.model_answer || '', difficulty: q.difficulty || 'medium' });
     setFormError(''); setModalOpen(true);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const opts = [form.option_a, form.option_b, form.option_c, form.option_d].map((o) => o.trim().toLowerCase());
-    if (!form.question_text.trim() || opts.some((o) => !o)) { setFormError('Question text and all four options are required.'); return; }
-    if (new Set(opts).size !== 4) { setFormError('Options A–D must all be different.'); return; }
+    if (!form.question_text.trim()) { setFormError('Question text is required.'); return; }
+    if (form.question_type === 'mcq') {
+      const opts = [form.option_a, form.option_b, form.option_c, form.option_d].map((o) => o.trim().toLowerCase());
+      if (opts.some((o) => !o)) { setFormError('All four options are required for an MCQ.'); return; }
+      if (new Set(opts).size !== 4) { setFormError('Options A–D must all be different.'); return; }
+    }
     setSaving(true); setFormError('');
     try {
-      const payload = { ...form, class_id: form.class_id || null };
+      // Descriptive: send no options/key at all (server stores its own
+      // empty placeholders) so stale MCQ text can never leak in.
+      const payload = form.question_type === 'descriptive'
+        ? { ...form, class_id: form.class_id || null, option_a: '', option_b: '', option_c: '', option_d: '', correct_option: 'A' as const }
+        : { ...form, class_id: form.class_id || null, model_answer: '' };
       const res = editingId ? await api.put(`/questions/${editingId}`, payload) : await api.post('/questions', payload);
       showToast(editingId ? 'Question updated.' : 'Question added.');
       const dupWarnings = res.data?.duplicate_warnings || [];
@@ -160,7 +170,10 @@ export default function Questions() {
   const openGenerate = () => {
     setGenOpen(true); setGenQuestions([]); setGenError(''); setGenNotice(''); setGenText(''); setPdfInfo(null);
     setGenSubjectId(subjects[0] ? String(subjects[0].id) : ''); setGenClassId(''); setGenCount(5); setGenDifficulty('medium');
-    api.get('/generate/status').then((res) => setGenStatus(res.data)).catch(() => setGenStatus(null));
+    setGenStatus(null); setGenStatusState('checking'); setGenMode('cloze');
+    api.get('/generate/status')
+      .then((res) => { setGenStatus(res.data); setGenStatusState('known'); })
+      .catch(() => { setGenStatus(null); setGenStatusState('unknown'); });
   };
 
   const handlePdfUpload = async () => {
@@ -222,7 +235,7 @@ export default function Questions() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Questions</h1>
-          <p className="page-subtitle">{total} question{total !== 1 ? 's' : ''} · showing {questions.length}</p>
+          <p className="page-subtitle">{total === null ? (loadError ? 'Question count unavailable' : 'Loading questions…') : `${total} question${total !== 1 ? 's' : ''} · showing ${questions.length}`}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {selected.size > 0 && (
@@ -237,8 +250,8 @@ export default function Questions() {
       {/* Kept mounted while closed so an in-progress preview is not lost. */}
       {importOpen && (
         <div className="card p-4 space-y-3">
-          <label className="label">Step 1 · Choose subject for this import</label>
-          <select className="input max-w-sm" value={importSubjectId || subjectFilter}
+          <label className="label" htmlFor="question-import-subject">Step 1 · Choose subject for this import</label>
+          <select id="question-import-subject" className="input max-w-sm" value={importSubjectId || subjectFilter}
             onChange={(e) => setImportSubjectId(e.target.value)}>
             <option value="">Select subject first…</option>
             {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -257,7 +270,7 @@ export default function Questions() {
       )}
 
       <div className="flex flex-wrap gap-2">
-        <input className="input max-w-xs" placeholder="Search questions…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        <input className="input max-w-xs" placeholder="Search questions…" aria-label="Search questions" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         <div className="flex flex-wrap gap-1" role="group" aria-label="Subject">
           <button type="button" aria-pressed={subjectFilter === ''} onClick={() => pickSubject('')}
             className={subjectFilter === '' ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}>All subjects</button>
@@ -267,7 +280,7 @@ export default function Questions() {
               className={subjectFilter === String(s.id) ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}>{s.name}</button>
           ))}
         </div>
-        <select className="input w-36" value={classFilter} onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}>
+        <select className="input w-36" aria-label="Filter by section" value={classFilter} onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}>
           <option value="">All sections</option>
           {classes.filter((c) => c.question_count === undefined || c.question_count > 0 || String(c.id) === classFilter).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
@@ -334,7 +347,7 @@ export default function Questions() {
         </table>
       </div>
 
-      {total > 50 && (
+      {total !== null && total > 50 && (
         <div className="flex items-center justify-between text-sm text-gray-500">
           <span>Page {page} of {Math.ceil(total / 50)}</span>
           <div className="flex gap-2">
@@ -349,15 +362,15 @@ export default function Questions() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="form-row">
             <div className="field">
-              <label className="label">Subject</label>
-              <select className="input" value={form.subject_id} onChange={(e) => setForm({ ...form, subject_id: e.target.value })} required>
+              <label className="label" htmlFor="question-subject">Subject</label>
+              <select id="question-subject" className="input" value={form.subject_id} onChange={(e) => setForm({ ...form, subject_id: e.target.value })} required>
                 <option value="">Select subject</option>
                 {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
             <div className="field">
-              <label className="label">Section <span className="text-gray-400 font-normal">(optional)</span></label>
-              <select className="input" value={form.class_id} onChange={(e) => setForm({ ...form, class_id: e.target.value })}>
+              <label className="label" htmlFor="question-section">Section <span className="text-gray-400 font-normal">(optional)</span></label>
+              <select id="question-section" className="input" value={form.class_id} onChange={(e) => setForm({ ...form, class_id: e.target.value })}>
                 <option value="">Any section</option>
                 {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
@@ -379,13 +392,13 @@ export default function Questions() {
             </div>
           </div>
           <div className="field">
-            <label className="label">Question text</label>
-            <textarea className="input" rows={2} value={form.question_text} onChange={(e) => setForm({ ...form, question_text: e.target.value })} required />
+            <label className="label" htmlFor="question-text">Question text</label>
+            <textarea id="question-text" className="input" rows={2} value={form.question_text} onChange={(e) => setForm({ ...form, question_text: e.target.value })} required />
           </div>
           {form.question_type === 'descriptive' ? (
             <div className="field">
-              <label className="label">Model answer / marking guide <span className="text-gray-400 font-normal">(optional, teacher only — never shown to students)</span></label>
-              <textarea className="input" rows={3} value={form.model_answer}
+              <label className="label" htmlFor="question-model-answer">Model answer / marking guide <span className="text-gray-400 font-normal">(optional, teacher only — never shown to students)</span></label>
+              <textarea id="question-model-answer" className="input" rows={3} value={form.model_answer}
                 onChange={(e) => setForm({ ...form, model_answer: e.target.value })}
                 placeholder="Key points expected, e.g. definition (2 marks), diagram explanation (2), example (1)" />
               <p className="text-xs text-gray-400 mt-1">Set this question's marks when adding it to an exam. Results and certificates wait until you mark every descriptive answer.</p>
@@ -395,16 +408,16 @@ export default function Questions() {
           <div className="form-row">
             {(['a','b','c','d'] as const).map((opt) => (
               <div key={opt} className="field">
-                <label className="label">Option {opt.toUpperCase()}</label>
-                <input className="input" value={(form as any)[`option_${opt}`]}
+                <label className="label" htmlFor={`question-option-${opt}`}>Option {opt.toUpperCase()}</label>
+                <input id={`question-option-${opt}`} className="input" value={(form as any)[`option_${opt}`]}
                   onChange={(e) => setForm({ ...form, [`option_${opt}`]: e.target.value })} required />
               </div>
             ))}
           </div>
           <div className="form-row">
             <div className="field">
-              <label className="label">Correct answer</label>
-              <select className="input" value={form.correct_option} onChange={(e) => setForm({ ...form, correct_option: e.target.value as any })}>
+              <label className="label" htmlFor="question-correct">Correct answer</label>
+              <select id="question-correct" className="input" value={form.correct_option} onChange={(e) => setForm({ ...form, correct_option: e.target.value as any })}>
                 <option>A</option><option>B</option><option>C</option><option>D</option>
               </select>
             </div>
@@ -413,8 +426,8 @@ export default function Questions() {
           <div className="form-row">
             {form.question_type === 'descriptive' && <div className="field" />}
             <div className="field">
-              <label className="label">Difficulty</label>
-              <select className="input" value={form.difficulty} onChange={(e) => setForm({ ...form, difficulty: e.target.value as any })}>
+              <label className="label" htmlFor="question-difficulty">Difficulty</label>
+              <select id="question-difficulty" className="input" value={form.difficulty} onChange={(e) => setForm({ ...form, difficulty: e.target.value as any })}>
                 <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option>
               </select>
             </div>
@@ -439,13 +452,19 @@ export default function Questions() {
               ] as const).map((m) => (
                 <button key={m.key} type="button"
                   onClick={() => setGenMode(m.key)}
-                  disabled={m.key === 'openai' && genStatus != null && !genStatus.openai.available}
+                  disabled={m.key === 'openai' && !(genStatusState === 'known' && genStatus?.openai.available)}
                   className={`border rounded-lg p-3 text-left transition-colors text-sm ${genMode === m.key ? 'border-brand-500 bg-brand-50' : 'border-gray-200 hover:border-gray-300'}`}
                 >
                   <div className="font-medium text-gray-900">{m.name}</div>
                   <div className="text-xs text-gray-500 mt-0.5">{m.desc}</div>
-                  {m.key === 'openai' && genStatus && !genStatus.openai.available && (
-                    <div className="text-xs text-amber-600 mt-1">{genStatus.openai.reason}</div>
+                  {m.key === 'openai' && genStatusState === 'checking' && (
+                    <div className="text-xs text-gray-500 mt-1">Checking availability…</div>
+                  )}
+                  {m.key === 'openai' && genStatusState === 'unknown' && (
+                    <div className="text-xs text-amber-600 mt-1">Availability could not be checked — offline cloze still works.</div>
+                  )}
+                  {m.key === 'openai' && genStatusState === 'known' && genStatus && !genStatus.openai.available && (
+                    <div className="text-xs text-amber-600 mt-1">{genStatus.openai.reason || 'Not available on this server.'}</div>
                   )}
                 </button>
               ))}
@@ -453,40 +472,40 @@ export default function Questions() {
           </div>
           <div className="form-row">
             <div className="field">
-              <label className="label">Subject</label>
-              <select className="input" value={genSubjectId} onChange={(e) => setGenSubjectId(e.target.value)}>
+              <label className="label" htmlFor="gen-subject">Subject</label>
+              <select id="gen-subject" className="input" value={genSubjectId} onChange={(e) => setGenSubjectId(e.target.value)}>
                 <option value="">Select subject</option>
                 {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
             <div className="field">
-              <label className="label">Section <span className="text-gray-400 font-normal">(optional)</span></label>
-              <select className="input" value={genClassId} onChange={(e) => setGenClassId(e.target.value)}>
+              <label className="label" htmlFor="gen-section">Section <span className="text-gray-400 font-normal">(optional)</span></label>
+              <select id="gen-section" className="input" value={genClassId} onChange={(e) => setGenClassId(e.target.value)}>
                 <option value="">Any section</option>
                 {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
           </div>
           <div className="field">
-            <label className="label">Upload PDF <span className="text-gray-400 font-normal">(optional — extracts text locally)</span></label>
+            <label className="label" htmlFor="gen-pdf">Upload PDF <span className="text-gray-400 font-normal">(optional — extracts text locally)</span></label>
             <div className="flex gap-2">
-              <input ref={pdfInputRef} type="file" accept=".pdf" className="input text-sm flex-1" onChange={(e) => setPdfFileName(e.target.files?.[0]?.name || '')} />
+              <input id="gen-pdf" ref={pdfInputRef} type="file" accept=".pdf" className="input text-sm flex-1" onChange={(e) => setPdfFileName(e.target.files?.[0]?.name || '')} />
               <button className="btn-secondary shrink-0" onClick={handlePdfUpload} disabled={pdfUploading || !pdfFileName} title={!pdfFileName ? 'Choose a PDF first' : undefined}>{pdfUploading ? 'Extracting…' : 'Extract'}</button>
             </div>
             {pdfInfo && <p className="text-xs text-emerald-700 mt-1">Extracted {pdfInfo.characters} characters from {pdfInfo.pages} page(s).</p>}
           </div>
           <div className="field">
-            <label className="label">Passage text</label>
-            <textarea className="input" rows={4} value={genText} onChange={(e) => setGenText(e.target.value)} placeholder="Paste text or extract from a PDF above…" />
+            <label className="label" htmlFor="gen-text">Passage text</label>
+            <textarea id="gen-text" className="input" rows={4} value={genText} onChange={(e) => setGenText(e.target.value)} placeholder="Paste text or extract from a PDF above…" />
           </div>
           <div className="form-row">
             <div className="field">
-              <label className="label">Number of questions</label>
-              <input type="number" className="input" min={1} max={100} value={genCount} onChange={(e) => setGenCount(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} /><p className="text-xs text-gray-400 mt-1">1–100 per generation. Actual generated count is shown after generating.</p>
+              <label className="label" htmlFor="gen-count">Number of questions</label>
+              <input id="gen-count" type="number" className="input" min={1} max={100} value={genCount} onChange={(e) => setGenCount(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} /><p className="text-xs text-gray-400 mt-1">1–100 per generation. Actual generated count is shown after generating.</p>
             </div>
             <div className="field">
-              <label className="label">Difficulty</label>
-              <select className="input" value={genDifficulty} onChange={(e) => setGenDifficulty(e.target.value)}>
+              <label className="label" htmlFor="gen-difficulty">Difficulty</label>
+              <select id="gen-difficulty" className="input" value={genDifficulty} onChange={(e) => setGenDifficulty(e.target.value)}>
                 <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option>
               </select>
             </div>
@@ -513,16 +532,16 @@ export default function Questions() {
                     <span className="text-xs text-gray-400 font-mono">Q{idx + 1}</span>
                     <button className="text-xs text-red-600 hover:underline" onClick={() => removeGenQ(idx)}>Remove</button>
                   </div>
-                  <textarea className="input text-sm" rows={2} value={q.question_text} onChange={(e) => updateGenQ(idx, 'question_text', e.target.value)} />
+                  <textarea className="input text-sm" rows={2} aria-label={`Generated question ${idx + 1} text`} value={q.question_text} onChange={(e) => updateGenQ(idx, 'question_text', e.target.value)} />
                   <div className="grid grid-cols-2 gap-2">
                     {(['a','b','c','d'] as const).map((opt) => (
-                      <input key={opt} className="input text-sm" value={q[`option_${opt}`]}
+                      <input key={opt} className="input text-sm" aria-label={`Generated question ${idx + 1} option ${opt.toUpperCase()}`} value={q[`option_${opt}`]}
                         onChange={(e) => updateGenQ(idx, `option_${opt}`, e.target.value)} />
                     ))}
                   </div>
                   <div className="flex items-center gap-3">
-                    <label className="text-xs text-gray-500">Correct:</label>
-                    <select className="input text-sm w-20" value={q.correct_option} onChange={(e) => updateGenQ(idx, 'correct_option', e.target.value)}>
+                    <label className="text-xs text-gray-500" htmlFor={`gen-correct-${idx}`}>Correct:</label>
+                    <select id={`gen-correct-${idx}`} className="input text-sm w-20" value={q.correct_option} onChange={(e) => updateGenQ(idx, 'correct_option', e.target.value)}>
                       <option>A</option><option>B</option><option>C</option><option>D</option>
                     </select>
                   </div>

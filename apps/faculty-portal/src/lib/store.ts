@@ -51,7 +51,8 @@ function remoteRow(table: TableName, row: any): Record<string, any> {
         question_ids: row.question_ids || [], status: row.status };
     case 'packages':
       return { ...base, package_id: row.package_id, kind: row.kind,
-        exam_draft_id: row.exam_draft_id, title: row.title,
+        exam_draft_id: row.exam_draft_id,
+        lab_pairing_id: row.lab_pairing_id ?? null, title: row.title,
         class_code: row.class_code, subject_code: row.subject_code,
         checksum: row.checksum, summary: row.summary, package: row.package,
         created_at: row.created_at };
@@ -93,11 +94,33 @@ function normalizeRow(table: TableName, r: any): any {
   return r;
 }
 
-export async function upsertRemote(table: TableName, row: any): Promise<void> {
-  if (!supabase) return;
+// The per-lab packages migration adds packages.lab_pairing_id. Until it
+// is applied live, PostgREST rejects that column; retrying without it
+// keeps publishing working exactly as before (legacy rows are served by
+// the pre-migration RPCs). Once applied, the column is written and the
+// lab-scoped RPCs serve only packages sealed for that lab. Only the
+// missing-column error falls back — FK/RLS errors still surface.
+const missingLabPairingColumn = (message: string): boolean =>
+  /lab_pairing_id/.test(message)
+  && /(schema cache|does not exist|could not find)/i.test(message);
+
+async function upsertRows(table: TableName, rows: Record<string, any>[]): Promise<void> {
+  if (!supabase || !rows.length) return;
   const { error } = await supabase.from(REMOTE_TABLE[table])
-    .upsert(remoteRow(table, row), { onConflict: 'id' });
-  if (error) throw new Error(`${table}: ${error.message}`);
+    .upsert(rows, { onConflict: 'id' });
+  if (!error) return;
+  if (table === 'packages' && missingLabPairingColumn(error.message)) {
+    const legacy = rows.map(({ lab_pairing_id: _dropped, ...rest }) => rest);
+    const retry = await supabase.from(REMOTE_TABLE[table])
+      .upsert(legacy, { onConflict: 'id' });
+    if (!retry.error) return;
+    throw new Error(`${table}: ${retry.error.message}`);
+  }
+  throw new Error(`${table}: ${error.message}`);
+}
+
+export async function upsertRemote(table: TableName, row: any): Promise<void> {
+  await upsertRows(table, [remoteRow(table, row)]);
 }
 
 export async function deleteRemote(table: TableName, id: string, facultyId: string): Promise<void> {
@@ -113,8 +136,7 @@ export async function pushAllRemote(data: PortalData): Promise<void> {
   for (const table of TABLES) {
     const rows=(data as any)[table].map((r:any)=>remoteRow(table,r));
     for(let i=0;i<rows.length;i+=200){
-      const {error}=await supabase.from(REMOTE_TABLE[table]).upsert(rows.slice(i,i+200),{onConflict:'id'});
-      if(error) throw new Error(`${table}: ${error.message}`);
+      await upsertRows(table, rows.slice(i,i+200));
     }
   }
 }

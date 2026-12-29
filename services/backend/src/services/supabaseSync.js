@@ -329,26 +329,37 @@ function ensureTables(db) {
     remote_package_id TEXT,
     remote_exam_id TEXT,
     faculty_id TEXT,
+    lab_pairing_id TEXT,
     pulled_at TEXT NOT NULL DEFAULT(datetime('now')));
   CREATE TABLE IF NOT EXISTS supabase_results_pushes(
     local_exam_id INTEGER PRIMARY KEY,
     content_hash TEXT NOT NULL,
     remote_package_id TEXT,
     pushed_at TEXT NOT NULL DEFAULT(datetime('now')));`);
+  // Existing lab DBs: record which lab pairing the package was
+  // sealed for (per-lab packages), so receive/results stay scoped
+  // to that lab instead of whichever row was pulled last.
+  const cols = db.prepare('PRAGMA table_info(supabase_sync_links)').all()
+    .map((c) => c.name);
+  if (!cols.includes('lab_pairing_id')) {
+    db.exec('ALTER TABLE supabase_sync_links ADD COLUMN lab_pairing_id TEXT');
+  }
 }
 function recordLink(db, localExamId, row) {
   ensureTables(db);
   db.prepare(`INSERT INTO supabase_sync_links
-      (local_exam_id,remote_package_row_id,remote_package_id,remote_exam_id,faculty_id)
-    VALUES(?,?,?,?,?)
+      (local_exam_id,remote_package_row_id,remote_package_id,remote_exam_id,faculty_id,lab_pairing_id)
+    VALUES(?,?,?,?,?,?)
     ON CONFLICT(local_exam_id) DO UPDATE SET
       remote_package_row_id=excluded.remote_package_row_id,
       remote_package_id=excluded.remote_package_id,
       remote_exam_id=excluded.remote_exam_id,
       faculty_id=excluded.faculty_id,
+      lab_pairing_id=COALESCE(excluded.lab_pairing_id, supabase_sync_links.lab_pairing_id),
       pulled_at=datetime('now')`)
     .run(localExamId, row.id || null, row.package_id || null,
-      row.exam_draft_id || row.exam_id || null, row.faculty_id || null);
+      row.exam_draft_id || row.exam_id || null, row.faculty_id || null,
+      row.lab_pairing_id || null);
 }
 function getLink(db, localExamId) {
   ensureTables(db);
@@ -363,7 +374,11 @@ const PACKAGE_META = 'id,faculty_id,package_id,kind,exam_draft_id,title,class_co
 function dedupePackages(rows) {
   const seen = new Set(); const out = [];
   for (const row of rows || []) {
-    const key = row.exam_draft_id || row.exam_id || `${row.title || ''}|${row.class_code || ''}|${row.subject_code || ''}`;
+    // Per-lab packages: the same draft sealed for two labs is two
+    // packages, not a duplicate. Dedupe only within one lab
+    // (republish replaces that lab's row; newest first wins).
+    const draft = row.exam_draft_id || row.exam_id || `${row.title || ''}|${row.class_code || ''}|${row.subject_code || ''}`;
+    const key = `${draft}|${row.lab_pairing_id || ''}`;
     if (seen.has(key)) continue;
     seen.add(key); out.push(row);
   }
@@ -454,6 +469,46 @@ async function pullAndImport(db, packageId, fetchImpl) {
       + 'proctify-sync-v1 exam package. Re-publish it from the Faculty Portal.'),
     { status: 502 });
   }
+  // Idempotent receive: the exact same package (id + checksum)
+  // already imported with complete seating does not re-import —
+  // no reshuffle, no duplicate exam/seating. (Marking pulled still
+  // runs: the lab did pull again, and pull tracking stays truthful.)
+  // Incomplete
+  // seating still re-imports, which is how a lab completes seating
+  // after more PCs come online.
+  svc.ensureTable(db);
+  const prior = db.prepare(`SELECT * FROM sync_packages
+    WHERE package_id = ? AND checksum = ? AND direction = 'import'
+      AND kind = 'exam' AND exam_id IS NOT NULL`).get(pkg.package_id, pkg.checksum);
+  if (prior) {
+    const exam = db.prepare('SELECT id, flow_state FROM exams WHERE id = ?')
+      .get(prior.exam_id);
+    let summary = {};
+    try { summary = JSON.parse(prior.summary || '{}'); } catch (e) {}
+    const expected = Number(summary.expected_students) || 0;
+    const seated = Number(summary.seating && summary.seating.seated) || 0;
+    if (exam && expected > 0 && seated >= expected
+        && !['kiosk_lobby', 'live', 'ended'].includes(exam.flow_state)) {
+      recordLink(db, exam.id, row);
+      const warning = await markPulled(row, fetchImpl);
+      return {
+        ...(warning ? { warning } : {}),
+        package_id: pkg.package_id,
+        remote_package_row_id: row.id || null,
+        faculty_id: row.faculty_id || null,
+        lab_pairing_id: row.lab_pairing_id || null,
+        title: row.title || pkg.exam?.title || null,
+        already_imported: true,
+        exam_id: exam.id,
+        expected_students: expected,
+        seated,
+        unseated: 0,
+        seating: { mode_label: summary.seating_mode === 'random'
+          ? 'Toast (random)' : 'Normal (roll-number order)' },
+        readiness: svc.readiness(db, exam.id),
+      };
+    }
+  }
   const result = svc.importExamPackage(db, pkg);
   recordLink(db, result.exam_id, row);
   const warning = await markPulled(row, fetchImpl);
@@ -461,6 +516,8 @@ async function pullAndImport(db, packageId, fetchImpl) {
     package_id: pkg.package_id,
     remote_package_row_id: row.id || null,
     faculty_id: row.faculty_id || null,
+    lab_pairing_id: row.lab_pairing_id || null,
+    already_imported: false,
     title: row.title || pkg.exam?.title || null,
     ...(warning ? { warning } : {}),
     ...result,
@@ -509,6 +566,7 @@ async function pushResults(db, examId, fetchImpl, options = {}) {
     return {
       package_id: previous.remote_package_id, summary: pkg.summary,
       already_pushed: true, pushed_at: previous.pushed_at,
+      lab_pairing_id: getLink(db, examId)?.lab_pairing_id || null,
     };
   }
   const link = getLink(db, examId);
@@ -577,12 +635,13 @@ async function pushResults(db, examId, fetchImpl, options = {}) {
     already_pushed: false,
     remote_id: remote?.id || null,
     faculty_id: remote?.faculty_id || link?.faculty_id || c.facultyId || null,
+    lab_pairing_id: link?.lab_pairing_id || null,
   };
 }
 
 module.exports = {
   config, status, listPackages, pullAndImport, pushResults,
-  ensureTables, getLink, portalAttempts, resultsContentHash,
+  ensureTables, getLink, recordLink, portalAttempts, resultsContentHash,
   ensurePackageKey, clearPackageKeyCache, dedupePackages, exchangePairingCode, labConfigFile,
   resetSupabaseBreaker,
 };

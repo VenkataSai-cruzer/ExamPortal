@@ -90,20 +90,19 @@ export default function Exams() {
     setModalOpen(true);
   };
 
+  // Edit only: creating an exam goes through ExamCreationWizard
+  // (openAdd). This modal never creates, so there is no second,
+  // divergent create-exam form to keep in sync.
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!editingId) { setModalOpen(false); return; }
     if (!form.title.trim()) { setError('Exam title is required.'); return; }
     setSaving(true);
     setError('');
     try {
       const payload = { ...form, title: form.title.trim(), class_id: form.class_id || null };
-      if (editingId) {
-        await api.put(`/exams/${editingId}`, payload);
-        showToast('Exam updated.');
-      } else {
-        await api.post('/exams', payload);
-        showToast('Exam saved as draft. Next: Start Kiosk — seating is automatic.');
-      }
+      await api.put(`/exams/${editingId}`, payload);
+      showToast('Exam updated.');
       setModalOpen(false);
       loadExams();
     } catch (err) {
@@ -293,9 +292,11 @@ export default function Exams() {
                   <span title="Per-student count vs questions selected for this exam (pool). The Dashboard count is the whole question bank.">{exam.question_delivery === 'random' ? `Random ${exam.num_questions} per student · ${exam.pool_size ?? exam.num_questions} in pool` : `${exam.num_questions} per student · ${exam.pool_size ?? exam.num_questions} in pool, same for all`}{(exam.pool_size ?? exam.num_questions) !== exam.num_questions && exam.question_delivery !== 'random' ? ' — pool differs from per-student count; students get the first ' + exam.num_questions : ''}</span>
                   <span>Pass mark {exam.pass_mark_percent}%</span>
                   <span>
-                    {exam.submitted_attempt_count ?? 0} submitted attempt{(exam.submitted_attempt_count ?? 0) !== 1 ? 's' : ''}
-                    {(exam.attempt_count ?? 0) > (exam.submitted_attempt_count ?? 0)
-                      ? ` · ${(exam.attempt_count ?? 0) - (exam.submitted_attempt_count ?? 0)} in progress`
+                    {exam.submitted_attempt_count === undefined
+                      ? 'submitted attempts not reported'
+                      : `${exam.submitted_attempt_count} submitted attempt${exam.submitted_attempt_count !== 1 ? 's' : ''}`}
+                    {exam.attempt_count !== undefined && exam.submitted_attempt_count !== undefined && exam.attempt_count > exam.submitted_attempt_count
+                      ? ` · ${exam.attempt_count - exam.submitted_attempt_count} in progress`
                       : ''}
                   </span>
                 </div>
@@ -358,40 +359,40 @@ export default function Exams() {
         )}
       </div>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit Exam' : 'Create Exam'} size="lg">
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Edit Exam" size="lg">
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="label">Exam Title</label>
-            <input className="input" placeholder="e.g. DBMS Mid-1 — III CSE" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+            <label className="label" htmlFor="exam-edit-title">Exam Title</label>
+            <input id="exam-edit-title" className="input" placeholder="e.g. DBMS Mid-1 — III CSE" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
           </div>
           <div className="form-row">
             <div>
-              <label className="label">Subject</label>
-              <select className="input" value={form.subject_id} onChange={(e) => setForm({ ...form, subject_id: e.target.value })} required>
+              <label className="label" htmlFor="exam-edit-subject">Subject</label>
+              <select id="exam-edit-subject" className="input" value={form.subject_id} onChange={(e) => setForm({ ...form, subject_id: e.target.value })} required>
                 <option value="">Select subject</option>
                 {subjects.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
               </select>
             </div>
             <div>
-              <label className="label">Class (optional)</label>
-              <select className="input" value={form.class_id} onChange={(e) => setForm({ ...form, class_id: e.target.value })}>
-                <option value="">All classes</option>
+              <label className="label" htmlFor="exam-edit-section">Section (optional)</label>
+              <select id="exam-edit-section" className="input" value={form.class_id} onChange={(e) => setForm({ ...form, class_id: e.target.value })}>
+                <option value="">Any section</option>
                 {classes.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
               </select>
             </div>
           </div>
           <div className="form-row-3">
             <div>
-              <label className="label">Duration (min)</label>
-              <input type="number" min={1} className="input" value={form.duration_minutes} onChange={(e) => setForm({ ...form, duration_minutes: Number(e.target.value) })} required />
+              <label className="label" htmlFor="exam-edit-duration">Duration (min)</label>
+              <input id="exam-edit-duration" type="number" min={1} className="input" value={form.duration_minutes} onChange={(e) => setForm({ ...form, duration_minutes: Number(e.target.value) })} required />
             </div>
             <div>
-              <label className="label"># Questions</label>
-              <input type="number" min={1} className="input" value={form.num_questions} onChange={(e) => setForm({ ...form, num_questions: Number(e.target.value) })} required />
+              <label className="label" htmlFor="exam-edit-questions">Questions per student</label>
+              <input id="exam-edit-questions" type="number" min={1} className="input" value={form.num_questions} onChange={(e) => setForm({ ...form, num_questions: Number(e.target.value) })} required />
             </div>
             <div>
-              <label className="label">Pass Mark (%)</label>
-              <input type="number" min={0} max={100} className="input" value={form.pass_mark_percent} onChange={(e) => setForm({ ...form, pass_mark_percent: Number(e.target.value) })} required />
+              <label className="label" htmlFor="exam-edit-pass">Pass Mark (%)</label>
+              <input id="exam-edit-pass" type="number" min={0} max={100} className="input" value={form.pass_mark_percent} onChange={(e) => setForm({ ...form, pass_mark_percent: Number(e.target.value) })} required />
             </div>
           </div>
           <div className="flex gap-6">
@@ -405,12 +406,12 @@ export default function Exams() {
             </label>
           </div>
           <div>
-            <label className="label">Instructions (shown before the exam starts)</label>
-            <textarea className="input" rows={3} value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} />
+            <label className="label" htmlFor="exam-edit-instructions">Instructions (shown before the exam starts)</label>
+            <textarea id="exam-edit-instructions" className="input" rows={3} value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} />
           </div>
           <div>
-            <label className="label">Result Visibility</label>
-            <select className="input" value={form.results_visibility} onChange={(e) => setForm({ ...form, results_visibility: e.target.value })}>
+            <label className="label" htmlFor="exam-edit-visibility">Result Visibility</label>
+            <select id="exam-edit-visibility" className="input" value={form.results_visibility} onChange={(e) => setForm({ ...form, results_visibility: e.target.value })}>
               <option value="immediate">Show results immediately after submission</option>
               <option value="manual">Publish results manually by staff</option>
             </select>
@@ -421,7 +422,7 @@ export default function Exams() {
           {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{error}</div>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" className="btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>
-            <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Exam'}</button>
+            <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
           </div>
         </form>
       </Modal>

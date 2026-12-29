@@ -140,7 +140,7 @@ export default function Dashboard() {
     return () => { cancelled = true; clearInterval(interval); };
   }, []);
 
-  const serverAddr = status ? `${status.primaryIP}:${status.port}` : '—';
+  const serverAddr = status && !loadError ? `${status.primaryIP}:${status.port}` : '—';
 
   return (
     <div className="max-w-5xl space-y-8">
@@ -177,11 +177,11 @@ export default function Dashboard() {
           </div>
         </div>
         <div className="flex items-center gap-4">
-          <CopyButton text={serverAddr} disabled={!status} />
+          <CopyButton text={serverAddr} disabled={!status || loadError} />
           <div className="text-right">
-            <div className="text-2xl font-bold text-gray-900 tabular-nums">{status ? status.connectedClients : '—'}</div>
+            <div className="text-2xl font-bold text-gray-900 tabular-nums">{status && !loadError ? status.connectedClients : '—'}</div>
             <div className="flex items-center gap-1.5 justify-end" title="Each connected student is counted once">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${status && !loadError && status.connectedClients > 0 ? 'bg-emerald-500' : 'bg-gray-300'}`} />
               <span className="text-xs text-gray-500">students online</span>
             </div>
           </div>
@@ -242,33 +242,33 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
         <StatCard
           label="Active students"
-          value={summary?.totalStudents}
+          value={summary?.totalStudents ?? (loadError ? '—' : undefined)}
           sub={summary?.inactiveStudents ? `${summary.registeredStudents ?? summary.totalStudents + summary.inactiveStudents} registered · ${summary.inactiveStudents} inactive` : 'Registered and eligible for seating'}
           to="/admin/students"
         />
-        <StatCard label="Questions in bank" value={summary?.totalQuestions} sub="All subjects — each exam uses its selected pool" to="/admin/questions" />
+        <StatCard label="Questions in bank" value={summary?.totalQuestions ?? (loadError ? '—' : undefined)} sub="All subjects — each exam uses its selected pool" to="/admin/questions" />
         <StatCard
           label="Exams beyond draft"
-          value={summary?.publishedExams}
+          value={summary?.publishedExams ?? (loadError ? '—' : undefined)}
           sub={summary ? `${summary.totalExams} total · ${summary.draftExams ?? summary.totalExams - summary.publishedExams} draft` : undefined}
           to="/admin/exams"
         />
         <StatCard
           label="Submitted attempts"
-          value={summary?.totalAttempts}
+          value={summary?.totalAttempts ?? (loadError ? '—' : undefined)}
           sub="Across all exams — matches Results"
           to="/admin/results"
         />
         <StatCard
           label="In progress now"
-          value={summary?.inProgress}
+          value={summary?.inProgress ?? (loadError ? '—' : undefined)}
           sub="Started, not yet submitted"
           to="/admin/live"
-          live
+          live={(summary?.inProgress ?? 0) > 0}
         />
         <StatCard
           label="Average score"
-          value={summary ? (summary.totalAttempts ? `${summary.averageScore}%` : '—') : undefined}
+          value={summary ? (summary.totalAttempts ? `${summary.averageScore}%` : '—') : loadError ? '—' : undefined}
           sub="Submitted attempts, all exams"
           to="/admin/results"
         />
@@ -279,7 +279,7 @@ export default function Dashboard() {
         <div className="card">
           <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               <h2 className="text-sm font-semibold text-gray-900">Students online</h2>
               <span className="text-xs text-gray-400 ml-1">({status.connectedClients})</span>
             </div>

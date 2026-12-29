@@ -13,11 +13,18 @@ const fs = require('fs');
 
 const router = express.Router();
 const { ingestCctvEvent, expectedPeopleCount, ALERT_MESSAGES } = require('../utils/cctvEvents');
+const { createFailureRateLimiter } = require('../middleware/rateLimit');
+// Secret-guarded detector endpoints: valid detector traffic is
+// frequent and never counted; only failed-secret attempts burn the
+// budget, so secret guessing from the LAN is throttled.
+const cctvSecretLimiter = createFailureRateLimiter({
+  windowMs: 15 * 60 * 1000, max: 30, keyFn: (req) => `cctv-secret:${req.ip}`,
+});
 
 // AI detection webhook: Frigate/MQTT bridges or any detector can POST
 // { camera, label, score, id } here. Guarded by a shared secret header;
 // disabled unless CBT_CCTV_WEBHOOK_SECRET is set.
-router.post('/events/webhook', (req, res) => {
+router.post('/events/webhook', cctvSecretLimiter, (req, res) => {
   const provided = req.get('x-cctv-secret');
   const valid = provided && (provided === nativeDetector.secret()
     || (process.env.CBT_CCTV_WEBHOOK_SECRET
@@ -47,7 +54,7 @@ router.post('/events/webhook', (req, res) => {
 
 
 // Native detector polls expected-people / fps with its shared secret.
-router.get('/native/config', (req, res) => {
+router.get('/native/config', cctvSecretLimiter, (req, res) => {
   if (req.get('x-cctv-secret') !== nativeDetector.secret()) {
     return res.status(403).json({ error: 'Invalid secret.' });
   }

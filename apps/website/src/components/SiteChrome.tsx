@@ -14,7 +14,7 @@ const NAV: Array<[string, string]> = [
 export function BrandMark() {
   return (
     <span className="brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 32 32" width="30" height="30" role="img">
+      <svg viewBox="0 0 32 32" width="30" height="30" focusable="false">
         <rect x="1" y="1" width="30" height="30" rx="6" fill="#1d4e89" />
         <path d="M10 23V9h6.2a5 5 0 0 1 0 10H13" fill="none" stroke="#fff"
           strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />

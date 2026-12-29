@@ -23,7 +23,7 @@ export default function Settings() {
         {([
           ['profile', 'Profile & Security'],
           ['faculty', 'Faculty & Subjects'],
-          ['academic', 'Classes & Subjects'],
+          ['academic', 'Sections & Subjects'],
           ['backup', 'Backup & Restore'],
           ['activity', 'Advanced: Activity'],
         ] as [Tab, string][]).map(([key, label]) => (
@@ -58,12 +58,13 @@ function FacultyTab() {
   const [fullName, setFullName] = useState('');
   const [created, setCreated] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [staffLoaded, setStaffLoaded] = useState(false);
   const [creating, setCreating] = useState(false);
   const [toggling, setToggling] = useState('');
   const [unrestrictTarget, setUnrestrictTarget] = useState<{ member: any; subjectId: number } | null>(null);
 
   const load = () => {
-    api.get('/staff').then((res) => { setStaff(res.data.staff); setLoadError(''); })
+    api.get('/staff').then((res) => { setStaff(res.data.staff); setLoadError(''); setStaffLoaded(true); })
       .catch((err) => setLoadError(apiErrorMessage(err)));
     api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects))
       .catch((err) => showToast(apiErrorMessage(err), 'error'));
@@ -135,13 +136,14 @@ function FacultyTab() {
 
       <div className="card p-2 space-y-3">
         <h2 className="font-semibold text-gray-900">Faculty &amp; Assigned Subjects</h2>
-        {!loadError && staff.length === 0 && <p className="text-sm text-gray-400">No faculty accounts yet. Add the first teacher above.</p>}
+        {!staffLoaded && !loadError && <p className="text-sm text-gray-400" role="status">Loading faculty…</p>}
+        {staffLoaded && !loadError && staff.length === 0 && <p className="text-sm text-gray-400">No faculty accounts yet. Add the first teacher above.</p>}
         {staff.map((member) => (
           <div key={member.id} className="border-b border-gray-100 px-2 py-3 last:border-0">
             <div className="flex items-center gap-2">
               <span className="font-medium text-gray-900">{member.full_name || member.username}</span>
               <span className="text-xs text-gray-400">@{member.username}</span>
-              <span className="badge-primary">{member.role}</span>
+              <span className="badge-primary">{member.role === 'admin' ? 'Administrator' : member.role}</span>
               {member.role !== 'admin' && !(member.subject_ids || []).length && (
                 <span className="text-xs text-amber-700">no subjects assigned — unrestricted</span>
               )}
@@ -273,12 +275,12 @@ function ProfileTab() {
           </div>
         </div>
         <div>
-          <label className="label">Administrator Name</label>
-          <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+          <label className="label" htmlFor="profile-admin-name">Administrator Name</label>
+          <input id="profile-admin-name" className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} />
         </div>
         <div>
-          <label className="label">College / Institution Name</label>
-          <input className="input" value={schoolName} onChange={(e) => setSchoolName(e.target.value)} />
+          <label className="label" htmlFor="profile-college">College / Institution Name</label>
+          <input id="profile-college" className="input" value={schoolName} onChange={(e) => setSchoolName(e.target.value)} />
         </div>
         <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Profile'}</button>
       </form>
@@ -286,17 +288,17 @@ function ProfileTab() {
       <form onSubmit={changePassword} className="card p-2 space-y-3">
         <h2 className="font-semibold text-gray-900">Change Password</h2>
         <div>
-          <label className="label">Current Password</label>
-          <PasswordField value={currentPassword} onChange={setCurrentPassword} required autoComplete="current-password" />
+          <label className="label" htmlFor="profile-current-password">Current Password</label>
+          <PasswordField id="profile-current-password" value={currentPassword} onChange={setCurrentPassword} required autoComplete="current-password" />
         </div>
         <div>
-          <label className="label">New Password</label>
-          <PasswordField value={newPassword} onChange={setNewPassword} minLength={8} required autoComplete="new-password" />
+          <label className="label" htmlFor="profile-new-password">New Password</label>
+          <PasswordField id="profile-new-password" value={newPassword} onChange={setNewPassword} minLength={8} required autoComplete="new-password" />
           <p className="text-xs text-gray-400 mt-1">At least 8 characters.</p>
         </div>
         <div>
-          <label className="label">Confirm New Password</label>
-          <PasswordField value={confirmPassword} onChange={setConfirmPassword} minLength={8} required autoComplete="new-password" />
+          <label className="label" htmlFor="profile-confirm-password">Confirm New Password</label>
+          <PasswordField id="profile-confirm-password" value={confirmPassword} onChange={setConfirmPassword} minLength={8} required autoComplete="new-password" />
           {confirmPassword && newPassword !== confirmPassword && <p className="text-xs text-red-600 mt-1">Passwords do not match.</p>}
         </div>
         {pwError && <div className="text-sm text-red-700 bg-red-50 border border-red-200/30 rounded-lg px-3 py-2">{pwError}</div>}
@@ -380,8 +382,8 @@ function TwoFactorCard() {
             <div className="font-mono text-sm bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 break-all">{secret}</div>
           </div>
           <div>
-            <label className="label">Enter the 6-digit code to confirm</label>
-            <input className="input tracking-widest text-center" inputMode="numeric" value={code}
+            <label className="label" htmlFor="totp-code">Enter the 6-digit code to confirm</label>
+            <input id="totp-code" className="input tracking-widest text-center" inputMode="numeric" value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
           </div>
           <button className="btn-primary" disabled={busy || code.length !== 6} onClick={enable}>Enable 2FA</button>
@@ -390,8 +392,8 @@ function TwoFactorCard() {
       {enabled && (
         <div className="space-y-3">
           <div>
-            <label className="label">Confirm password to disable</label>
-            <PasswordField value={password} onChange={setPassword} autoComplete="current-password" />
+            <label className="label" htmlFor="totp-disable-password">Confirm password to disable</label>
+            <PasswordField id="totp-disable-password" value={password} onChange={setPassword} autoComplete="current-password" />
           </div>
           <button className="btn-danger" disabled={busy || !password} onClick={disable}>Disable 2FA</button>
         </div>
@@ -406,6 +408,7 @@ function AcademicTab() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [newSubject, setNewSubject] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [academicLoaded, setAcademicLoaded] = useState(false);
   const [addingSubject, setAddingSubject] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<{ kind: 'class' | 'subject'; id: number; name: string; detail?: string } | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -424,7 +427,7 @@ function AcademicTab() {
     Promise.all([
       api.get('/meta/classes').then((res) => setClasses(res.data.classes)),
       api.get('/meta/subjects').then((res) => setSubjects(res.data.subjects)),
-    ]).then(() => setLoadError('')).catch((err) => setLoadError(apiErrorMessage(err)));
+    ]).then(() => { setLoadError(''); setAcademicLoaded(true); }).catch((err) => setLoadError(apiErrorMessage(err)));
   };
   useEffect(load, []);
 
@@ -465,7 +468,7 @@ function AcademicTab() {
   };
 
   const createClassAndNext = async () => {
-    if (!setupName.trim()) { setSetupError('Class name is required.'); return; }
+    if (!setupName.trim()) { setSetupError('Section name is required.'); return; }
     setSetupBusy(true); setSetupError('');
     try {
       const res = await api.post('/meta/classes', { name: setupName.trim() });
@@ -511,7 +514,7 @@ function AcademicTab() {
       )}
 
       {/* Combined setup wizard: one flow creates the class and imports its students */}
-      <Modal open={setupOpen} onClose={() => setSetupOpen(false)} title="New Class + Import Students" size="sm">
+      <Modal open={setupOpen} onClose={() => setSetupOpen(false)} title="New Section + Import Students" size="sm">
             <div className="space-y-5">
 
             {/* Step indicators */}
@@ -519,7 +522,7 @@ function AcademicTab() {
               {(['name', 'import', 'done'] as const).map((s, i) => (
                 <li key={s} className={`flex items-center gap-1 ${setupStep === s ? 'text-brand-700 font-semibold' : setupStep > s ? 'text-emerald-700' : 'text-gray-400'}`}>
                   <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold ${setupStep === s ? 'bg-brand-700 text-white' : setupStep > s ? 'bg-success-600 text-white' : 'bg-gray-200 text-gray-600'}`}>{i + 1}</span>
-                  {s === 'name' ? 'Class name' : s === 'import' ? 'Import CSV' : 'Done'}
+                  {s === 'name' ? 'Section name' : s === 'import' ? 'Import CSV' : 'Done'}
                 </li>
               ))}
             </ol>
@@ -530,17 +533,17 @@ function AcademicTab() {
             {setupStep === 'name' && (
               <div className="space-y-4">
                 <div>
-                  <label className="label">Class / Section name</label>
-                  <input className="input" placeholder="e.g. III CSE-B" value={setupName}
+                  <label className="label" htmlFor="setup-section-name">Section name</label>
+                  <input id="setup-section-name" className="input" placeholder="e.g. III CSE-B" value={setupName}
                     onChange={(e) => setSetupName(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && createClassAndNext()}
                     autoFocus />
-                  <p className="text-xs text-gray-400 mt-1">This creates the class. Next you'll upload the student list.</p>
+                  <p className="text-xs text-gray-400 mt-1">This creates the section. Next you'll upload the student list.</p>
                 </div>
                 <div className="flex justify-end gap-3">
                   <button className="btn-ghost" onClick={() => setSetupOpen(false)}>Cancel</button>
                   <button className="btn-primary" disabled={setupBusy} onClick={createClassAndNext}>
-                    {setupBusy ? 'Creating…' : 'Create class'}
+                    {setupBusy ? 'Creating…' : 'Create section'}
                   </button>
                 </div>
               </div>
@@ -550,15 +553,15 @@ function AcademicTab() {
             {setupStep === 'import' && (
               <div className="space-y-4">
                 <div className="bg-emerald-50 border border-emerald-200/30 rounded-lg px-3 py-2 text-sm text-emerald-700">
-                  Class <strong>{setupName}</strong> created. Now upload the student list.
+                  Section <strong>{setupName}</strong> created. Now upload the student list.
                 </div>
                 <div>
-                  <label className="label">Student list (CSV or Excel)</label>
-                  <input type="file" accept=".csv,.xlsx,.xls" className="input"
+                  <label className="label" htmlFor="setup-student-file">Student list (CSV or Excel)</label>
+                  <input id="setup-student-file" type="file" accept=".csv,.xlsx,.xls" className="input"
                     onChange={(e) => setSetupFile(e.target.files?.[0] || null)} />
                   <p className="text-xs text-gray-400 mt-1">
                     Columns: <code>admission_number, surname, first_name, other_name, class</code><br />
-                    The <code>class</code> column assigns the student to a class — use <strong>{setupName}</strong> to put everyone in this class.
+                    The <code>class</code> column assigns the student to a section — use <strong>{setupName}</strong> to put everyone in this section.
                     <a href="/samples/students_template.csv" download className="ml-1 underline text-brand-600">Download template</a>
                   </p>
                 </div>
@@ -579,7 +582,7 @@ function AcademicTab() {
                 <div className="bg-emerald-50 border border-emerald-200/30 rounded-lg px-3 py-3 space-y-1">
                   <div className="font-semibold text-emerald-700 flex items-center gap-1.5">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-                    Class ready
+                    Section ready
                   </div>
                   <div className="text-sm text-emerald-700">
                     <strong>{setupName}</strong> created
@@ -604,12 +607,13 @@ function AcademicTab() {
         <div className="card p-2">
           <div className="flex items-center justify-between mb-3">
             <h2 className="section-title">Sections</h2>
-            <button className="btn-primary btn-sm" onClick={openSetup}>+ New class &amp; import students</button>
+            <button className="btn-primary btn-sm" onClick={openSetup}>+ New section &amp; import students</button>
           </div>
           <p className="text-xs text-gray-400 mb-4">
-            Creating a class also lets you import its student list in one flow. Manage individual students on the Students page.
+            Creating a section also lets you import its student list in one flow. Manage individual students on the Students page.
           </p>
-          {classes.length === 0 && !loadError && <p className="text-sm text-gray-400">No sections yet. Create one with the button above.</p>}
+          {!academicLoaded && !loadError && <p className="text-sm text-gray-400" role="status">Loading sections…</p>}
+          {academicLoaded && classes.length === 0 && !loadError && <p className="text-sm text-gray-400">No sections yet. Create one with the button above.</p>}
           <div className="flex flex-wrap gap-2">
             {classes.map((c) => (
               <span key={c.id} className="badge-neutral gap-2" title={c.aliases?.length ? `Aliases: ${c.aliases.join(', ')}` : undefined}>
@@ -633,7 +637,8 @@ function AcademicTab() {
               onKeyDown={(e) => e.key === 'Enter' && addSubject()} />
             <button className="btn-primary shrink-0" onClick={addSubject} disabled={addingSubject || !newSubject.trim()}>{addingSubject ? 'Adding…' : 'Add subject'}</button>
           </div>
-          {subjects.length === 0 && !loadError && <p className="text-sm text-gray-400">No subjects yet. Add your first subject above.</p>}
+          {!academicLoaded && !loadError && <p className="text-sm text-gray-400" role="status">Loading subjects…</p>}
+          {academicLoaded && subjects.length === 0 && !loadError && <p className="text-sm text-gray-400">No subjects yet. Add your first subject above.</p>}
           <div className="flex flex-wrap gap-2">
             {subjects.map((s) => (
               <span key={s.id} className="badge-neutral gap-2" title={s.aliases?.length ? `Aliases: ${s.aliases.join(', ')}` : undefined}>

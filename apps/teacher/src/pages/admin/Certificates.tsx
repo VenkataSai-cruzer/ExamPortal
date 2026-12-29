@@ -35,9 +35,10 @@ export default function Certificates() {
   const [searchParams, setSearchParams] = useSearchParams();
   const certsSeq = useRef(0);
   const [exams, setExams] = useState<Exam[]>([]);
-  // Never initialise from ?examId=: this page used to write that
-  // parameter itself, so an old empty exam pinned every later visit.
-  // The eligible default below wins until faculty manually select.
+  // Honour an explicit deep link (?examId=, legacy ?exam_id=) once it
+  // is validated against the exam list below; an unknown id falls
+  // back to the eligible default instead of pinning a stale exam.
+  const deepLinkId = useRef(searchParams.get('examId') || searchParams.get('exam_id') || '');
   const [examId, setExamId] = useState('');
   const manuallySelected = useRef(false);
   const [certs, setCerts] = useState<CertRow[]>([]);
@@ -60,7 +61,9 @@ export default function Certificates() {
       // Valid deep-link wins; otherwise latest ended exam with
       // certificate-eligible submissions — not API list order.
       const fallback = defaultCertificatesExamId(list);
-      if (!keepSelection && !manuallySelected.current) setExamId(fallback);
+      if (!keepSelection && !manuallySelected.current) {
+        setExamId(list.some((e) => String(e.id) === deepLinkId.current) ? deepLinkId.current : fallback);
+      }
       if (list.length === 0) setLoading(false);
     }).catch((err) => { setLoadError(apiErrorMessage(err)); setLoading(false); })
       .finally(() => setExamsLoading(false));
@@ -83,7 +86,7 @@ export default function Certificates() {
     // Wait for the exam list so an invalid deep-link never flashes an
     // error/empty table; clear the previous exam's certs immediately.
     if (!examId || examsLoading || !exams.some((e) => String(e.id) === examId)) return;
-    if (manuallySelected.current) setSearchParams({ examId }, { replace: true });
+    if (manuallySelected.current || deepLinkId.current) setSearchParams({ examId }, { replace: true });
     setCerts([]);
     loadCerts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -298,8 +301,8 @@ export default function Certificates() {
             QR verification will show it as revoked. You can reissue a new certificate afterwards.
           </p>
           <div>
-            <label className="label">Revocation reason</label>
-            <input className="input" value={revokeReason} onChange={(e) => setRevokeReason(e.target.value)} placeholder="e.g. Score corrected after regrade" />
+            <label className="label" htmlFor="cert-revoke-reason">Revocation reason</label>
+            <input id="cert-revoke-reason" className="input" value={revokeReason} onChange={(e) => setRevokeReason(e.target.value)} placeholder="e.g. Score corrected after regrade" />
           </div>
           <div className="flex justify-end gap-2">
             <button className="btn-ghost" disabled={busyAction === 'revoke'} onClick={() => { setRevokeTarget(null); setRevokeReason(''); }}>Cancel</button>

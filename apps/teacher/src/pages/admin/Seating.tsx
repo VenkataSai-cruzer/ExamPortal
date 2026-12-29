@@ -60,7 +60,7 @@ export default function Seating() {
 
   // Auto-select exam from URL ?examId=
   useEffect(() => {
-    const id = searchParams.get('examId');
+    const id = searchParams.get('examId') || searchParams.get('exam_id');
     if (id) setExamId(id);
   }, [searchParams]);
   const [mode, setMode] = useState<'normal' | 'toast'>('normal');
@@ -211,8 +211,8 @@ export default function Seating() {
       <div className="card p-2 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
-            <label className="label">Step 1 · Exam</label>
-            <select className="input" value={examId} onChange={(e) => { setExamId(e.target.value); setActivePlan(null); setActiveAssignments([]); }}>
+            <label className="label" htmlFor="seating-exam">Step 1 · Exam</label>
+            <select id="seating-exam" className="input" value={examId} onChange={(e) => { setExamId(e.target.value); setActivePlan(null); setActiveAssignments([]); }}>
               <option value="">{exams.length === 0 ? 'No exams yet — create one on the Exams page' : 'Select exam'}</option>
               {publishedExams.map((e) => (
                 <option key={e.id} value={e.id}>
@@ -222,8 +222,8 @@ export default function Seating() {
             </select>
           </div>
           <div>
-            <label className="label">Step 2 · Seating mode (automatic)</label>
-            <select className="input" value={mode} onChange={(e) => setMode(e.target.value as 'normal' | 'toast')}>
+            <label className="label" htmlFor="seating-mode">Step 2 · Seating mode (automatic)</label>
+            <select id="seating-mode" className="input" value={mode} onChange={(e) => setMode(e.target.value as 'normal' | 'toast')}>
               <option value="normal">Normal — roll-number order → registered system order</option>
               <option value="toast">Toast — random systems (+ faculty PDF)</option>
             </select>
@@ -233,8 +233,9 @@ export default function Seating() {
           {mode === 'normal'
             ? 'Normal: every active student in the exam class is assigned automatically in roll-number order to approved systems in physical row → seat → system-number order. No manual system selection.'
             : 'Toast: every active student in the exam class is assigned randomly to approved systems. Download the faculty PDF to announce each student’s system.'}
-          {' '}Approved systems: <b>{approvedDevices.length}</b> ({approvedDevices.filter((d) => d.online).length} online).
-          Extra approved online systems stay as spares if a PC gets stuck.
+          {' '}Approved PCs: <b>{approvedDevices.length}</b> ({approvedDevices.filter((d) => d.online).length} approved PCs online ·{' '}
+          {approvedDevices.filter((d) => d.online && d.system_number?.trim() && d.lab_row && d.lab_seat).length} ready to use).
+          Extra ready systems stay as spares if a PC gets stuck.
           {selectedExam?.class_name ? <> Exam class: <b>{selectedExam.class_name}</b>.</> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">

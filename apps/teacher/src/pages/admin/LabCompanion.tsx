@@ -239,6 +239,14 @@ export default function LabCompanion() {
   // ---- Derived PC health / spare / alerts (honest unknowns) ----
   const approved = devices?.filter((d) => d.approved && d.is_active) ?? null;
   const approvedOnline = approved?.filter((d) => d.online) ?? null;
+  // Ready = approved + online + assigned a system number/row/seat
+  // (same rule as Laboratory/Sync). Online-but-unassigned PCs must
+  // not count toward readiness.
+  const readyPcs = approvedOnline?.filter(
+    (d) => d.system_number?.trim() && d.lab_row && d.lab_seat,
+  ) ?? null;
+  const onlineUnassigned = approvedOnline && readyPcs
+    ? approvedOnline.length - readyPcs.length : null;
   const flaggedPcs = devices?.filter(
     (d) => d.health_flagged || (d.flag_reasons?.length ?? 0) > 0,
   ) ?? null;
@@ -248,18 +256,18 @@ export default function LabCompanion() {
     ? live.spareDevices.map((d) => ({
         id: d.device_id,
         label: d.system_number || d.hostname || d.device_id,
-        detail: d.lab_row ? `Row ${d.lab_row}, Seat ${d.lab_seat ?? '-'}` : 'Approved & online',
+        detail: d.lab_row ? `Row ${d.lab_row}, Seat ${d.lab_seat ?? '-'}` : 'Approved & online (seat not reported)',
         online: d.online,
       }))
     : setup?.available && setup.spares.length
       ? setup.spares.map((p) => ({
-          id: p.id, label: p.label, detail: p.detail || 'Spare system', online: p.online ?? true,
+          id: p.id, label: p.label, detail: p.detail || 'Spare system', online: p.online ?? null,
         }))
       : null;
   const spareCount = live ? live.summary.spare_systems : spareList ? spareList.length : null;
 
   const liveAlerts = live ? live.summary.flagged + live.summary.system_flagged : null;
-  const alertsKnown = cctvUnack !== null || liveAlerts !== null;
+  const alertsKnown = cctvUnack !== null && liveAlerts !== null;
   const alertsCount = alertsKnown ? (cctvUnack ?? 0) + (liveAlerts ?? 0) : null;
 
   // ---- Local readiness summary (existing APIs only) ----
@@ -286,13 +294,14 @@ export default function LabCompanion() {
     items.push({
       id: 'pcs',
       label: 'Lab PCs',
-      status: !approved || !approvedOnline ? 'unknown'
-        : approved.length === 0 || approvedOnline.length === 0 ? 'fail'
-        : approvedOnline.length < approved.length || (flaggedPcs?.length ?? 0) > 0 ? 'warn'
+      status: !approved || !approvedOnline || !readyPcs ? 'unknown'
+        : approved.length === 0 || readyPcs.length === 0 ? 'fail'
+        : readyPcs.length < approved.length || (flaggedPcs?.length ?? 0) > 0 ? 'warn'
         : 'pass',
-      detail: !approved || !approvedOnline
+      detail: !approved || !approvedOnline || !readyPcs
         ? 'PC list could not be loaded.'
-        : `${approvedOnline.length}/${approved.length} approved PCs online` +
+        : `${readyPcs.length} ready to use · ${approvedOnline.length}/${approved.length} approved PCs online` +
+          `${onlineUnassigned ? ` · ${onlineUnassigned} online but not assigned (not counted)` : ''}` +
           `${flaggedPcs?.length ? ` · ${flaggedPcs.length} flagged` : ''}` +
           `${awaiting?.length ? ` · ${awaiting.length} awaiting approval` : ''}.`,
     });
@@ -311,7 +320,7 @@ export default function LabCompanion() {
       label: 'Teacher server',
       status: status ? 'pass' : 'unknown',
       detail: status
-        ? `${status.primaryIP}:${status.port} · ${status.connectedClients} connected.`
+        ? `${status.primaryIP}:${status.port} · ${status.connectedClients} student(s) connected.`
         : 'Server status could not be loaded.',
     });
     items.push({
@@ -326,7 +335,7 @@ export default function LabCompanion() {
     });
     return items;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exam, flow, approved?.length, approvedOnline?.length, flaggedPcs?.length,
+  }, [exam, flow, approved?.length, approvedOnline?.length, readyPcs?.length, onlineUnassigned, flaggedPcs?.length,
       awaiting?.length, spareCount, status, alertsCount, cctvUnack, liveAlerts]);
 
   const readinessCounts = {
@@ -410,7 +419,7 @@ export default function LabCompanion() {
           <h1 className="page-title">Lab Companion</h1>
           <p className="page-subtitle">
             Phone-friendly lab control: readiness, exam state and PC health.
-            {updatedAt && <> Updated {updatedAt.toLocaleTimeString()} · refreshes every 8s.</>}
+            {updatedAt && <> Exams updated {updatedAt.toLocaleTimeString()} · refreshes every 8s.</>}
           </p>
         </div>
         <button className="btn-secondary min-h-[48px] px-5" onClick={load} disabled={loading}>
@@ -488,14 +497,14 @@ export default function LabCompanion() {
             {flow === 'draft' && (
               <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200/60 rounded-lg px-3 py-2">
                 Draft: Start Kiosk prepares seating automatically (Toast: lock that plan in Seating first).{' '}
-                <Link className="underline font-medium" to={`/admin/seating?exam_id=${exam.id}`}>Open Seating</Link>
+                <Link className="underline font-medium" to={`/admin/seating?examId=${exam.id}`}>Open Seating</Link>
                 {' · '}<Link className="underline font-medium" to="/admin/exams">Open Exams</Link>
               </p>
             )}
             {flow === 'ended' && (
               <p className="text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
                 This exam has ended.{' '}
-                <Link className="underline font-medium" to={`/admin/results?exam_id=${exam.id}`}>View Results</Link>
+                <Link className="underline font-medium" to={`/admin/results?examId=${exam.id}`}>View Results</Link>
               </p>
             )}
           </div>
@@ -533,9 +542,9 @@ export default function LabCompanion() {
               {/* At-a-glance tiles */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <StatTile
-                  label="PCs online"
+                  label="Approved PCs online"
                   value={approvedOnline && approved ? `${approvedOnline.length}/${approved.length}` : '—'}
-                  sub={approved ? 'approved PCs' : 'PC list unavailable'}
+                  sub={approved ? `${readyPcs?.length ?? '—'} ready to use (assigned)` : 'PC list unavailable'}
                   tone={approvedOnline && approved
                     ? approvedOnline.length === approved.length && approved.length > 0 ? 'good'
                       : approvedOnline.length === 0 ? 'bad' : 'warn'
@@ -554,7 +563,7 @@ export default function LabCompanion() {
                   tone={alertsCount === null ? undefined : alertsCount > 0 ? 'warn' : 'good'}
                 />
                 <StatTile
-                  label={live ? 'Writing now' : 'Connected'}
+                  label={live ? 'Writing now' : 'Students connected'}
                   value={live ? String(live.summary.in_progress)
                     : status ? String(status.connectedClients) : '—'}
                   sub={live ? `${live.summary.submitted} submitted · ${live.summary.waiting} waiting`
@@ -586,7 +595,7 @@ export default function LabCompanion() {
                   ))}
                 </div>
                 <div className="flex flex-wrap gap-2 mt-4">
-                  <Link to={`/admin/live?exam_id=${exam.id}`} className="btn-secondary min-h-[48px] px-4">Live Monitor</Link>
+                  <Link to={`/admin/live?examId=${exam.id}`} className="btn-secondary min-h-[48px] px-4">Live Monitor</Link>
                   <Link to="/admin/cctv" className="btn-secondary min-h-[48px] px-4">
                     CCTV{typeof cctvUnack === 'number' && cctvUnack > 0 ? ` (${cctvUnack} alerts)` : ''}
                   </Link>
@@ -692,9 +701,9 @@ export default function LabCompanion() {
             <>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <StatTile
-                  label="Approved online"
+                  label="Approved PCs online"
                   value={approvedOnline && approved ? `${approvedOnline.length}/${approved.length}` : '—'}
-                  sub={approved ? 'approved PCs' : 'PC list unavailable'}
+                  sub={approved ? `${readyPcs?.length ?? '—'} ready to use (assigned)` : 'PC list unavailable'}
                   tone={approvedOnline && approved
                     ? approvedOnline.length === approved.length && approved.length > 0 ? 'good'
                       : approvedOnline.length === 0 ? 'bad' : 'warn'
@@ -736,8 +745,8 @@ export default function LabCompanion() {
                           <div className="text-sm font-medium text-gray-900 truncate">{s.label}</div>
                           <div className="text-xs text-gray-400">{s.detail}</div>
                         </div>
-                        <span className={s.online ? 'badge-success' : 'badge-warning'}>
-                          {s.online ? 'Online' : 'Offline'}
+                        <span className={s.online === null ? 'badge-neutral' : s.online ? 'badge-success' : 'badge-warning'}>
+                          {s.online === null ? 'Unknown' : s.online ? 'Online' : 'Offline'}
                         </span>
                       </li>
                     ))}
@@ -752,7 +761,7 @@ export default function LabCompanion() {
                   </p>
                 )}
                 <div className="px-4 py-3 border-t border-gray-100 flex flex-wrap gap-2">
-                  <Link to={`/admin/live?exam_id=${exam.id}`} className="btn-secondary min-h-[48px] px-4">Live Monitor</Link>
+                  <Link to={`/admin/live?examId=${exam.id}`} className="btn-secondary min-h-[48px] px-4">Live Monitor</Link>
                   <Link to="/admin/kiosks" className="btn-secondary min-h-[48px] px-4">Laboratory PCs</Link>
                 </div>
               </div>

@@ -243,7 +243,7 @@ export default function LiveMonitoring() {
       const list: LiveExam[] = res.data.exams || [];
       setExams(list);
       if (list.length && examId === null) {
-        const requested = Number(searchParams.get('examId'));
+        const requested = Number(searchParams.get('examId') || searchParams.get('exam_id'));
         // Default to the exam actually in the lab. A draft is never
         // auto-selected — it would look like monitoring with nobody there.
         const active = list.find((e) => e.id === requested)
@@ -425,7 +425,7 @@ export default function LiveMonitoring() {
             )}
             {exams.map((e) => (
               <option key={e.id} value={e.id}>
-                {displayExamTitle(e)} — {FLOW_LABELS[flowOf(e)] || flowOf(e)} ({e.in_progress_count} writing)
+                {displayExamTitle(e)} — {FLOW_LABELS[flowOf(e)] || flowOf(e)} ({e.in_progress_count ?? '—'} writing)
               </option>
             ))}
           </select>
@@ -541,15 +541,15 @@ export default function LiveMonitoring() {
       {summary && (
         <div className="grid grid-cols-2 lg:grid-cols-5 xl:grid-cols-10 gap-3">
           {[
-            { label: 'Present in lobby', value: summary.confirmed ?? 0, dot: 'status-dot-green' },
-            { label: 'Not in lobby yet', value: summary.not_confirmed ?? 0, dot: 'status-dot-amber' },
-            { label: 'Absent', value: summary.absent ?? 0, dot: 'status-dot-grey' },
+            { label: 'Present in lobby', value: summary.confirmed ?? '—', dot: 'status-dot-green' },
+            { label: 'Not in lobby yet', value: summary.not_confirmed ?? '—', dot: 'status-dot-amber' },
+            { label: 'Absent', value: summary.absent ?? '—', dot: 'status-dot-grey' },
             { label: 'Expected present', value: summary.expected_present ?? summary.total, dot: 'status-dot-blue' },
             { label: 'Writing now', value: summary.in_progress, dot: 'status-dot-green' },
             { label: 'Submitted', value: summary.submitted, dot: 'status-dot-blue' },
             { label: 'Flagged (tab switch)', value: summary.flagged, dot: 'status-dot-amber' },
             { label: 'Waiting / not started', value: summary.waiting, dot: 'status-dot-blue' },
-            { label: 'Systems online', value: summary.online ?? 0, dot: 'status-dot-green' },
+            { label: 'Assigned PCs online', value: summary.online ?? '—', dot: 'status-dot-green' },
             { label: 'System flagged', value: summary.system_flagged, dot: 'status-dot-amber' },
             { label: 'Spare systems', value: summary.spare_systems, dot: 'status-dot-green' },
           ].map((c) => (

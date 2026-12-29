@@ -17,9 +17,9 @@ export default function Students() {
   const [classFilter, setClassFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [activeCount, setActiveCount] = useState(0);
-  const [inactiveCount, setInactiveCount] = useState(0);
+  const [total, setTotal] = useState<number | null>(null);
+  const [activeCount, setActiveCount] = useState<number | null>(null);
+  const [inactiveCount, setInactiveCount] = useState<number | null>(null);
   const loadSeq = useRef(0);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -53,8 +53,8 @@ export default function Students() {
         if (seq !== loadSeq.current) return;
         setStudents(res.data.students);
         setTotal(res.data.total ?? res.data.students.length);
-        setActiveCount(res.data.activeCount ?? 0);
-        setInactiveCount(res.data.inactiveCount ?? 0);
+        setActiveCount(typeof res.data.activeCount === 'number' ? res.data.activeCount : null);
+        setInactiveCount(typeof res.data.inactiveCount === 'number' ? res.data.inactiveCount : null);
         if (res.data.page && res.data.page !== params.page) setPage(res.data.page);
         setLoadError('');
       })
@@ -77,10 +77,10 @@ export default function Students() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, classFilter, page]);
-  const maxPage = Math.max(1, Math.ceil(total / 50));
+  const maxPage = Math.max(1, Math.ceil((total ?? 0) / 50));
   const safePage = Math.min(page, maxPage);
   const pageStudents = students;
-  const rangeStart = total === 0 ? 0 : (safePage - 1) * 50 + 1;
+  const rangeStart = !total ? 0 : (safePage - 1) * 50 + 1;
   const rangeEnd = (safePage - 1) * 50 + pageStudents.length;
 
   const openAdd = () => {
@@ -149,9 +149,11 @@ export default function Students() {
         <div>
           <h1 className="page-title">Students</h1>
           <p className="page-subtitle">
-            {(search || classFilter)
-              ? `${total} matching student${total !== 1 ? 's' : ''} · ${activeCount} active`
-              : `${total} registered · ${activeCount} active${inactiveCount ? ` · ${inactiveCount} inactive (not seated)` : ''}`}
+            {total === null
+              ? (loadError ? 'Student count unavailable' : 'Loading students…')
+              : (search || classFilter)
+                ? `${total} matching student${total !== 1 ? 's' : ''}${activeCount !== null ? ` · ${activeCount} active` : ''}`
+                : `${total} registered${activeCount !== null ? ` · ${activeCount} active` : ''}${inactiveCount ? ` · ${inactiveCount} inactive (not seated)` : ''}`}
           </p>
         </div>
         <div className="flex gap-2">
@@ -165,13 +167,13 @@ export default function Students() {
       {/* Kept mounted while closed so an in-progress preview is not lost. */}
       {importOpen && (
         <div className="card p-4 space-y-3">
-          <label className="label">Step 1 · Choose class / section for this import</label>
-          <select className="input max-w-sm" value={importClassId || (classFilter !== 'none' ? classFilter : '')}
+          <label className="label" htmlFor="student-import-section">Step 1 · Choose section for this import</label>
+          <select id="student-import-section" className="input max-w-sm" value={importClassId || (classFilter !== 'none' ? classFilter : '')}
             onChange={(e) => setImportClassId(e.target.value)}>
-            <option value="">Select class first…</option>
+            <option value="">Select section first…</option>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          {classes.length === 0 && <p className="text-sm text-gray-500">Add a class in Settings first, then import its students.</p>}
+          {classes.length === 0 && <p className="text-sm text-gray-500">Add a section in Settings first, then import its students.</p>}
           {(importClassId || (classFilter && classFilter !== 'none')) && (
             <ImportPreview kind="students" classNames={classes.map((c) => c.name)}
               targetName={classes.find((c) => String(c.id) === (importClassId || classFilter))?.name || ''}
@@ -182,10 +184,10 @@ export default function Students() {
 
       {/* Filters */}
       <div className="flex flex-wrap gap-2">
-        <input className="input max-w-xs" placeholder="Search name or registration no." value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-        <div className="flex flex-wrap gap-1" role="group" aria-label="Class">
+        <input className="input max-w-xs" placeholder="Search name or registration no." aria-label="Search students" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Section">
           <button type="button" aria-pressed={classFilter === ''} onClick={() => pickClass('')}
-            className={classFilter === '' ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}>All classes</button>
+            className={classFilter === '' ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}>All sections</button>
           {classes.map((c) => (
             <button key={c.id} type="button" aria-pressed={classFilter === String(c.id)}
               onClick={() => pickClass(String(c.id))}
@@ -252,7 +254,7 @@ export default function Students() {
         </table>
       </div>
 
-      {total > 50 && (
+      {total !== null && total > 50 && (
         <div className="flex items-center justify-between text-sm text-gray-500">
           <span>Showing {rangeStart}–{rangeEnd} of {total} · Page {safePage} of {maxPage}</span>
           <div className="flex gap-2">
@@ -266,26 +268,26 @@ export default function Students() {
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editingId ? 'Edit student' : 'Add student'}>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="field">
-            <label className="label">Registration number</label>
-            <input className="input" value={form.admission_number} onChange={(e) => setForm({ ...form, admission_number: e.target.value })} required />
+            <label className="label" htmlFor="student-reg">Registration number</label>
+            <input id="student-reg" className="input" value={form.admission_number} onChange={(e) => setForm({ ...form, admission_number: e.target.value })} required />
           </div>
           <div className="form-row">
             <div className="field">
-              <label className="label">Surname</label>
-              <input className="input" value={form.surname} onChange={(e) => setForm({ ...form, surname: e.target.value })} required />
+              <label className="label" htmlFor="student-surname">Surname</label>
+              <input id="student-surname" className="input" value={form.surname} onChange={(e) => setForm({ ...form, surname: e.target.value })} required />
             </div>
             <div className="field">
-              <label className="label">First name</label>
-              <input className="input" value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} required />
+              <label className="label" htmlFor="student-first">First name</label>
+              <input id="student-first" className="input" value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} required />
             </div>
           </div>
           <div className="field">
-            <label className="label">Other name <span className="text-gray-400 font-normal">(optional)</span></label>
-            <input className="input" value={form.other_name} onChange={(e) => setForm({ ...form, other_name: e.target.value })} />
+            <label className="label" htmlFor="student-other">Other name <span className="text-gray-400 font-normal">(optional)</span></label>
+            <input id="student-other" className="input" value={form.other_name} onChange={(e) => setForm({ ...form, other_name: e.target.value })} />
           </div>
           <div className="field">
-            <label className="label">Section</label>
-            <select className="input" value={form.class_id} onChange={(e) => setForm({ ...form, class_id: e.target.value })}>
+            <label className="label" htmlFor="student-section">Section</label>
+            <select id="student-section" className="input" value={form.class_id} onChange={(e) => setForm({ ...form, class_id: e.target.value })}>
               <option value="">— None —</option>
               {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>

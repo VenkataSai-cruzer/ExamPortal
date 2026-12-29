@@ -62,7 +62,7 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
   };
 
   const save = async () => {
-    if (!rows || invalid) return;
+    if (!rows || invalid || saving) return;
     setSaving(true); setError('');
     try { await onSave(rows); onClose(); }
     catch (e: any) { setError(e.message || String(e)); }
@@ -76,7 +76,7 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
     <section className="card import-panel">
       <div className="row between">
         <h3>Step 2 · {TITLES[kind]}{targetLabel ? ` into ${targetLabel}` : ''}</h3>
-        <button className="btn ghost small" onClick={onClose}>Close</button>
+        <button type="button" className="btn ghost small" disabled={saving} onClick={onClose}>Close</button>
       </div>
       <p className="muted small">
         Upload a CSV, Excel (.xlsx/.xls) or text-based PDF file, or paste rows. Extracted data appears
@@ -86,10 +86,10 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
       <div className="row wrap gap">
         <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,.xlsx,.xls,.pdf" className="hidden"
           onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
-        <button className="btn secondary" onClick={() => fileRef.current?.click()}>
+        <button type="button" className="btn secondary" disabled={saving} onClick={() => fileRef.current?.click()}>
           Choose CSV / Excel / PDF file
         </button>
-        <button className="btn ghost" onClick={() => setPaste(IMPORT_TEMPLATES[kind])}>
+        <button type="button" className="btn ghost" disabled={saving} onClick={() => setPaste(IMPORT_TEMPLATES[kind])}>
           Fill template example
         </button>
       </div>
@@ -98,14 +98,14 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
         <textarea rows={4} value={paste} onChange={(e) => setPaste(e.target.value)}
           placeholder={IMPORT_TEMPLATES[kind]} spellCheck={false} />
       </label>
-      <button className="btn secondary" disabled={!paste.trim()}
+      <button type="button" className="btn secondary" disabled={!paste.trim() || saving}
         onClick={() => {
           try { showPreview(parseImportText(kind, paste), 'pasted rows'); }
           catch (e: any) { setError(e.message || String(e)); }
         }}>
         Preview pasted rows
       </button>
-      {error && <p className="alert error">{error}</p>}
+      {error && <p className="alert error" role="alert">{error}</p>}
 
       {rows && (
         <>
@@ -116,7 +116,7 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
               {dupes > 0 && <> · {dupes} duplicate(s) in preview (later row wins on save)</>}
               {invalid === 0 && <> · <span className="good">all rows valid</span></>}
             </p>
-            <button className="btn ghost small" onClick={() => { setRows(null); setSource(''); }}>
+            <button type="button" className="btn ghost small" disabled={saving} onClick={() => { setRows(null); setSource(''); }}>
               Discard preview
             </button>
           </div>
@@ -126,7 +126,7 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
                 <tr>
                   <th>#</th>
                   {fields.map((f) => <th key={f.key}>{f.label}{f.required ? ' *' : ''}</th>)}
-                  <th>Status</th><th />
+                  <th>Status</th><th><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -135,7 +135,9 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
                     <td className="muted">{i + 1}</td>
                     {fields.map((f) => (
                       <td key={f.key}>
-                        <input value={row[f.key] || ''} style={{ minWidth: f.width || 110 }}
+                        <input value={row[f.key] || ''} disabled={saving}
+                          aria-label={`Row ${i + 1} ${f.label}`}
+                          style={{ minWidth: f.width || 110 }}
                           onChange={(e) => setCell(i, f.key, e.target.value)} />
                       </td>
                     ))}
@@ -143,7 +145,8 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
                       {errors[i] || 'OK'}
                     </td>
                     <td>
-                      <button className="btn ghost small" title="Remove row"
+                      <button type="button" className="btn ghost small" disabled={saving}
+                        aria-label={`Remove row ${i + 1}`} title="Remove row"
                         onClick={() => setRows(rows.filter((_, j) => j !== i))}>✕</button>
                     </td>
                   </tr>
@@ -152,7 +155,7 @@ export default function ImportPanel({ kind, onSave, onClose, targetCode = '', ta
             </table>
           </div>
           <div className="row gap">
-            <button className="btn" disabled={saving || invalid > 0 || rows.length === 0} onClick={save}>
+            <button type="button" className="btn" disabled={saving || invalid > 0 || rows.length === 0} onClick={save}>
               {saving ? 'Saving…' : `Save reviewed rows (${rows.length})`}
             </button>
             {invalid > 0 && <span className="muted small">Fix or remove the highlighted rows first.</span>}

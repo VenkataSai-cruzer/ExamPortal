@@ -42,7 +42,7 @@ router.get('/devices', (req, res) => {
     ).all()) latestByDevice.set(cmd.device_id, cmd);
   }
   const devices = rows.map((d) => {
-    const online = isDeviceOnline(d); // shared 90s window, same as lobby/live
+    const online = isDeviceOnline(d); // shared heartbeat window, same as lobby/live
     const latest = latestByDevice.get(d.device_id);
     const flagReasons = [];
     if (d.approved && d.is_active && !online) flagReasons.push('Offline / no heartbeat');

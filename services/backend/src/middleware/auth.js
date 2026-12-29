@@ -159,6 +159,7 @@ function requireStudent(req, res, next) {
  * logic has a single testable source of truth.
  */
 function authorizeFacultySocket(decoded) {
+  if (!decoded || typeof decoded !== 'object') return false;
   if (decoded.role !== 'admin' && decoded.role !== 'teacher' && decoded.role !== 'faculty') return false;
       const staff = _getDb().prepare('SELECT active FROM admin WHERE id = ?').get(decoded.id);
   return !!(staff && staff.active);

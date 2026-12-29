@@ -312,7 +312,7 @@ export default function CCTV() {
 
   const framesFlowing = !!native?.health?.framesFlowing;
   const setupRunning = !!native?.setup?.running;
-  const personCount = native?.health?.personCount ?? 0;
+  const personCount = typeof native?.health?.personCount === 'number' ? native.health.personCount : null;
   const statusText = setupRunning
     ? `Setting up detection — step ${native?.setup?.step?.current ?? 1} of ${native?.setup?.step?.total ?? 4}: ${native?.setup?.step?.label ?? 'Working'}`
     : framesFlowing
@@ -325,7 +325,7 @@ export default function CCTV() {
   const statusDetail = setupRunning
     ? 'First setup can take a few minutes.'
     : framesFlowing
-      ? `${personCount} person(s) now${expectedPeople !== null ? ` · expected ${expectedPeople}` : ''}`
+      ? `${personCount === null ? 'person count not reported' : `${personCount} person(s) now`}${expectedPeople !== null ? ` · expected ${expectedPeople}` : ''}`
       : native?.running
         ? 'Check the camera is streaming on the same network.'
         : !hasSavedCamera

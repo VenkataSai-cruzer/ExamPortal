@@ -84,8 +84,23 @@ function questionTypeOf(body) {
 }
 
 function validateQuestionBody(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return 'Question details are required.';
+  }
   if (body.question_type !== undefined && !['mcq', 'descriptive'].includes(body.question_type)) {
     return "question_type must be 'mcq' or 'descriptive'.";
+  }
+  // Text fields must be text: an object/array option used to reach
+  // sanitize/DB binding and throw instead of answering 400.
+  for (const field of ['question_text', 'option_a', 'option_b', 'option_c',
+    'option_d', 'correct_option', 'model_answer', 'difficulty']) {
+    const value = body[field];
+    if (value !== undefined && value !== null && typeof value !== 'string') {
+      return `${field} must be text.`;
+    }
+  }
+  if (typeof body.question_text === 'string' && !body.question_text.trim()) {
+    return 'question_text is required.';
   }
   // Descriptive questions have no options/key: students write a text
   // answer and a teacher marks it manually. model_answer is an optional
@@ -139,7 +154,7 @@ function duplicateWarnings(subjectId, candidate) {
 }
 
 router.post('/', (req, res) => {
-  const err = validateQuestionBody(req.body);
+  const err = validateQuestionBody(req.body || {});
   if (err) return res.status(400).json({ error: err });
 
   const { subject_id, class_id, difficulty } = req.body;
@@ -186,7 +201,14 @@ router.put('/:id', (req, res) => {
     return res.status(409).json({ error: 'This question is part of a published exam or an exam with attempts and can no longer be edited. Duplicate it to make changes.' });
   }
 
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ error: 'Question details are required.' });
+  }
   const merged = { ...existing, ...req.body };
+  // Editing a descriptive question needs no dummy options/key: if
+  // the type is descriptive (stored or sent), empty/absent options
+  // and correct_option are fine and stored empty (see
+  // questionColumns). Only MCQ edits require real options.
   const err = validateQuestionBody(merged);
   if (err) return res.status(400).json({ error: err });
 

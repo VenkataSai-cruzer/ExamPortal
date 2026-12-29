@@ -328,7 +328,11 @@ function health() {
   return {
     cameras,
     framesFlowing: cameras.some((c) => c.framesFlowing),
-    personCount: cameras.reduce((sum, c) => sum + (c.person_count || 0), 0),
+    // Both lab cameras watch the same room: summing per-camera
+    // counts double-counts every person seen by both. The best
+    // single view is the honest room count; per-camera counts
+    // stay in `cameras` above.
+    personCount: cameras.reduce((max, c) => Math.max(max, c.person_count || 0), 0),
     lastHeartbeatAt,
     lastFrameAt: lastFrameAt ? new Date(lastFrameAt * 1000).toISOString() : null,
     lastDetectionAt: lastDetectionAt

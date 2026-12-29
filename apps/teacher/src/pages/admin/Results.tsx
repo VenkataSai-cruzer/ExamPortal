@@ -32,7 +32,7 @@ export default function Results() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [exams, setExams] = useState<ExamRow[]>([]);
   const [resultSearch, setResultSearch] = useState('');
-  const [examId, setExamId] = useState(searchParams.get('examId') || '');
+  const [examId, setExamId] = useState(searchParams.get('examId') || searchParams.get('exam_id') || '');
   const [results, setResults] = useState<ResultRow[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [absentees, setAbsentees] = useState<{ admission_number: string; surname: string; first_name: string }[]>([]);
@@ -209,7 +209,7 @@ export default function Results() {
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="page-title">Results</h1>
-          <p className="page-subtitle">Marks, PDF/Excel, certificates. Send to faculty from Receive Exam. <a className="text-brand-600 hover:underline" href="/admin/certificates">Certificates</a> · <a className="text-brand-600 hover:underline" href="/admin/reports">Reports</a></p>
+          <p className="page-subtitle">Marks, PDF/Excel, certificates. Send to faculty from Receive Exam. <a className="text-brand-600 hover:underline" href={examId ? `/admin/certificates?examId=${examId}` : '/admin/certificates'}>Certificates</a> · <a className="text-brand-600 hover:underline" href="/admin/reports">Reports</a></p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select className="input w-56" aria-label="Select exam" value={examId} onChange={(e) => setExamId(e.target.value)}>

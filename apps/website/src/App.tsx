@@ -8,9 +8,8 @@ import DownloadsPage from './pages/DownloadsPage';
 import Setup from './pages/Setup';
 import Support from './pages/Support';
 import Contact from './pages/Contact';
-import FacultyPlaceholder from './pages/FacultyPlaceholder';
+import FacultyRedirect from './pages/FacultyRedirect';
 import NotFound from './pages/NotFound';
-import ThankYou from './pages/ThankYou';
 import Changelog from './pages/Changelog';
 import Status from './pages/Status';
 import { Privacy, Terms, Cookies, Licence, AcceptableUse, DataRetention } from './pages/Legal';
@@ -21,8 +20,9 @@ import StickyMobileCta from './components/StickyMobileCta';
 import { usePageMeta, DEFAULT_META, type PageMeta } from './lib/usePageMeta';
 
 // Public marketing site for the hybrid product. Faculty Login leaves this
-// site for the separate Faculty Portal (VITE_FACULTY_PORTAL_URL, default
-// "/faculty" placeholder). Students have no online mode anywhere.
+// site for the separate Faculty Portal (VITE_FACULTY_PORTAL_URL). The
+// "/faculty" route is only a convenience redirect to that portal.
+// Students have no online mode anywhere.
 const ROUTE_META: Array<[RegExp, PageMeta]> = [
   [/^\/$/, DEFAULT_META],
   [/^\/guide/, { title: 'How Proctify works', description: 'Faculty prepare exams in the Faculty Portal, publish to the lab, students write offline in locked kiosks, results and certificates come back. Fully offline local exam creation is also supported.' }],
@@ -31,10 +31,9 @@ const ROUTE_META: Array<[RegExp, PageMeta]> = [
   [/^\/setup/, { title: 'Lab Setup Guide', description: 'Install Proctify in a Windows or Ubuntu college lab: Teacher on the teacher PC, Student Kiosk on student PCs, pair once, run a practice exam.' }],
   [/^\/support/, { title: 'Support & FAQ', description: 'Help for faculty and lab staff: package pulls, seating, readiness, offline exams, results sync, and frequently asked questions.' }],
   [/^\/changelog/, { title: 'Changelog', description: 'What is new in each Proctify release for Windows and Ubuntu labs.' }],
-  [/^\/status/, { title: 'Service Status', description: 'Proctify service status. Lab exams run fully offline; online services prepare, publish and sync.' }],
+  [/^\/status/, { title: 'Service Status', description: 'What in Proctify needs internet and what never does. This page does not monitor live services; lab exams run fully offline.' }],
   [/^\/contact/, { title: 'Contact', description: 'Contact the Proctify team about using Proctify for lab examinations in your college.' }],
   [/^\/faculty/, { title: 'Faculty Portal', description: 'The Faculty Portal is a separate secure workspace for faculty.', noindex: true }],
-  [/^\/thank-you/, { title: 'Thank You', description: 'Thank you — your message is ready to send.', noindex: true }],
   [/^\/privacy/, { title: 'Privacy Policy', description: 'Where Proctify data lives: Faculty Portal, lab teacher PC and student kiosks. No online student mode.' }],
   [/^\/terms/, { title: 'Terms of Service', description: 'Terms for the Proctify website, Faculty Portal and offline lab examination software.' }],
   [/^\/cookies/, { title: 'Cookie Policy', description: 'Essential local storage only. No tracking or advertising cookies.' }],
@@ -128,14 +127,13 @@ export default function App() {
         <Route path="/contact" element={<Contact />} />
         <Route path="/changelog" element={<Changelog />} />
         <Route path="/status" element={<Status />} />
-        <Route path="/faculty" element={<FacultyPlaceholder />} />
+        <Route path="/faculty" element={<FacultyRedirect />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
         <Route path="/cookies" element={<Cookies />} />
         <Route path="/license" element={<Licence />} />
         <Route path="/acceptable-use" element={<AcceptableUse />} />
         <Route path="/data-retention" element={<DataRetention />} />
-        <Route path="/thank-you" element={<ThankYou />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
       </RouteTransition>

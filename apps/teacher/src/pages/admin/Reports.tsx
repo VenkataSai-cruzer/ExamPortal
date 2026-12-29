@@ -13,20 +13,23 @@ interface LeaderRow {
   admission_number: string; surname: string; first_name: string; exam_title: string;
 }
 
-function ReportTable({ rows, labelKey, title, onExport }: {
+type SectionState = 'loading' | 'ready' | 'error';
+
+function ReportTable({ rows, labelKey, title, onExport, state, error, onRetry }: {
   rows: Row[]; labelKey: 'subject_name' | 'class_name'; title: string; onExport: () => void;
+  state: SectionState; error?: string; onRetry: () => void;
 }) {
   return (
     <div className="card">
       <div className="card-header flex items-center justify-between">
         <span className="text-sm font-semibold text-gray-900">{title}</span>
-        <button className="btn-secondary btn-sm" onClick={onExport}>Export Excel</button>
+        <button className="btn-secondary btn-sm" onClick={onExport} disabled={state !== 'ready' || rows.length === 0} title={state === 'ready' && rows.length === 0 ? 'No data to export yet' : undefined}>Export Excel</button>
       </div>
       <div className="table-container border-0 rounded-none rounded-b-xl">
         <table className="table">
           <thead>
             <tr>
-              <th>{labelKey === 'subject_name' ? 'Subject' : 'Class'}</th>
+              <th>{labelKey === 'subject_name' ? 'Subject' : 'Section'}</th>
               <th className="text-right">Attempts</th>
               <th className="text-right">Average</th>
               <th className="text-right">Highest</th>
@@ -35,7 +38,11 @@ function ReportTable({ rows, labelKey, title, onExport }: {
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 ? (
+            {state === 'loading' ? (
+              <tr><td colSpan={6} className="py-10 text-center text-gray-400 text-sm" role="status">Loading…</td></tr>
+            ) : state === 'error' ? (
+              <tr><td colSpan={6} className="py-10 text-center text-red-700 text-sm" role="alert">Could not load this report{error ? `: ${error}` : ''}. <button className="underline font-medium" onClick={onRetry}>Try again</button></td></tr>
+            ) : rows.length === 0 ? (
               <tr><td colSpan={6} className="py-10 text-center text-gray-400 text-sm">No data yet.</td></tr>
             ) : rows.map((r, i) => (
               <tr key={i}>
@@ -63,23 +70,46 @@ export default function Reports() {
   const [attendanceExamId, setAttendanceExamId] = useState('');
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
   const { showToast } = useToast();
+  const [subjectState, setSubjectState] = useState<SectionState>('loading');
+  const [classState, setClassState] = useState<SectionState>('loading');
+  const [boardState, setBoardState] = useState<SectionState>('loading');
+  const [examsState, setExamsState] = useState<SectionState>('loading');
+  const [attendanceState, setAttendanceState] = useState<SectionState>('loading');
+  const [sectionErrors, setSectionErrors] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    api.get('/reports/by-subject').then((r) => setBySubject(r.data.report));
-    api.get('/reports/by-class').then((r) => setByClass(r.data.report));
-    api.get('/exams').then((r) => {
-      setExams(r.data.exams);
-      if (r.data.exams.length) setAttendanceExamId(String(r.data.exams[0].id));
-    });
-    api.get('/reports/leaderboard', { params: { limit: 5 } }).then((r) => { setTop(r.data.top); setBottom(r.data.bottom); });
-  }, []);
+  const loadAll = () => {
+    setSubjectState('loading'); setClassState('loading');
+    setBoardState('loading'); setExamsState('loading');
+    api.get('/reports/by-subject')
+      .then((r) => { setBySubject(r.data.report || []); setSubjectState('ready'); })
+      .catch((err) => { setSectionErrors((e) => ({ ...e, subject: apiErrorMessage(err) })); setSubjectState('error'); });
+    api.get('/reports/by-class')
+      .then((r) => { setByClass(r.data.report || []); setClassState('ready'); })
+      .catch((err) => { setSectionErrors((e) => ({ ...e, class: apiErrorMessage(err) })); setClassState('error'); });
+    api.get('/exams')
+      .then((r) => {
+        setExams(r.data.exams || []);
+        setExamsState('ready');
+        if ((r.data.exams || []).length) setAttendanceExamId((cur) => cur || String(r.data.exams[0].id));
+        else setAttendanceState('ready');
+      })
+      .catch((err) => { setSectionErrors((e) => ({ ...e, exams: apiErrorMessage(err) })); setExamsState('error'); setAttendanceState('error'); });
+    api.get('/reports/leaderboard', { params: { limit: 5 } })
+      .then((r) => { setTop(r.data.top || []); setBottom(r.data.bottom || []); setBoardState('ready'); })
+      .catch((err) => { setSectionErrors((e) => ({ ...e, board: apiErrorMessage(err) })); setBoardState('error'); });
+  };
 
-  useEffect(() => {
-    if (!attendanceExamId) return;
-    api.get(`/reports/attendance/${attendanceExamId}`)
-      .then((r) => setAttendance(r.data.attendance))
-      .catch((err) => showToast(apiErrorMessage(err), 'error'));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(loadAll, []);
+
+  const loadAttendance = (id: string) => {
+    if (!id) return;
+    setAttendanceState('loading');
+    api.get(`/reports/attendance/${id}`)
+      .then((r) => { setAttendance(r.data.attendance || []); setAttendanceState('ready'); })
+      .catch((err) => { setSectionErrors((e) => ({ ...e, attendance: apiErrorMessage(err) })); setAttendanceState('error'); });
+  };
+
+  useEffect(() => { loadAttendance(attendanceExamId); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attendanceExamId]);
 
   const exportReport = async (type: 'by-subject' | 'by-class') => {
@@ -94,27 +124,37 @@ export default function Reports() {
     <div className="page-section max-w-5xl">
       <div className="page-header">
         <h1 className="page-title">Reports</h1>
-        <p className="page-subtitle">Performance across subjects and classes.</p>
+        <p className="page-subtitle">Performance across subjects and sections.</p>
       </div>
 
-      <ReportTable rows={bySubject} labelKey="subject_name" title="By subject" onExport={() => exportReport('by-subject')} />
-      <ReportTable rows={byClass} labelKey="class_name" title="By class" onExport={() => exportReport('by-class')} />
+      <ReportTable rows={bySubject} labelKey="subject_name" title="By subject" state={subjectState} error={sectionErrors.subject} onRetry={loadAll} onExport={() => exportReport('by-subject')} />
+      <ReportTable rows={byClass} labelKey="class_name" title="By section" state={classState} error={sectionErrors.class} onRetry={loadAll} onExport={() => exportReport('by-class')} />
 
       <div className="card">
         <div className="card-header flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm font-semibold text-gray-900">Attendance</span>
-          <select className="input w-56" value={attendanceExamId} onChange={(e) => setAttendanceExamId(e.target.value)}>
+          <select className="input w-56" aria-label="Select exam for attendance" value={attendanceExamId} onChange={(e) => setAttendanceExamId(e.target.value)} disabled={examsState !== 'ready' || exams.length === 0}>
+            {examsState === 'loading' && <option value="">Loading exams…</option>}
+            {examsState === 'error' && <option value="">Exams could not be loaded</option>}
+            {examsState === 'ready' && exams.length === 0 && <option value="">No exams yet</option>}
             {exams.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
           </select>
         </div>
-        <div className="px-5 py-3 text-xs text-gray-500">
-          Attempted: {attendance.filter((a) => a.status !== 'Absent').length} · Absent: {attendance.filter((a) => a.status === 'Absent').length} · Total: {attendance.length}
+        <div className="px-5 py-3 text-xs text-gray-500" role="status">
+          {attendanceState === 'loading' ? 'Loading attendance…'
+            : attendanceState === 'error' ? <>Attendance could not be loaded{sectionErrors.attendance || sectionErrors.exams ? `: ${sectionErrors.attendance || sectionErrors.exams}` : ''}. <button className="underline font-medium" onClick={() => attendanceExamId ? loadAttendance(attendanceExamId) : loadAll()}>Try again</button></>
+            : exams.length === 0 ? 'No exams yet — attendance appears after an exam is created.'
+            : `Attempted: ${attendance.filter((a) => a.status !== 'Absent').length} · Absent: ${attendance.filter((a) => a.status === 'Absent').length} · Total: ${attendance.length}`}
         </div>
         <div className="table-container border-0 rounded-none rounded-b-xl max-h-80 overflow-y-auto">
           <table className="table">
-            <thead><tr><th>Admission No.</th><th>Name</th><th>Status</th><th>Submitted</th></tr></thead>
+            <thead><tr><th>Registration no.</th><th>Name</th><th>Status</th><th>Submitted</th></tr></thead>
             <tbody>
-              {attendance.length === 0 ? (
+              {attendanceState === 'loading' ? (
+                <tr><td colSpan={4} className="py-10 text-center text-gray-400 text-sm">Loading…</td></tr>
+              ) : attendanceState === 'error' ? (
+                <tr><td colSpan={4} className="py-10 text-center text-red-700 text-sm">Attendance could not be loaded.</td></tr>
+              ) : attendance.length === 0 ? (
                 <tr><td colSpan={4} className="py-10 text-center text-gray-400 text-sm">No attendance data yet.</td></tr>
               ) : attendance.map((a) => (
                 <tr key={a.admission_number}>
@@ -139,7 +179,11 @@ export default function Reports() {
               <span className="text-sm font-semibold text-gray-900">{panel.title}</span>
             </div>
             <div className="divide-y divide-gray-100">
-              {panel.data.length === 0 ? (
+              {boardState === 'loading' ? (
+                <p className="text-sm text-gray-400 px-5 py-4" role="status">Loading…</p>
+              ) : boardState === 'error' ? (
+                <p className="text-sm text-red-700 px-5 py-4" role="alert">Could not load{sectionErrors.board ? `: ${sectionErrors.board}` : ''}. <button className="underline font-medium" onClick={loadAll}>Try again</button></p>
+              ) : panel.data.length === 0 ? (
                 <p className="text-sm text-gray-400 px-5 py-4">No data yet.</p>
               ) : panel.data.map((r, i) => (
                 <div key={i} className="flex items-center justify-between gap-3 px-5 py-3">

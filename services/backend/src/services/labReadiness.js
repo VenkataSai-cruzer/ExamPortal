@@ -11,7 +11,9 @@ const path = require('path');
 const dgram = require('dgram');
 const crypto = require('crypto');
 
-const ONLINE_WINDOW_MS = 20000; // shared window: kiosk heartbeats every 15-30s; must match labDevices/live lobby counts
+// One online definition: the shared heartbeat window from labDevices
+// (same as Laboratory/live lobby counts), never a local copy.
+const { ONLINE_WINDOW_MS } = require('../utils/labDevices');
 
 // ---------------------------------------------------------------- schema
 // Only schema addition: kiosk_devices.mac_address (for Wake-on-LAN).

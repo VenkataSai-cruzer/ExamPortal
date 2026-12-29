@@ -6,6 +6,18 @@ const { logActivity } = require('../utils/activityLog');
 const { createFailureRateLimiter } = require('../middleware/rateLimit');
 const { generateTotpSecret, verifyTotp, otpauthUrl } = require('../utils/totp');
 const { encrypt, decrypt } = require('../utils/cctvCrypto');
+const { getPresence, confirmPresence } = require('../utils/presence');
+// A bound-device login in this launch is lobby proof for this launch
+// (second Start Kiosk must not inherit stale presence, and the Start
+// Exam gate must not depend on a lobby poll having happened first).
+// Faculty absent marks are never overridden.
+function confirmLoginPresence(examId, studentId, deviceId) {
+  try {
+    const existing = getPresence(db, examId, studentId);
+    if (existing && existing.status === 'absent') return;
+    confirmPresence(db, { examId, studentId, deviceId });
+  } catch (e) { /* presence is advisory; login must not fail on it */ }
+}
 
 const adminLoginLimiter = createFailureRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, keyFn: (req) => `admin:${req.ip}` });
 const crypto = require('crypto');
@@ -14,19 +26,57 @@ const studentLoginLimiter = createFailureRateLimiter({
   max: 10,
   // Kiosk logins send only an assignment token, so key those by a token digest
   // instead of one shared per-IP bucket (which would block a whole lab behind NAT).
+  // Non-string values key as empty: the handler rejects them with 400,
+  // and the limiter must never throw on a malformed body.
   keyFn: (req) => {
-    const admission = (req.body && req.body.admissionNumber) || '';
-    const assignment = (req.body && req.body.assignmentToken) || '';
-    const scope = admission || (assignment ? crypto.createHash('sha256').update(String(assignment)).digest('hex').slice(0, 16) : '');
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const admission = typeof body.admissionNumber === 'string' ? body.admissionNumber : '';
+    const assignment = typeof body.assignmentToken === 'string' ? body.assignmentToken : '';
+    const scope = admission || (assignment ? crypto.createHash('sha256').update(assignment).digest('hex').slice(0, 16) : '');
     return `student:${req.ip}:${scope}`;
   },
 });
+// Authenticated credential checks (TOTP, password change) get the same
+// failure budget as login: a stolen session must not brute-force the
+// current password / 2FA code at full speed.
+const credentialLimiter = createFailureRateLimiter({
+  windowMs: 15 * 60 * 1000, max: 10,
+  keyFn: (req) => `credential:${req.ip}:${(req.admin && req.admin.id) || (req.student && req.student.id) || 'anon'}`,
+});
+
+// Type validation for every credential field, before any .trim(),
+// bcrypt.compare or jwt.verify sees it. Express 4 does not forward
+// async throws to the error handler, so {"username": 123} used to
+// hang/crash the login request instead of answering 400.
+function bodyObject(req) {
+  return req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+    ? req.body : null;
+}
+// Returns an error string, or null when every named field that is
+// present is a string within its length cap. Absent fields stay
+// absent so existing required-field messages keep working.
+function stringFieldsError(body, caps) {
+  for (const [field, max] of Object.entries(caps)) {
+    const value = body[field];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== 'string') return `${field} must be text.`;
+    if (value.length > max) return `${field} is too long.`;
+  }
+  return null;
+}
+const LOGIN_CAPS = { username: 128, admissionNumber: 128, password: 1024,
+  currentPassword: 1024, newPassword: 1024, totpCode: 16, code: 16,
+  assignmentToken: 4096 };
 
 const router = express.Router();
 
 // -------------------- ADMIN LOGIN --------------------
 router.post('/admin/login', adminLoginLimiter, async (req, res) => {
-  const { username, password, totpCode } = req.body;
+  const body = bodyObject(req);
+  if (!body) return res.status(400).json({ error: 'Username and password are required.' });
+  const typeError = stringFieldsError(body, LOGIN_CAPS);
+  if (typeError) return res.status(400).json({ error: typeError });
+  const { username, password, totpCode } = body;
   if (!username || !password) {
     return res.status(400).json({ error: 'Username and password are required.' });
   }
@@ -87,12 +137,15 @@ router.post('/admin/totp/setup', requireAdmin, (req, res) => {
   });
 });
 
-router.post('/admin/totp/enable', requireAdmin, (req, res) => {
+router.post('/admin/totp/enable', requireAdmin, credentialLimiter, (req, res) => {
+  const body = bodyObject(req) || {};
+  const typeError = stringFieldsError(body, LOGIN_CAPS);
+  if (typeError) return res.status(400).json({ error: typeError });
   const admin = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.admin.id);
   if (!admin.totp_secret_enc) return res.status(400).json({ error: 'Run setup first.' });
   let secret = null;
   try { secret = decrypt(admin.totp_secret_enc); } catch (e) {}
-  if (!secret || !verifyTotp(secret, req.body.code)) {
+  if (!secret || !verifyTotp(secret, body.code)) {
     return res.status(401).json({ error: 'Invalid code. Check your authenticator app and try again.' });
   }
   db.prepare('UPDATE admin SET totp_enabled = 1 WHERE id = ?').run(req.admin.id);
@@ -100,9 +153,12 @@ router.post('/admin/totp/enable', requireAdmin, (req, res) => {
   res.json({ ok: true, enabled: true });
 });
 
-router.post('/admin/totp/disable', requireAdmin, async (req, res) => {
+router.post('/admin/totp/disable', requireAdmin, credentialLimiter, async (req, res) => {
+  const body = bodyObject(req) || {};
+  const typeError = stringFieldsError(body, LOGIN_CAPS);
+  if (typeError) return res.status(400).json({ error: typeError });
   const admin = db.prepare('SELECT * FROM admin WHERE id = ?').get(req.admin.id);
-  if (!req.body.password || !(await bcrypt.compare(req.body.password, admin.password_hash))) {
+  if (!body.password || !(await bcrypt.compare(body.password, admin.password_hash))) {
     return res.status(401).json({ error: 'Password confirmation required to disable 2FA.' });
   }
   db.prepare('UPDATE admin SET totp_enabled = 0, totp_secret_enc = NULL WHERE id = ?').run(req.admin.id);
@@ -111,8 +167,12 @@ router.post('/admin/totp/disable', requireAdmin, async (req, res) => {
 });
 
 // Change admin password
-router.post('/admin/change-password', requireAdmin, async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
+router.post('/admin/change-password', requireAdmin, credentialLimiter, async (req, res) => {
+  const body = bodyObject(req);
+  if (!body) return res.status(400).json({ error: 'Current and new password are required.' });
+  const typeError = stringFieldsError(body, LOGIN_CAPS);
+  if (typeError) return res.status(400).json({ error: typeError });
+  const { currentPassword, newPassword } = body;
   if (!currentPassword || !newPassword) {
     return res.status(400).json({ error: 'Current and new password are required.' });
   }
@@ -136,7 +196,11 @@ router.post('/admin/change-password', requireAdmin, async (req, res) => {
 
 // -------------------- STUDENT LOGIN --------------------
 router.post('/student/login', studentLoginLimiter, async (req, res) => {
-  const { admissionNumber, password, assignmentToken } = req.body;
+  const body = bodyObject(req);
+  if (!body) return res.status(400).json({ error: 'Admission number is required.' });
+  const typeError = stringFieldsError(body, LOGIN_CAPS);
+  if (typeError) return res.status(400).json({ error: typeError });
+  const { admissionNumber, password, assignmentToken } = body;
 
   // --- Kiosk mode: assignment token identifies the student, no password needed ---
   if (assignmentToken && !admissionNumber && !password) {
@@ -172,6 +236,7 @@ router.post('/student/login', studentLoginLimiter, async (req, res) => {
     };
     const token = signToken(tokenPayload, '6h');
     db.prepare(`UPDATE students SET active_token = ?, active_login_at = datetime('now') WHERE id = ?`).run(hashToken(token), student.id);
+    confirmLoginPresence(Number(decoded.examId), student.id, session.device_id);
     logActivity(student.admission_number, 'STUDENT_KIOSK_LOGIN', `exam=${decoded.examId}`, req.ip);
     return res.json({
       token,
@@ -252,6 +317,7 @@ router.post('/student/login', studentLoginLimiter, async (req, res) => {
     student.id
   );
 
+  if (deviceBinding) confirmLoginPresence(deviceBinding.examId, student.id, deviceBinding.deviceId);
   logActivity(admissionNumber, 'STUDENT_LOGIN_SUCCESS', '', req.ip);
 
   res.json({
@@ -269,8 +335,12 @@ router.post('/student/login', studentLoginLimiter, async (req, res) => {
 });
 
 // Student change password (used for forced first-login password change and voluntary change)
-router.post('/student/change-password', requireStudent, async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
+router.post('/student/change-password', requireStudent, credentialLimiter, async (req, res) => {
+  const body = bodyObject(req);
+  if (!body) return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+  const typeError = stringFieldsError(body, LOGIN_CAPS);
+  if (typeError) return res.status(400).json({ error: typeError });
+  const { currentPassword, newPassword } = body;
   if (!newPassword || newPassword.length < 6) {
     return res.status(400).json({ error: 'New password must be at least 6 characters.' });
   }
@@ -280,7 +350,7 @@ router.post('/student/change-password', requireStudent, async (req, res) => {
 
   // Current password is always required (including the forced first-login
   // change, where it is the temporary password the student just used).
-  if (!currentPassword || !(await bcrypt.compare(currentPassword, student.password_hash))) {
+  if (!currentPassword || !student.password_hash || !(await bcrypt.compare(currentPassword, student.password_hash))) {
     return res.status(401).json({ error: 'Current password is incorrect.' });
   }
 

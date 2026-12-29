@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { SUPPORT_EMAIL } from '../lib/site';
 
@@ -28,6 +28,7 @@ export const FAQS: Array<[string, string]> = [
 ];
 
 export default function Faq({ limit }: { limit?: number }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const base = limit ? FAQS.slice(0, limit) : FAQS;
@@ -53,13 +54,15 @@ export default function Faq({ limit }: { limit?: number }) {
         </div>
       )}
       <div className="faq-list">
-      {items.map(([q, a]) => (
+      {items.map(([q, a], i) => (
         <div className="faq-item" key={q}>
-          <button type="button" className="faq-question" aria-expanded={Boolean(open[q])}
+          <button type="button" className="faq-question" id={`${uid}-q${i}`}
+            aria-expanded={Boolean(open[q])} aria-controls={`${uid}-a${i}`}
             onClick={() => setOpen((prev) => ({ ...prev, [q]: !prev[q] }))}>
             <span>{q}</span><span className="faq-chevron" aria-hidden="true">{open[q] ? '–' : '+'}</span>
           </button>
-          <div className={open[q] ? 'faq-answer open' : 'faq-answer'} aria-hidden={!open[q]}>
+          <div className={open[q] ? 'faq-answer open' : 'faq-answer'} id={`${uid}-a${i}`}
+            role="region" aria-labelledby={`${uid}-q${i}`} aria-hidden={!open[q]}>
             <p className="muted">{a}</p>
           </div>
         </div>

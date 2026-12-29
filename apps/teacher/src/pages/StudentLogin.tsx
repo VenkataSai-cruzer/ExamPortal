@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStudentAuth } from '../context/StudentAuthContext';
 
@@ -26,13 +26,20 @@ export default function StudentLogin() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<'loading' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
+  const attemptedRef = useRef(false);
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
     const attempt = () => {
+      if (inFlightRef.current) return;
       const token = readAssignmentToken();
-      if (!token) { setStatus('error'); setErrorMsg(''); return; }
-      setStatus('loading');
+      if (!token) { attemptedRef.current = true; setStatus('error'); setErrorMsg(''); return; }
+      // Only the first attempt shows the spinner. Retries keep the
+      // waiting screen up instead of flickering spinner/card every 5s.
+      if (!attemptedRef.current) setStatus('loading');
+      attemptedRef.current = true;
+      inFlightRef.current = true;
       loginWithToken(token)
         .then(() => { if (!cancelled) navigate('/student/dashboard', { replace: true }); })
         .catch((err: any) => {
@@ -48,7 +55,8 @@ export default function StudentLogin() {
           }
           setStatus('error');
           setErrorMsg(err?.response?.data?.error || 'Could not connect to the exam server yet.');
-        });
+        })
+        .finally(() => { inFlightRef.current = false; });
     };
     attempt();
     const timer = setInterval(attempt, 5000);

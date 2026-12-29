@@ -34,8 +34,7 @@ export default function RoleSelect() {
 
             {/* Eyebrow */}
             <div className="inline-flex items-center gap-2 text-xs font-medium text-gray-500 mb-6">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
-              Server online · LAN only
+              Runs on your lab network · LAN only
             </div>
 
             <h1 className="text-4xl sm:text-5xl font-bold text-gray-900 leading-[1.1] tracking-tight">
@@ -64,7 +63,7 @@ export default function RoleSelect() {
               {[
                 { value: 'Offline', label: 'No internet needed' },
                 { value: 'Locked', label: 'Kiosk mode' },
-                { value: 'Live', label: 'Real-time monitoring' },
+                { value: 'Monitor', label: 'Watch exams live' },
               ].map((s) => (
                 <div key={s.label}>
                   <div className="text-sm font-semibold text-gray-900">{s.value}</div>
@@ -76,7 +75,7 @@ export default function RoleSelect() {
         </div>
 
         {/* Right — visual panel */}
-        <div className="hidden lg:block w-[480px] xl:w-[560px] bg-gray-50 border-l border-gray-100 relative overflow-hidden">
+        <div aria-hidden="true" className="hidden lg:block w-[480px] xl:w-[560px] bg-gray-50 border-l border-gray-100 relative overflow-hidden">
 
           {/* Faint dot grid */}
           <div
@@ -91,15 +90,14 @@ export default function RoleSelect() {
             <div className="w-full max-w-xs space-y-3 animate-fade-in" style={{ animationDelay: '100ms' }}>
 
               {/* Header chip */}
-              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-full px-3 py-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                Exam in progress
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-200 rounded-full px-3 py-1">
+                Example preview — not a live exam
               </div>
 
               {/* Main card */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                 <div className="px-4 py-4 border-b border-gray-100">
-                  <div className="text-xs text-gray-400 font-medium mb-1">Offline in your lab · Section A</div>
+                  <div className="text-xs text-gray-400 font-medium mb-1">Example · Section A</div>
                   <div className="text-sm font-semibold text-gray-900">Lab examination</div>
                 </div>
                 <div className="px-4 py-4 space-y-3">
@@ -147,10 +145,7 @@ export default function RoleSelect() {
               {/* Monitor strip */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3 flex items-center justify-between">
                 <div className="text-xs text-gray-500 font-medium">Live Monitor</div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  <span className="text-xs font-semibold text-gray-900">On</span>
-                </div>
+                <span className="text-xs font-semibold text-gray-500">Preview</span>
               </div>
             </div>
           </div>

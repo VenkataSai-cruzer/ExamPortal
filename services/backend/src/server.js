@@ -45,6 +45,7 @@ const liveRoutes = require('./routes/live');
 const importRoutes = require('./routes/import');
 const syncRoutes = require('./routes/sync');
 const labReadinessRoutes = require('./routes/labReadiness');
+const { errorHandler, apiNotFound } = require('./middleware/errorHandler');
 
 const app = express();
 const { loadTlsOptions } = require('./utils/tls');
@@ -187,6 +188,10 @@ app.get('/api/health', (req, res) => {
   res.json({ service: 'proctify-teacher', status: dbOk ? 'ok' : 'degraded', db: dbOk ? 'ok' : 'error', localIPs: getLocalIPs(), primaryIP: getPrimaryLocalIP(), port: PORT, tls: !!tlsOptions, version: require('../package.json').version, frontendBuild: frontendBuildId(), uptimeSeconds: Math.floor(process.uptime()), apiLatency: apiLatency.snapshot(), liveExam });
 });
 
+// Unknown /api/* is a JSON 404 (registered after /api/health above,
+// before static/SPA serving so it can never return index.html).
+app.use('/api', apiNotFound);
+
 // -------------------- Sample import templates (downloadable from the UI) --------------------
 const samplesDir = [process.env.CBT_SAMPLES_DIR,
   path.join(__dirname, '..', '..', 'samples'), // packaged: resources/samples
@@ -258,12 +263,17 @@ if (fs.existsSync(studentDist)) {
   });
 }
 
+// Global error handler: malformed JSON / oversized bodies / sync
+// route throws answer JSON instead of Express's HTML stack page.
+app.use(errorHandler);
+
 // -------------------- Socket.io: real-time LAN presence --------------------
 // Students connect a socket once logged in, so the admin dashboard can show
 // live connection counts, active exam-takers, and disconnect notices.
 io.on('connection', (socket) => {
   socket.on('student:identify', (payload) => {
     try {
+      if (!payload || typeof payload.token !== 'string') return;
       const decoded = jwt.verify(payload.token, JWT_SECRET);
       if (decoded.role !== 'student') return;
 
@@ -313,6 +323,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('student:examStarted', (payload) => {
+    if (!payload || typeof payload !== 'object') return;
     clientTracker.updateClient(socket.id, { examId: payload.examId, examTitle: payload.examTitle });
     io.to('admins').emit('admin:clientsUpdated', { count: clientTracker.getCount(), clients: clientTracker.getUniqueClients() });
   });

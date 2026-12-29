@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
+import ConfirmDialog from '../../components/ConfirmDialog';
 
-type Exam = { id: number; title: string; flow_state: string };
+type Exam = { id: number; title: string; flow_state: string; is_paused?: boolean | number; pause_reason?: string | null };
 type Check = { key: string; label: string; detail?: string; ok?: boolean; warning?: boolean; status?: string };
 type Ready = {
   ready: boolean;
@@ -64,11 +65,19 @@ export default function Sync() {
   const readinessTarget = useRef('');
   const supabaseSeq = useRef(0);
   const [initialLoading, setInitialLoading] = useState(true);
+  const [examsError, setExamsError] = useState('');
+  const [confirmAction, setConfirmAction] = useState<{ path: string; label: string; message: string; success: string; danger?: boolean } | null>(null);
 
   const loadExams = async () => {
-    const r = await api.get('/exams').catch(() => null);
-    if (r) setExams(r.data.exams || r.data || []);
-    return r?.data.exams || r?.data || [];
+    try {
+      const r = await api.get('/exams');
+      setExams(r.data.exams || r.data || []);
+      setExamsError('');
+      return r.data.exams || r.data || [];
+    } catch (err) {
+      setExamsError(apiErrorMessage(err));
+      return [];
+    }
   };
   const loadReadiness = async (id: string | number, onlyIfCurrent = false) => {
     if (!id || (onlyIfCurrent && readinessTarget.current !== String(id))) return;
@@ -127,7 +136,7 @@ export default function Sync() {
   const shownExamId = ready?.exam?.id;
   useEffect(() => {
     if (!shownExamId) return undefined;
-    const t = setInterval(() => { loadReadiness(shownExamId, true).catch(() => {}); }, 10000);
+    const t = setInterval(() => { loadReadiness(shownExamId, true).catch(() => {}); loadExams(); }, 10000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownExamId]);
@@ -183,6 +192,11 @@ export default function Sync() {
   });
 
   const state = ready?.exam?.flow_state || 'draft';
+  // Readiness payload has no pause flag; the exams list does. A paused
+  // live exam must never read as simply "running" here.
+  const shownExamRow = exams.find((e) => String(e.id) === String(ready?.exam?.id ?? examId));
+  const isPaused = state === 'live' && !!(ready?.exam?.is_paused ?? shownExamRow?.is_paused);
+  const stateLabel = isPaused ? 'Exam paused — timers frozen, answers locked' : flowLabel(state);
   const preview = ready?.pre_exam_preview;
   const blockers: Check[] = ready?.blockers || preview?.blockers || [];
   const warnings: Check[] = ready?.warnings || preview?.warnings || [];
@@ -315,14 +329,16 @@ export default function Sync() {
           <h2 id="sync-step-2" className="section-title">2. Check preview</h2>
           <div>
             <p className="text-lg font-semibold text-gray-900">{ready.exam.title}</p>
-            <p className="text-sm text-gray-500">{ready.exam.class_name} · {ready.exam.subject_name} · Status: {flowLabel(state)}</p>
+            <p className="text-sm text-gray-500">{ready.exam.class_name} · {ready.exam.subject_name} · Status: {stateLabel}</p>
           </div>
           <p className="text-sm text-gray-700">
             {preview.expected_students} student(s) · {preview.seated} seated ({ready.seating_mode_label}) ·{' '}
             {preview.questions} question(s) ·{' '}
             {readySystems !== undefined && readySystems !== null
-              ? `${readySystems} system(s) ready to use`
-              : `${ready.counts?.online ?? 0} system(s) online`}
+              ? `${readySystems} system(s) ready to use (approved, online, assigned)`
+              : ready.counts?.online !== undefined && ready.counts?.online !== null
+                ? `${ready.counts.online} system(s) online (readiness not reported)`
+                : 'system readiness not reported'}
           </p>
 
           {onlineUnassigned > 0 && (
@@ -337,7 +353,7 @@ export default function Sync() {
 
           {state !== 'seating_published' ? (
             <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2">
-              <p className="text-sm font-semibold text-blue-800">Status: {flowLabel(state)} — use Step 3 for the next action.</p>
+              <p className="text-sm font-semibold text-blue-800">Status: {stateLabel} — use Step 3 for the next action.</p>
             </div>
           ) : ready.ready ? (
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
@@ -378,11 +394,11 @@ export default function Sync() {
             </li>
           ))}
         </ol>
-        <p className="text-sm text-gray-600">Status: <strong>{initialLoading ? 'Checking…' : flowLabel(state)}</strong></p>
+        <p className="text-sm text-gray-600">Status: <strong>{initialLoading ? 'Checking…' : stateLabel}</strong></p>
 
         {state === 'seating_published' && (
           <div className="space-y-2">
-            <button className="btn-primary" disabled={busy || !ready?.ready} onClick={() => act('start-kiosk', 'Kiosk opened. Students can sit and verify.')}>
+            <button className="btn-primary" disabled={busy || !ready?.ready} onClick={() => setConfirmAction({ path: 'start-kiosk', label: 'Start kiosk', message: 'Open the kiosk lobby on all assigned systems? Students sit, verify identity and wait — the exam timer does not start yet.', success: 'Kiosk opened. Students can sit and verify.' })}>
               Start kiosk — students sit &amp; verify
             </button>
             {!ready?.ready && <p className="text-sm text-amber-700">Finish the fixes in Step 2 first — the kiosk can start only when the preview is ready.</p>}
@@ -390,14 +406,24 @@ export default function Sync() {
         )}
         {state === 'kiosk_lobby' && (
           <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" disabled={busy} onClick={() => act('start-exam', 'Exam started.')}>Start exam</button>
-            <button className="btn-secondary" disabled={busy} onClick={() => act('stop-kiosk', 'Kiosk stopped.')}>Stop kiosk</button>
+            <button className="btn-primary" disabled={busy} onClick={() => setConfirmAction({ path: 'start-exam', label: 'Start exam', message: 'Start the exam now? Students waiting in the lobby can begin immediately and their timers start.', success: 'Exam started.' })}>Start exam</button>
+            <button className="btn-secondary" disabled={busy} onClick={() => setConfirmAction({ path: 'stop-kiosk', label: 'Stop kiosk', message: 'Stop the kiosk on all systems? Students leave the lobby; seating stays saved.', success: 'Kiosk stopped.' })}>Stop kiosk</button>
           </div>
         )}
         {state === 'live' && (
-          <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" disabled={busy} onClick={() => act('end-exam', 'Exam ended.')}>End exam</button>
-            <Link className="btn-secondary" to="/admin/live">Live Monitor — pause, warn, reassign</Link>
+          <div className="space-y-2">
+            {isPaused && (
+              <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                Exam paused{shownExamRow?.pause_reason ? ` — ${shownExamRow.pause_reason}` : ''}. All student timers are frozen and answers are locked. Resume when the lab is ready; students get the paused time back.
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {isPaused && (
+                <button className="btn-primary" disabled={busy} onClick={() => act('resume', 'Exam resumed.')}>Resume exam</button>
+              )}
+              <button className={isPaused ? 'btn-secondary' : 'btn-primary'} disabled={busy} onClick={() => setConfirmAction({ path: 'end-exam', label: 'End exam', message: 'End the exam for everyone? Answers are finalized, kiosks close, and results/certificates stay saved. This cannot be undone.', success: 'Exam ended.', danger: true })}>End exam</button>
+              <Link className="btn-secondary" to={`/admin/live?examId=${ready?.exam?.id ?? examId}`}>Live Monitor — pause, warn, reassign</Link>
+            </div>
           </div>
         )}
         {state === 'ended' && (
@@ -405,7 +431,7 @@ export default function Sync() {
             {pairing === 'paired' ? 'Send results to faculty' : 'Download results file for faculty'}
           </button>
         )}
-        {state === 'draft' && (
+        {state === 'draft' && !initialLoading && (
           <p className="text-sm text-gray-600">Receive an exam in Step 1 first. Seating is done automatically when the exam is received.</p>
         )}
       </section>
@@ -428,8 +454,10 @@ export default function Sync() {
           <div>
             <label className="label" htmlFor="sync-exam">Exam</label>
             <select id="sync-exam" className="input" value={examId} onChange={(e) => { setReady(null); loadReadiness(e.target.value).catch(() => {}); }}>
-              {exams.map((e) => <option key={e.id} value={e.id}>{e.title} · {flowLabel(e.flow_state)}</option>)}
+              {exams.length === 0 && <option value="">{initialLoading ? 'Loading exams…' : examsError ? 'Exams could not be loaded' : 'No exams yet'}</option>}
+              {exams.map((e) => <option key={e.id} value={e.id}>{e.title} · {e.flow_state === 'live' && e.is_paused ? 'Exam paused' : flowLabel(e.flow_state)}</option>)}
             </select>
+            {examsError && <p role="alert" className="mt-1 text-sm text-red-700">Could not load exams: {examsError} <button className="underline font-medium" onClick={() => loadExams()}>Try again</button></p>}
           </div>
           <div>
             <label className="label" htmlFor="sync-seating-mode">Seating when exporting a file</label>
@@ -451,6 +479,17 @@ export default function Sync() {
           )}
         </div>
       </details>
+
+      <ConfirmDialog
+        open={!!confirmAction}
+        title={confirmAction?.label || ''}
+        message={confirmAction ? `${ready?.exam?.title ? `"${ready.exam.title}" — ` : ''}${confirmAction.message}` : ''}
+        confirmLabel={confirmAction?.label || 'Confirm'}
+        danger={confirmAction?.danger}
+        busy={busy}
+        onConfirm={async () => { const c = confirmAction; setConfirmAction(null); if (c) await act(c.path, c.success); }}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 }

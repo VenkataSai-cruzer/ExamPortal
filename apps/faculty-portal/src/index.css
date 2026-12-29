@@ -15,6 +15,7 @@ code { background: #f2f3f5; padding: 1px 5px; border-radius: 5px; font-size: .92
 .small { font-size: 13px; }
 .good { color: #2e6b4f; } .bad { color: #9b2c2c; }
 .hidden { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .grow { flex: 1; min-width: 0; }
 .row { display: flex; align-items: center; }
 .row.between { justify-content: space-between; }

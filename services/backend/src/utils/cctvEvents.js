@@ -107,18 +107,23 @@ function expectedPeopleCount() {
   if (!exam) return null;
   let seated = 0;
   try {
+    // Latest locked plan only, distinct students: counting every
+    // plan ever generated for the exam multiplied expected people
+    // (regenerate seating twice -> 3x the class expected on camera).
     seated = db.prepare(
-      `SELECT COUNT(*) AS c FROM seating_assignments sa
-       JOIN seating_plans sp ON sp.id = sa.plan_id
-       WHERE sp.exam_id = ?`
+      `SELECT COUNT(DISTINCT sa.student_id) AS c FROM seating_assignments sa
+       WHERE sa.plan_id = (SELECT id FROM seating_plans
+         WHERE exam_id = ? AND status = 'locked' ORDER BY id DESC LIMIT 1)`
     ).get(exam.id).c;
   } catch (e) { seated = 0; }
   if (seated) {
     try {
       const absent = db.prepare(
-        `SELECT COUNT(*) AS c FROM exam_presence ep
+        `SELECT COUNT(DISTINCT ep.student_id) AS c FROM exam_presence ep
          JOIN seating_assignments sa ON sa.student_id = ep.student_id
-         JOIN seating_plans sp ON sp.id = sa.plan_id AND sp.exam_id = ep.exam_id
+           AND sa.plan_id = (SELECT id FROM seating_plans
+             WHERE exam_id = ep.exam_id AND status = 'locked'
+             ORDER BY id DESC LIMIT 1)
          WHERE ep.exam_id = ? AND ep.status = 'absent'`
       ).get(exam.id).c;
       seated = Math.max(0, seated - absent);
@@ -128,7 +133,7 @@ function expectedPeopleCount() {
   }
   if (!seated) {
     seated = db.prepare(
-      "SELECT COUNT(*) AS c FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'"
+      "SELECT COUNT(DISTINCT student_id) AS c FROM exam_attempts WHERE exam_id = ? AND status = 'in_progress'"
     ).get(exam.id).c;
   }
   if (!seated) return null;
@@ -146,10 +151,11 @@ function ingestCctvEvent({
   const cleanCamera = String(camera || '').trim().slice(0, 100);
   const cleanScore = score === null || score === undefined ? null : Number(score);
   const zoneList = [...new Set([...normaliseZones(zones), ...normaliseZones(enteredZones)])];
+  const clampCount = (v) => (v === null || v === undefined || !Number.isFinite(Number(v))
+    ? null : Math.max(0, Math.round(Number(v))));
   const expected = expectedPeople === null || expectedPeople === undefined
-    ? expectedPeopleCount() : Number(expectedPeople);
-  const cleanPersonCount = personCount === null || personCount === undefined
-    ? null : Number(personCount);
+    ? expectedPeopleCount() : clampCount(expectedPeople);
+  const cleanPersonCount = clampCount(personCount);
   const alert = classifyCctvAlert({
     label: cleanLabel, zones: zoneList, personCount: cleanPersonCount,
     expectedPeople: expected, movement, alertType,

@@ -2,15 +2,16 @@ import { Link } from 'react-router-dom';
 import { RELEASE_MANIFEST } from '../lib/release-manifest';
 import { SUPPORT_EMAIL } from '../lib/site';
 
-// Static status page (free tier pattern): states what depends on what,
-// so faculty know an internet outage never stops a lab exam. Live
-// incident notes are edited here when needed — no paid status service.
+// Honest status page: this static page does NOT monitor live services,
+// so it must never claim health or "no incidents". It states what
+// depends on the internet, so faculty know an outage never stops a lab
+// exam, and how to check/report a real problem.
 const SERVICES: Array<[string, string, string]> = [
-  ['Lab exam (Teacher + Student kiosk)', 'Runs fully offline in your lab', 'No internet needed during the exam.'],
-  ['Faculty Portal (prepare & publish)', 'Online service', 'Needs internet to prepare and publish exam packages.'],
-  ['Package delivery & results sync', 'Online service', 'Teacher PC pulls packages and sends results when internet is available; both wait safely offline.'],
-  ['Downloads & auto-update', `v${RELEASE_MANIFEST.version}${RELEASE_MANIFEST.prerelease ? ' (beta)' : ''}`, 'Installers and updates are delivered from GitHub Releases.'],
-  ['This website', 'Online', 'Guides, downloads and support information.'],
+  ['Lab exam (Teacher + Student kiosk)', 'Runs fully offline in your lab', 'No internet needed during the exam, and nothing on this page affects it.'],
+  ['Faculty Portal (prepare & publish)', 'Needs internet — not monitored here', 'If the portal will not load, check your connection first, then email support with the exact message on screen.'],
+  ['Package delivery & results sync', 'Needs internet briefly — not monitored here', 'Teacher PC pulls packages and sends results when internet is available; both wait safely offline and retry.'],
+  ['Downloads & auto-update', `Latest published: v${RELEASE_MANIFEST.version}${RELEASE_MANIFEST.prerelease ? ' (beta)' : ''}`, 'Installers and updates are delivered from GitHub Releases; the Downloads page shows the same version.'],
+  ['This website', 'You are reading it now', 'Guides, downloads and support information. This proves only that this page loaded — not that any other service is up.'],
 ];
 
 export default function Status() {
@@ -18,14 +19,16 @@ export default function Status() {
     <main className="container wide">
       <section className="page-hero">
         <p className="eyebrow">Status</p>
-        <h1>Service status</h1>
+        <h1>What needs internet — and what never does</h1>
         <p className="muted lead">
-          No incidents reported. Remember: once an exam package is in the lab,
-          the exam runs completely offline — online services are only for
-          preparing, publishing and syncing results.
+          This page does not monitor live services, so it cannot tell you
+          whether the Faculty Portal or sync is up right now. What it can
+          tell you: once an exam package is in the lab, the exam runs
+          completely offline — online services are only for preparing,
+          publishing and syncing results.
         </p>
       </section>
-      <section className="section" aria-label="Services">
+      <section className="section" aria-label="Internet requirements by service">
         {SERVICES.map(([name, state, note]) => (
           <article key={name} className="card" style={{ marginBottom: 12, padding: 16 }}>
             <h2>{name}</h2>

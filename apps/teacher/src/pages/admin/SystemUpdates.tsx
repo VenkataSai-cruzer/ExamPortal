@@ -11,20 +11,31 @@ export default function SystemUpdates() {
   const [loading, setLoading] = useState(true);
   const [updater, setUpdater] = useState<any>(null);
   const [about, setAbout] = useState<any>(null);
+  const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
+  const [loaded, setLoaded] = useState<Record<string, boolean>>({});
 
   const load = () => {
     setLoading(true);
-    Promise.all([
-      api.get('/admin/releases').then((r) => setReleases(r.data.releases)),
-      api.get('/admin/releases/history').then((r) => setHistory(r.data.history)),
-      api.get('/admin/releases/device-jobs').then((r) => setJobs(r.data.jobs)),
-      api.get('/admin/releases/updater-status').then((r) => setUpdater(r.data)).catch(() => setUpdater(null)),
+    const track = (key: string, p: Promise<any>, apply: (d: any) => void) =>
+      p.then((r) => { apply(r.data); setLoaded((s) => ({ ...s, [key]: true }));
+          setLoadErrors((e) => { const n = { ...e }; delete n[key]; return n; }); })
+       .catch((err) => setLoadErrors((e) => ({ ...e, [key]: apiErrorMessage(err) })));
+    Promise.allSettled([
+      track('releases', api.get('/admin/releases'), (d) => setReleases(d.releases || [])),
+      track('history', api.get('/admin/releases/history'), (d) => setHistory(d.history || [])),
+      track('jobs', api.get('/admin/releases/device-jobs'), (d) => setJobs(d.jobs || [])),
+      track('updater', api.get('/admin/releases/updater-status'), (d) => setUpdater(d)),
+      track('about', api.get('/health'), (d) => setAbout(d)),
     ]).finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); api.get('/health').then((r) => setAbout(r.data)).catch(() => {});
-    const t = setInterval(() => api.get('/admin/releases/updater-status').then((r) => setUpdater(r.data)).catch(() => {}), 5000);
-    return () => clearInterval(t); }, []);
+  useEffect(() => { load();
+    const t = setInterval(() => api.get('/admin/releases/updater-status')
+      .then((r) => { setUpdater(r.data); setLoaded((s) => ({ ...s, updater: true }));
+        setLoadErrors((e) => { const n = { ...e }; delete n.updater; return n; }); })
+      .catch((err) => setLoadErrors((e) => ({ ...e, updater: apiErrorMessage(err) }))), 5000);
+    return () => clearInterval(t); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const updaterCommand = async (action: string) => {
     try { const r = await api.post('/admin/releases/updater-command', { action }); showToast(r.data.message); }
     catch (err) { showToast(apiErrorMessage(err), 'error'); }
@@ -75,9 +86,13 @@ export default function SystemUpdates() {
 
       <div className="card p-4 mb-4">
         <h2 className="font-semibold pb-2">About Proctify</h2>
-        <p className="text-sm text-gray-600">
-          Version {about?.version || '—'}{about?.version?.includes('-') ? ' (beta channel)' : ''} · Server {about?.status || '—'} · Database {about?.db || '—'}
-        </p>
+        {loadErrors.about && !about ? (
+          <p className="text-sm text-red-700" role="alert">Version info could not be loaded: {loadErrors.about} <button className="underline font-medium" onClick={load}>Try again</button></p>
+        ) : (
+          <p className="text-sm text-gray-600">
+            Version {about?.version || '—'}{about?.version?.includes('-') ? ' (beta channel)' : ''} · Server {about?.status || '—'} · Database {about?.db || '—'}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2 pt-3">
           <button className="btn-secondary" onClick={downloadDiagnostics}>Download diagnostics</button>
           <a className="btn-secondary" href="https://proctify.pages.dev/changelog" target="_blank" rel="noreferrer">What's new</a>
@@ -96,12 +111,28 @@ export default function SystemUpdates() {
             {updater.updatedAt && <div className="text-xs text-gray-500">Last updater event: {new Date(updater.updatedAt).toLocaleString()}</div>}
             <div className="text-xs text-gray-500">Checks 10 seconds after launch, then every 15 minutes. Download is automatic; Restart & install applies it inside the app, and is blocked while an exam is live in the lab. Student PCs show their update status in Laboratory. Linux .deb updates manually — data is kept.</div>
           </div>
+        ) : loadErrors.updater ? (
+          <div className="text-red-700 text-sm px-2 pb-2" role="alert">
+            Updater status could not be loaded: {loadErrors.updater} — this does not mean the app is up to date.{' '}
+            <button className="underline font-medium" onClick={load}>Try again</button>
+          </div>
         ) : <div className="text-gray-400 text-sm px-2 pb-2">Loading…</div>}
       </div>
 
       <div className="card p-2">
         <h2 className="font-semibold px-2 pt-2 pb-2">Available updates</h2>
-        {releases.length === 0 && <div className="text-gray-400 text-sm px-2 py-2">You are up to date.</div>}
+        {loadErrors.releases && !loaded.releases ? (
+          <div className="text-red-700 text-sm px-2 py-2" role="alert">
+            Available updates could not be checked: {loadErrors.releases} — this does not mean the app is up to date.{' '}
+            <button className="underline font-medium" onClick={load}>Try again</button>
+          </div>
+        ) : releases.length === 0 && (
+          <div className="text-gray-400 text-sm px-2 py-2">
+            {loaded.updater && updater && !updater.available
+              ? 'No staged releases. The auto-updater has not reported yet, so update status is unknown.'
+              : 'No staged releases waiting to install.'}
+          </div>
+        )}
         <ul className="border-t border-gray-100 divide-y divide-gray-100">
           {releases.map((r) => (
             <li key={r.release_id} className="px-2 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -119,9 +150,10 @@ export default function SystemUpdates() {
         </ul>
       </div>
 
+      {(history.length > 0 || (loadErrors.history && !loaded.history)) && (
       <div className="card p-2">
         <h2 className="font-semibold px-2 pt-2 pb-2">Advanced — update history</h2>
-        {history.length === 0 && <div className="text-gray-400 text-sm px-2 py-2">No history.</div>}
+        {loadErrors.history && !loaded.history && <div className="text-red-700 text-sm px-2 py-2" role="alert">Update history could not be loaded: {loadErrors.history} <button className="underline font-medium" onClick={load}>Try again</button></div>}
         <ul className="border-t border-gray-100 divide-y divide-gray-100 text-sm">
           {history.map((h) => (
             <li key={h.id} className="flex justify-between gap-3 px-2 py-2.5">
@@ -131,10 +163,12 @@ export default function SystemUpdates() {
           ))}
         </ul>
       </div>
+      )}
 
+      {(jobs.length > 0 || (loadErrors.jobs && !loaded.jobs)) && (
       <div className="card p-2">
         <h2 className="font-semibold px-2 pt-2 pb-2">Advanced — lab PC updates</h2>
-        {jobs.length === 0 && <div className="text-gray-400 text-sm px-2 py-2">No jobs.</div>}
+        {loadErrors.jobs && !loaded.jobs && <div className="text-red-700 text-sm px-2 py-2" role="alert">Lab PC update jobs could not be loaded: {loadErrors.jobs} <button className="underline font-medium" onClick={load}>Try again</button></div>}
         <ul className="border-t border-gray-100 divide-y divide-gray-100 text-sm">
           {jobs.map((j) => (
             <li key={j.id} className="flex justify-between gap-3 px-2 py-2.5">
@@ -144,6 +178,7 @@ export default function SystemUpdates() {
           ))}
         </ul>
       </div>
+      )}
     </div>
   );
 }

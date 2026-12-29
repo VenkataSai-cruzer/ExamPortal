@@ -1,3 +1,5 @@
+> Retired in beta.10: the RELEASE_HOST release-server path was removed. Current truth is GitHub prerelease + Cloudflare update feed (proctify.pages.dev/updates). Kept for history only.
+
 # Release Publishing Guide (Milestone 16)
 
 ## Developer workflow

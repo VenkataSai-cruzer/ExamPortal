@@ -39,9 +39,17 @@ async function pollFrigateOnce(baseUrl, io, fetchImpl = fetch) {
   // Person-count mismatch: distinct person tracks still open (no end_time).
   const expected = expectedPeopleCount();
   if (expected !== null && expected > 0) {
-    const activePeople = new Set(
-      list.filter((ev) => ev.label === 'person' && !ev.end_time).map((ev) => ev.id)
-    ).size;
+    // Distinct tracks per camera, then the best single view: the
+    // same person tracked by both lab cameras is one person, not two.
+    const tracksByCamera = new Map();
+    for (const ev of list) {
+      if (ev.label !== 'person' || ev.end_time) continue;
+      const cam = ev.camera || 'unknown';
+      if (!tracksByCamera.has(cam)) tracksByCamera.set(cam, new Set());
+      tracksByCamera.get(cam).add(ev.id);
+    }
+    const activePeople = Math.max(0,
+      ...[...tracksByCamera.values()].map((ids) => ids.size));
     if (activePeople > 0 && activePeople !== expected) {
       const bucket = Math.floor(Date.now() / 60000);
       const result = ingestCctvEvent({

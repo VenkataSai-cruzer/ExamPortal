@@ -124,7 +124,11 @@ router.get('/available', (req, res) => {
     // lobby is the proof, no "I am present" tap. Only a valid device
     // binding for this exam counts, and a faculty absent mark is
     // never auto-overridden — the teacher undoes it in Live Monitor.
-    if (!presence && (!attempt || attempt.status === 'in_progress')) {
+    // Also re-confirm when already confirmed: the lobby poll is the
+    // proof for THIS launch (a second Start Kiosk must not inherit
+    // the previous launch's confirmation). Absent marks stand.
+    if ((!presence || presence.status === 'confirmed')
+        && (!attempt || attempt.status === 'in_progress')) {
       const flow = e.flow_state || (e.is_released ? 'live' : 'seating_published');
       const binding = ['seating_published', 'kiosk_lobby', 'live'].includes(flow)
         ? getDeviceBinding(req, e.id) : null;

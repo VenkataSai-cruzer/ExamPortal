@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api, { apiErrorMessage } from '../../api/client';
-import { useToast } from '../../context/ToastContext';
 
 interface ReviewQuestion {
   question_id: number;
@@ -40,19 +39,26 @@ interface ReviewData {
 export default function ResultReview() {
   const { attemptId } = useParams();
   const navigate = useNavigate();
-  const { showToast } = useToast();
   const [data, setData] = useState<ReviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const [loadAttempt, setLoadAttempt] = useState(0);
   useEffect(() => {
-    if (!attemptId) return;
+    if (!attemptId) { setError('No attempt was specified.'); setLoading(false); return; }
+    setLoading(true); setError('');
     api
       .get(`/exam-session/attempt/${attemptId}/review`)
-      .then((res) => setData(res.data))
+      .then((res) => {
+        if (!res.data?.attempt || !Array.isArray(res.data.questions)) {
+          setError('The review response was incomplete. Please try again.');
+          return;
+        }
+        setData(res.data);
+      })
       .catch((err) => setError(apiErrorMessage(err)))
       .finally(() => setLoading(false));
-  }, [attemptId]);
+  }, [attemptId, loadAttempt]);
 
   if (loading) return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4" role="status" aria-live="polite">
@@ -65,12 +71,24 @@ export default function ResultReview() {
         <div className="card p-8 max-w-sm w-full text-center" role="alert">
           <h1 className="text-lg font-bold text-gray-900 mb-2">Review not available</h1>
           <p className="text-red-700 text-sm font-medium mb-5">{error}</p>
-          <button className="btn-primary w-full min-h-[44px]" onClick={() => navigate('/student/dashboard')}>Back to my exams</button>
+          <button className="btn-primary w-full min-h-[44px] mb-2" onClick={() => setLoadAttempt((n) => n + 1)}>Try again</button>
+          <button className="btn-secondary w-full min-h-[44px]" onClick={() => navigate('/student/dashboard')}>Back to my exams</button>
         </div>
       </div>
     );
   }
-  if (!data) return null;
+  if (!data) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-4">
+        <div className="card p-8 max-w-sm w-full text-center" role="alert">
+          <h1 className="text-lg font-bold text-gray-900 mb-2">Review not available</h1>
+          <p className="text-gray-600 text-sm mb-5">No review data was returned. Please try again, or tell your teacher.</p>
+          <button className="btn-primary w-full min-h-[44px] mb-2" onClick={() => setLoadAttempt((n) => n + 1)}>Try again</button>
+          <button className="btn-secondary w-full min-h-[44px]" onClick={() => navigate('/student/dashboard')}>Back to my exams</button>
+        </div>
+      </div>
+    );
+  }
 
   const { attempt, questions } = data;
 

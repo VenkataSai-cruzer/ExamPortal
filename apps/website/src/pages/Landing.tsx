@@ -216,8 +216,8 @@ export default function Landing() {
             <p className="lead-light">Install, pair, practice exam — then exam day is four clicks.</p>
           </div>
           <div className="hero-actions">
-            <Link className="btn btn-hero" to="/downloads">Download for your lab</Link>
-            <FacultyLoginButton className="btn btn-ghost-light" />
+            <Link className="btn btn-hero" to="/setup">Read the lab setup guide</Link>
+            <Link className="btn btn-ghost-light" to="/support">Support &amp; FAQ</Link>
           </div>
         </div>
       </section>

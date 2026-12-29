@@ -3,7 +3,7 @@ const db = require('../db/db');
 const { requireAdmin } = require('../middleware/auth');
 const { assignedSubjectIds, requireExamAccess } = require('../utils/facultyScope');
 const { isOnline, physicalOrder, startKiosksForPlan } = require('../utils/kioskLaunch');
-const { presenceMap, setAbsent } = require('../utils/presence');
+const { presenceMap, setAbsent, isPresenceForLaunch, latestLaunchByDevice } = require('../utils/presence');
 
 // Live monitoring for teachers: who is writing, progress, flags, event feed.
 // Faculty (admin + teacher) access; the page polls this snapshot and also
@@ -88,12 +88,10 @@ router.get('/exams/:examId', (req, res) => {
   // lab, so per-student queries (device + latest command) add up fast.
   const deviceById = new Map(db.prepare('SELECT * FROM kiosk_devices').all()
     .map((d) => [d.device_id, d]));
-  const latestCommandByDevice = new Map();
-  for (const cmd of db.prepare(
-    `SELECT device_id, command, status, created_at FROM device_commands
-     WHERE id IN (SELECT MAX(id) FROM device_commands GROUP BY device_id)`).all()) {
-    latestCommandByDevice.set(cmd.device_id, cmd);
-  }
+  // Latest START_KIOSK for THIS exam per PC (not the latest command
+  // of any kind: a CHECK_UPDATE/STOP after launch must not mask a
+  // failed launch, and another exam's launch must not scope this one).
+  const latestCommandByDevice = latestLaunchByDevice(db, exam.id);
   const students = rows.map((row) => {
     const a = attemptByStudent.get(row.student_id);
     const device = row.assigned_device_id ? (deviceById.get(row.assigned_device_id) || null) : null;
@@ -104,9 +102,14 @@ router.get('/exams/:examId', (req, res) => {
       && now - new Date(a.last_seen_at.replace(' ', 'T') + 'Z').getTime() > 60000);
     const submitted = !!(a && a.status !== 'in_progress');
     const presence = presenceByStudent.get(row.student_id) || null;
+    // Launch-scoped: a confirmation from a previous Start Kiosk or
+    // another PC does not make this launch's lobby ready.
+    const scopedPresence = presence && presence.status === 'confirmed'
+      && !isPresenceForLaunch(presence, latestCommand, row.assigned_device_id)
+      ? null : presence;
     // An attempt means the student is evidently present even if they
     // never tapped confirm (e.g. exam started before this feature).
-    const identityStatus = presence ? presence.status : (a ? 'confirmed' : 'not_confirmed');
+    const identityStatus = scopedPresence ? scopedPresence.status : (a ? 'confirmed' : 'not_confirmed');
     const absent = identityStatus === 'absent' && !a;
     const flagReasons = [];
     // A known absentee's offline PC is expected — never flag it.
@@ -140,7 +143,7 @@ router.get('/exams/:examId', (req, res) => {
       status: a?.status || 'not_started',
       presence_status: presenceStatus,
       identity_status: absent ? 'absent' : identityStatus,
-      identity_confirmed_at: presence?.confirmed_at || null,
+      identity_confirmed_at: scopedPresence?.confirmed_at || null,
       absent,
       admission_number: row.admission_number,
       surname: row.surname, first_name: row.first_name,
@@ -158,6 +161,10 @@ router.get('/exams/:examId', (req, res) => {
       hostname: row.hostname || row.device_label,
       lab_row: row.lab_row, lab_seat: row.lab_seat,
       device_online: deviceOnline,
+      // One definition everywhere: online = heartbeat within the
+      // shared window (labDevices), ready = in this launch's lobby.
+      online: deviceOnline,
+      ready: identityStatus === 'confirmed' && !absent,
       last_heartbeat: row.last_heartbeat,
       system_flagged: flagReasons.length > 0,
       flag_reasons: flagReasons,
@@ -189,6 +196,7 @@ router.get('/exams/:examId', (req, res) => {
     absent: absentCount,
     expected_present: students.length - absentCount,
     confirmed: students.filter((s) => !s.absent && s.identity_status === 'confirmed').length,
+    ready: students.filter((s) => s.ready).length,
     not_confirmed: students.filter((s) => !s.absent && s.identity_status === 'not_confirmed').length,
     in_progress: students.filter((s) => s.status === 'in_progress').length,
     submitted: students.filter((s) => s.presence_status === 'submitted').length,
@@ -199,8 +207,8 @@ router.get('/exams/:examId', (req, res) => {
     // waiting to start and must not vanish from the lobby count.
     waiting: students.filter((s) => !s.absent && s.status === 'not_started'
       && ['waiting_lobby', 'not_started', 'assigned', 'system_flagged'].includes(s.presence_status)).length,
-    // Distinct assigned PCs online now (90s heartbeat window, same as
-    // Laboratory/readiness) — the lobby "online" count.
+    // Distinct assigned PCs online now (shared heartbeat window in
+    // labDevices, same as Laboratory/readiness) — the lobby "online" count.
     online: new Set(students.filter((s) => !s.absent && s.device_online && s.device_id)
       .map((s) => s.device_id)).size,
     system_flagged: students.filter((s) => s.system_flagged).length,
